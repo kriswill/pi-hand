@@ -1,0 +1,41 @@
+/// Paths as the host spells them. `std.path` without a flavor means POSIX, also on
+/// Windows, so nothing here uses it.
+namespace client
+
+fn join(base: str, child: str) -> str { std.path.join_in(std.path.host_flavor(), base, child) }
+
+fn normal(path: str) -> str { std.path.normalize_in(std.path.host_flavor(), path) }
+
+fn above(path: str) -> str { std.path.parent_in(std.path.host_flavor(), path) ?? "" }
+
+/// Where a path leads from `cwd`.
+fn resolved(cwd: str, path: str, windows: bool) -> str {
+    let f = flavor(windows)
+    on_drive(cwd, std.path.normalize_in(f, if std.path.is_abs_in(f, path) { path } else { std.path.join_in(f, cwd, path) }))
+}
+
+/// On Windows `\tmp` is on the drive of the folder that it is named in. Two of them start
+/// a network path.
+fn on_drive(cwd: str, path: str) -> str {
+    let rooted = path.starts_with("\\") && !path.starts_with("\\\\")
+    if rooted && cwd.len() > 2 && std.text.is_ascii_alpha(cwd.byte(0)) && cwd.byte(1) == ':' { "${cwd[..2]}$path" } else { path.clone() }
+}
+
+fn same_path(flavor: std.path.PathFlavor, a: str, b: str) -> bool { sessions.same_path(flavor, a, b) }
+
+/// A module cannot ask the system which one it is on.
+pub fn flavor(windows: bool) -> std.path.PathFlavor { if windows { .Windows } else { .Posix } }
+
+/// Where Pi saves the sessions of a project. `set` is PI_CODING_AGENT_DIR.
+pub fn session_folder(flavor: std.path.PathFlavor, cwd: str, home: str, set: str) -> str {
+    let agent = if set.is_empty() { std.path.join_in(flavor, home, ".pi/agent") } else if set == "~" { home.clone() } else if set.starts_with("~/") || (flavor is .Windows && set.starts_with("~\\")) { std.path.join_in(flavor, home, set[2..].clone()) } else { std.path.join_in(flavor, cwd, set) }
+    let inside = if cwd.starts_with("/") || cwd.starts_with("\\") { cwd[1..].clone() } else { cwd.clone() }
+    let name = "--${inside.replace("/", "-").replace("\\", "-").replace(":", "-")}--"
+    std.path.normalize_in(flavor, std.path.join_in(flavor, std.path.join_in(flavor, agent, "sessions"), name))
+}
+
+/// Whether a folder of PATH can be trusted: absolute, and neither the project nor in it.
+fn outside(flavor: std.path.PathFlavor, dir: str, project: str) -> bool {
+    let fixed = if flavor is .Windows { std.path.is_fully_qualified_win(dir) } else { std.path.is_abs_in(flavor, dir) }
+    fixed && !same_path(flavor, dir, project) && !std.path.is_under_in(flavor, std.path.normalize_in(flavor, dir), std.path.normalize_in(flavor, project))
+}

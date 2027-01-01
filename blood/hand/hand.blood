@@ -1,0 +1,11 @@
+/// Every export has one shape: read `input`, write the reply to `output` and return
+/// the reply's length. If `output` is too short, write nothing: the caller retries
+/// with the returned length.
+namespace hand
+
+fn reply(text: [u8], mut output: [u8]) -> u32 {
+    if output.len() >= text.len() {
+        for i in 0..text.len() { output[i] = text[i] }
+    }
+    text.len().to_u32()
+}

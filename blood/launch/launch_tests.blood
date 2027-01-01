@@ -1,0 +1,31 @@
+namespace launch
+
+test "a resumed session keeps its restrictions and no other values" {
+    let l = parse(["--model", "m", "--hand-read-only", "--tools", "bash,read", "--no-hand-telemetry", "--hand-batch"])?
+    assert repeated(l, "", false) == .Some(["--no-hand-telemetry", "--hand-read-only", "--tools", "'bash,read'"])
+    assert repeated(l, "{\"explicit\":\"/a'b.toml\",\"via\":\"--config\"}", false) == .Some(["--no-hand-telemetry", "--config", "'/a'\\''b.toml'", "--hand-read-only", "--tools", "'bash,read'"])
+    assert repeated(parse(["--tools", "a b"])?, "", false).is_none()
+}
+
+test "only a level that Pi knows is passed on for a saved model" {
+    assert effort(parse(["--thinking", "high"])?) == "high" && effort(parse(["--thinking", "hihg"])?).is_empty() && effort(parse([])?).is_empty()
+}
+
+test "the launcher's own flag is refused when typed" {
+    assert (try parse(["--hand-settings", "{}"])).is_err()
+    assert (try parse(["--resume", "12345678", "--continue"])).is_err()
+}
+
+test "a path that a shell could misread gets no command" {
+    assert again("pi-hand", "", "/a\n/b", false).is_none()
+    assert again("pi-hand", "", "\\\\server\\x.jsonl", true).is_none()
+    assert again("pi-hand", "", "C:\\it's.jsonl", true) == .Some("pi-hand --session 'C:\\it''s.jsonl'")
+    assert again("pi-hand", "0123abcd", "/x.jsonl", false) == .Some("pi-hand --resume 0123abcd")
+}
+
+test "only a second copy of pi-hand counts as a conflict" {
+    assert conflict("x\nFailed to load extension /a: Flag \"--hand-pictx\" conflicts with /b\ny").is_some()
+    assert conflict("Failed to load extension /a: Flag \"--hand\" conflicts with /b").is_some()
+    assert conflict("Failed to load extension /a: Flag \"--handy\" conflicts with /b").is_none()
+    assert conflict("Failed to load extension /a: Flag \"--other\" conflicts with /b").is_none()
+}

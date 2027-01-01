@@ -1,0 +1,65 @@
+namespace theme
+
+test "a saved choice comes back, and nonsense is ignored" {
+    let c = Choice { mode: .Light, accent: rgb(12, 34, 56) }
+    assert read(c.write()) == c
+    assert read("{") == Choice.usual() && read("{\"mode\":\"other\",\"accent\":\"#xyz\"}") == Choice.usual()
+}
+
+test "the terminal says what its background is" {
+    assert light_ground("0;15") && light_ground("0;7") && !light_ground("15;0") && !light_ground("") && !light_ground("0;8")
+}
+
+test "text in the accent can be read on both backgrounds" {
+    for h in highlights() {
+        for light in [true, false] {
+            let p = Palette.new(light, h.1, .None)
+            let a = luminance(p.accent) + 0.05
+            let b = luminance(p.background) + 0.05
+            assert std.num.max(a, b) >= 4.5 * std.num.min(a, b)
+        }
+    }
+}
+
+const NAMES: [str; 14] = ["red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "pink", "brown", "gray"]
+
+test "colors by name go with any highlight, can be read, and stay what they are called" {
+    let picked = highlights().map { h => h.1 }
+    for c in [rgb(128, 128, 128), rgb(255, 0, 0), rgb(0, 0, 255), rgb(255, 255, 0), rgb(60, 40, 30)] { picked.push(c) }
+    for accent in picked {
+        for light in [true, false] {
+            let p = Palette.new(light, accent, .None)
+            let seen: Vec<Rgb> = []
+            for name in NAMES {
+                let .Some(c) = p.named(name) else { return assert false }
+                let (a, b) = (luminance(c) + 0.05, luminance(p.background) + 0.05)
+                assert std.num.max(a, b) >= 4.5 * std.num.min(a, b)
+                if wheel(light).find({ x => x.0 == name }) is .Some(x) { assert off(x.1.h, lch(c).h) <= SAME + 1.0 }
+                for other in seen { assert apart(lch(c), lch(other)) > CLEAR }
+                seen.push(c)
+            }
+            assert p.named("mauve").is_none() && p.named("black") == .Some(p.color(.Text))
+        }
+    }
+}
+
+test "the user's own color is the one of its name" {
+    let p = Palette.new(false, TANGERINE, .None)
+    assert p.named("orange") == .Some(p.accent) && p.named("red") != .Some(p.accent)
+    assert Palette.new(false, rgb(179, 139, 255), .None).named("purple") == .Some(rgb(179, 139, 255))
+}
+
+test "a color comes back from OKLCH as it was" {
+    for c in [TANGERINE, rgb(0, 0, 0), rgb(255, 255, 255), rgb(64, 147, 255), rgb(1, 2, 3)] { assert exact(lch(c)) == .Some(c) }
+}
+
+test "a color by its name can be read on what the terminal really has behind it" {
+    for (light, ground) in [(false, rgb(46, 52, 64)), (false, rgb(40, 42, 54)), (false, rgb(0, 43, 54)), (true, rgb(253, 246, 227))] {
+        let p = Palette.new(light, TANGERINE, .Some(ground))
+        for name in ["red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "pink", "brown", "gray"] {
+            let .Some(c) = p.named(name) else { return assert false }
+            let (a, b) = (luminance(c) + 0.05, luminance(ground) + 0.05)
+            assert std.num.max(a, b) / std.num.min(a, b) >= 4.45
+        }
+    }
+}

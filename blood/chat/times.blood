@@ -1,0 +1,154 @@
+/// How long each run took, for a session that was opened again. Its history does not say so,
+/// but Pi's entries have the time when each was saved: a prompt as its run begins, and a reply
+/// as it ends.
+namespace chat
+
+/// More than that is not read twice, only for these lines.
+const LONG: u64 = 8_000_000
+
+fn figure(s: str, from: u64, to: u64) -> Option<i64> { .Some((try std.text.parse_u64(s[from..to])).ok()?.to_i64()) }
+
+/// `2026-12-30T21:05:09.123Z` in milliseconds. None if it is something else.
+fn instant(s: str) -> Option<i64> {
+    if label.any(s, { c => c > 126 }) || s.len() < 20 || s.byte(10) != 'T' || s.byte(s.len() - 1) != 'Z' { return .None }
+    let (y, m, d) = (figure(s, 0, 4)?, figure(s, 5, 7)?, figure(s, 8, 10)?)
+    let (h, min, sec) = (figure(s, 11, 13)?, figure(s, 14, 16)?, figure(s, 17, 19)?)
+    let ms = if s.len() == 24 { figure(s, 20, 23)? } else { 0 }
+    if m < 1 || m > 12 { return .None }
+    // Days since 1970, with years that start in March.
+    let year = if m <= 2 { y - 1 } else { y }
+    let era = year / 400
+    let of_era = year - era * 400
+    let of_year = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+    .Some(((days * 24 + h) * 60 + min) * 60_000 + sec * 1000 + ms)
+}
+
+/// One message of the session.
+struct Saved { parent: str, at: i64, role: str, stop: str }
+
+/// A run that has ended. `last` is the number of its last prompt, from 1.
+@derive(Eq)
+struct Spent { last: u64, outcome: Outcome, took: u64 }
+
+/// A run that goes on. `waits`: Pi can add a prompt here, after a result or another prompt.
+@derive(Copy)
+struct Going { began: i64, last: u64, end: Option<(i64, Outcome)>, touched: i64, waits: bool }
+
+/// Pi adds a prompt that waited at once. Later than that, somebody has typed it, and the run
+/// before it was cut off.
+const ADDED: i64 = 1000
+/// After a reply that could be the last one there is less doubt: nobody types that fast.
+const FOLLOWS: i64 = 250
+
+/// The runs on the branch that is open, and how many prompts it has.
+fn spent(data: std.json.Cursor) -> (Vec<Spent>, u64) {
+    let all: Vec<Saved> = []
+    let places: std.Map<str, u64> = std.Map.new()
+    each(data, "entries") { e =>
+        let m = field(e, "message")
+        places.insert(text(e, "id"), all.len())
+        all.push(Saved { parent: text(e, "parentId"), at: instant(text(e, "timestamp")) ?? 0, role: if text(e, "type") == "compaction" { "compaction" } else { said_in(m, "role") }, stop: said_in(m, "stopReason") })
+    }
+    let branch: Vec<u64> = []
+    let next = text(data, "leafId")
+    while branch.len() < all.len() && (try places.get(next)).ok() is .Some(i) {
+        branch.push(i)
+        next = all[i].parent.clone()
+    }
+    branch.reverse()
+    let out: Vec<Spent> = []
+    let prompts: u64 = 0
+    let run: Option<Going> = .None
+    for i in branch {
+        let at = all[i].at
+        match all[i].role {
+            "user" => {
+                prompts += 1
+                if run is .Some(r) && at - r.touched <= (if r.waits { ADDED } else { FOLLOWS }) && (r.waits || (r.end is .Some(x) && x.1 == .Completed)) {
+                    run = .Some(Going { last: prompts, end: .None, touched: at, waits: true, ..r })
+                    continue
+                }
+                finish(mut out, run)
+                run = .Some(Going { began: at, last: prompts, end: .None, touched: at, waits: true })
+            }
+            "assistant" => {
+                let .Some(r) = run else { continue }
+                // After a failure Pi can try again. After any other end this is a run that
+                // nobody has asked for here, and the screen has no place for its time.
+                if r.end is .Some(x) && x.1 != .Failed && x.1 != .Truncated {
+                    finish(mut out, run)
+                    run = .None
+                    continue
+                }
+                let end: Option<(i64, Outcome)> = match all[i].stop {
+                    "toolUse" => .None
+                    "stop" => .Some((at, .Completed))
+                    "length" => .Some((at, .Truncated))
+                    "aborted" => .Some((at, .Interrupted))
+                    _ => .Some((at, .Failed))
+                }
+                run = .Some(Going { end, touched: at, waits: false, ..r })
+            }
+            // Pi can compact before it goes on with a prompt that waited.
+            "compaction" => if run is .Some(r) { run = .Some(Going { touched: at, ..r }) }
+            "toolResult" => if run is .Some(r) { run = .Some(Going { touched: at, waits: true, ..r }) }
+            _ => {}
+        }
+    }
+    finish(mut out, run)
+    (out, prompts)
+}
+
+fn said_in(m: Option<std.json.Cursor>, key: str) -> str { match m { .Some(x) => text(x, key), .None => "" } }
+
+/// Without an end it was cut off, and nobody knows when.
+fn finish(mut out: Vec<Spent>, run: Option<Going>) {
+    let .Some(r) = run else { return }
+    if r.began <= 0 { return }
+    if r.end is .Some(x) { out.push(Spent { last: r.last, outcome: x.1, took: std.num.max(x.0 - r.began, 0).to_u64() }) }
+}
+
+/// Puts the lines where they were. What happened since on this screen has its own.
+fn recall(mut c: Chat, data: std.json.Cursor) {
+    if c.running {
+        c.late_times = true
+        return
+    }
+    if c.moved { return }
+    let (runs, all) = spent(data)
+    let prompts: Vec<u64> = []
+    for i in 0..c.entries.len() { if c.entries[i] is .You { .. } { prompts.push(i) } }
+    let lines: Vec<(u64, chat.Entry)> = []
+    for r in runs {
+        // After a compaction the older ones are not on the screen.
+        let after = all - r.last
+        if after >= prompts.len() { continue }
+        let n = prompts.len() - after
+        let to = if n < prompts.len() { prompts[n] } else { c.recalled }
+        let at = std.num.min(to, c.entries.len())
+        if at <= prompts[n - 1] { continue }
+        // A command that the user ran afterwards is not part of the run. During one, none starts.
+        if c.entries[prompts[n - 1]..at].find_index({ e => e is .Ran { .. } }) is .Some(i) { at = prompts[n - 1] + i }
+        if c.entries[prompts[n - 1]..at].any({ e => e is .Finished { .. } }) { continue }
+        lines.push((at, .Finished { outcome: r.outcome, took: r.took }))
+    }
+    if lines.is_empty() { return }
+    c.changed = std.num.min(c.changed, lines[0].0)
+    c.recalled += lines.len()
+    let old = std.mem.take(mut c.entries)
+    let next: u64 = 0
+    let i: u64 = 0
+    for e in move old {
+        while next < lines.len() && lines[next].0 == i {
+            c.entries.push(lines[next].1.clone())
+            next += 1
+        }
+        c.entries.push(move e)
+        i += 1
+    }
+    while next < lines.len() {
+        c.entries.push(lines[next].1.clone())
+        next += 1
+    }
+}

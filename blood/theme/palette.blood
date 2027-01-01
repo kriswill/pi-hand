@@ -1,0 +1,89 @@
+/// Which colour each meaning has.
+namespace theme
+
+@derive(Copy, Eq)
+/// `ground` is what the text really stands on, as far as that is known.
+pub struct Palette { pub light: bool, ground: Rgb, pub accent: Rgb, pub background: Rgb, pub panel: Rgb }
+
+fn linear(v: u8) -> f64 {
+    let x = v.to_f64() / 255.0
+    if x <= 0.04045 { x / 12.92 } else { std.f64.pow((x + 0.055) / 1.055, 2.4) }
+}
+
+fn luminance(c: Rgb) -> f64 { 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b) }
+
+fn mixed(v: u8, target: f64, step: u64) -> u8 { (v.to_f64() + (target - v.to_f64()) * step.to_f64() / 100.0 + 0.5).floor().to_u8() }
+
+/// The accent, moved away from the background until text in it can be read.
+fn readable(c: Rgb, background: Rgb) -> Rgb {
+    let base = luminance(background) + 0.05
+    let target: f64 = if base * base > 0.05 * 1.05 { 0.0 } else { 255.0 }
+    for step in 0..100u64 {
+        let out = rgb(mixed(c.r, target, step), mixed(c.g, target, step), mixed(c.b, target, step))
+        let ink = luminance(out) + 0.05
+        if std.num.max(base, ink) >= 4.5 * std.num.min(base, ink) { return out }
+    }
+    rgb(target.to_u8(), target.to_u8(), target.to_u8())
+}
+
+/// `ground` is the background of the terminal, if it is known and shows.
+pub fn Palette.new(light: bool, accent: Rgb, ground: Option<Rgb>) -> Palette {
+    let background = if light { rgb(250, 250, 250) } else { rgb(23, 23, 23) }
+    Palette { light, ground: ground ?? background, accent: readable(accent, ground ?? background), background, panel: if light { rgb(231, 234, 239) } else { rgb(38, 38, 38) } }
+}
+
+/// Behind selected text: enough of the accent to see it, and little enough to read on.
+pub fn Palette.selection(p: Palette) -> Rgb { rgb(mixed(p.accent.r, p.ground.r.to_f64(), 65), mixed(p.accent.g, p.ground.g.to_f64(), 65), mixed(p.accent.b, p.ground.b.to_f64(), 65)) }
+
+/// The text of a button and the ground it stands on. The accent can be read on the ground of the
+/// terminal, so that can be read on the accent.
+pub fn Palette.button(p: Palette, chosen: bool) -> (Rgb, Rgb) { if chosen { (p.ground, p.accent) } else { (p.color(.Text), p.selection()) } }
+
+pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
+    if p.light {
+        return match i {
+            .Text => rgb(32, 32, 32)
+            .Muted => rgb(85, 85, 85)
+            .Dim => rgb(130, 130, 130)
+            // What is left of a bar. It must not compete with the lines around it.
+            .Faint => rgb(178, 178, 178)
+            .Accent => p.accent
+            .Success => rgb(0, 116, 62)
+            .Warning => rgb(145, 83, 0)
+            .Error => rgb(181, 32, 42)
+            .Handoff => rgb(0, 103, 130)
+            .Heading | .Function => rgb(143, 104, 2)
+            .Link | .Keyword => rgb(47, 120, 153)
+            .Code | .Type => rgb(116, 89, 180)
+            .Quote | .Comment | .Operator => rgb(103, 113, 118)
+            .String => rgb(164, 84, 23)
+            .Number => rgb(51, 126, 88)
+            .Variable => rgb(40, 122, 129)
+            .Executable => rgb(102, 62, 160)
+            .Subcommand => rgb(0, 100, 140)
+            .Shell => rgb(176, 24, 79)
+        }
+    }
+    match i {
+        .Text => rgb(204, 204, 204)
+        .Muted => rgb(160, 160, 160)
+        .Dim => rgb(88, 88, 88)
+        // What is left of a bar. It must not compete with the lines around it.
+        .Faint => rgb(58, 58, 58)
+        .Accent => p.accent
+        .Success => rgb(48, 220, 125)
+        .Warning => rgb(242, 184, 75)
+        .Error => rgb(255, 92, 95)
+        .Handoff => rgb(98, 205, 227)
+        .Heading | .Function => rgb(205, 154, 34)
+        .Link | .Keyword => rgb(105, 173, 208)
+        .Code | .Type => rgb(167, 152, 215)
+        .Quote | .Comment | .Operator => rgb(157, 165, 169)
+        .String => rgb(222, 141, 90)
+        .Number => rgb(104, 183, 141)
+        .Variable => rgb(93, 179, 186)
+        .Executable => rgb(187, 154, 247)
+        .Subcommand => rgb(104, 195, 223)
+        .Shell => rgb(255, 71, 126)
+    }
+}

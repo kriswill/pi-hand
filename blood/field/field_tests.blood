@@ -1,0 +1,31 @@
+namespace field
+
+fn shown(s: str, width: u64) -> Vec<str> { wrap(s, width).map { r => s[r.start..r.end].clone() } }
+
+test "words wrap, and a longer one is cut" {
+    assert shown("", 5) == [""]
+    assert shown("one two three", 7) == ["one ", "two ", "three"]
+    assert shown("one two\n\nx", 20) == ["one two", "", "x"]
+    assert shown("abcdefgh ij", 4) == ["abcd", "efgh", " ij"]
+    assert shown("你好世界", 5) == ["你好", "世界"]
+    assert shown("a\n", 5) == ["a", ""]
+}
+
+test "the cursor goes up and down by rows" {
+    let s = "one two three"
+    let rows = wrap(s, 7)
+    assert row_at(rows, 0) == 0 && row_at(rows, 4) == 1 && row_at(rows, s.len()) == 2
+    assert step(s, rows, s.len(), true) == .Some(7)
+    assert step(s, rows, 9, true) == .Some(5) && step(s, rows, 1, true).is_none()
+    assert step(s, rows, 1, false) == .Some(5) && step(s, rows, 9, false).is_none()
+}
+
+test "a tall text scrolls only as far as it must" {
+    assert scroll(10, 4, 9, 0) == 6 && scroll(10, 4, 7, 6) == 6 && scroll(10, 4, 5, 6) == 5 && scroll(3, 4, 2, 6) == 0
+    assert border(true, 3, 20) == "───── ↑ 3 more ─────" && border(false, 0, 3) == "───"
+}
+
+test "rows are counted up to a limit, and exactly below it" {
+    let texts = ["", "a", "one two three four", "a\n\nb\n", "abcdefghijklmnop", "one\ntwo three four five\nsix"]
+    for s in texts { for most in 1..7u64 { assert count(s, 5, most) == std.num.min(wrap(s, 5).len(), most) } }
+}

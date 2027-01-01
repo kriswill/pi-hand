@@ -1,0 +1,7 @@
+/// How text that is being written wraps, and where its cursor is. No host.
+Package {
+    name: "field"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "label" }]
+}

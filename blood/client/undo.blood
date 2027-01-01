@@ -1,0 +1,87 @@
+/// Undo and redo in the prompt. Blood's field has a step for every letter; here a word is one.
+namespace client
+
+/// A letter that has come or gone.
+@derive(Copy)
+struct Letter { came: bool, at: u64, end: u64, space: bool }
+
+/// Blood keeps 64, which are as many letters.
+fn new_prompt() -> tui.TextInputState { tui.TextInputState.multiline().with_history_limit(ui.doc.HistoryLimit { edits: 20_000, bytes: 4_194_304 }) }
+
+fn steps_left(s: tui.TextInputState, redo: bool) -> u64 { if redo { s.redo_len() } else { s.undo_len() } }
+
+fn one_step(mut s: tui.TextInputState, redo: bool) { let _ = s.handle_key(tui.KeyEvent { code: 'z', mods: if redo { terminal.MOD_CTRL | terminal.MOD_SHIFT } else { terminal.MOD_CTRL } }) }
+
+/// One step of Blood's. None if that was more than a letter.
+fn letter_step(mut s: tui.TextInputState, redo: bool) -> Option<Letter> {
+    let before = s.text()
+    let _ = s.take_last_edit()
+    one_step(mut s, redo)
+    let d = s.take_last_edit()?.delta
+    if (d.deleted_len == 0) == (d.inserted_len == 0) { return .None }
+    let came = d.deleted_len == 0
+    let end = d.at + if came { d.inserted_len } else { d.deleted_len }
+    let text = if came { s.text() } else { before }
+    if std.text.next_grapheme(text[d.at..end], 0) != end - d.at { return .None }
+    .Some(Letter { came, at: d.at, end, space: label.is_space(std.text.decode_char(text, d.at).c) })
+}
+
+/// Whether both belong to one word, or to the space behind it.
+fn same_word(a: Letter, b: Letter) -> bool {
+    if a.came != b.came { return false }
+    // The left one first. Letters taken out with Delete were all at the same place.
+    let a_first = b.at == a.end || (b.at == a.at && !a.came)
+    if !a_first && a.at != b.end && a.at != b.at { return false }
+    let (left, right) = if a_first { (a.space, b.space) } else { (b.space, a.space) }
+    !left || right
+}
+
+/// A word, or whatever else was done at once. False if nothing is left.
+fn step_back(mut s: tui.TextInputState, redo: bool) -> bool {
+    if steps_left(s, redo) == 0 { return false }
+    let last = letter_step(mut s, redo)
+    while last is .Some(x) && steps_left(s, redo) > 0 {
+        let caret = s.caret()
+        let next = letter_step(mut s, redo)
+        if !(next is .Some(y) && same_word(x, y)) {
+            one_step(mut s, !redo)
+            go_to(mut s, caret)
+            break
+        }
+        last = next
+    }
+    true
+}
+
+/// Whether Ctrl+Z has something to undo here. If not, it stops the client, except on Windows.
+fn can_undo(a: App) -> bool { at_prompt(a) && (a.editor.undo_len() > 0 || (a.just_staged && !a.chat.staged.is_empty() && !a.menu.choosing())) }
+
+fn undoes(ev: terminal.Event) -> bool { is_chord(ev, 'z', terminal.MOD_CTRL) || is_chord(ev, 'z', terminal.MOD_SUPER) || is_chord(ev, '-', terminal.MOD_CTRL) || is_chord(ev, '_', terminal.MOD_CTRL) }
+
+fn redoes(ev: terminal.Event) -> bool { is_chord(ev, 'y', terminal.MOD_CTRL) || is_chord(ev, 'z', terminal.MOD_CTRL | terminal.MOD_SHIFT) || is_chord(ev, 'z', terminal.MOD_SUPER | terminal.MOD_SHIFT) }
+
+fn history_key(mut a: App, ev: terminal.Event) -> bool {
+    let redo = redoes(ev)
+    if !redo && !undoes(ev) { return false }
+    if !redo && a.just_staged && !a.chat.staged.is_empty() && !a.menu.choosing() {
+        unstage_last(mut a)
+        a.view.undone = a.editor.undo_len() == 0
+        return true
+    }
+    if !step_back(mut a.editor, redo) { return true }
+    a.view.anchor = .None
+    edited(mut a, false)
+    a.view.undone = !redo && a.editor.undo_len() == 0
+    true
+}
+
+/// Ctrl+Z where nothing is left to undo. Pressed once too often, it must not stop the client.
+fn stop_key(mut a: App, kind: u8) -> tui.Action {
+    if kind != terminal.KEY_PRESS { return .None }
+    if at_prompt(a) && std.mem.replace(mut a.view.undone, false) {
+        a.chat.hint = "Nothing left to undo · Ctrl+Z again suspends"
+        return .Redraw
+    }
+    a.stops = true
+    .None
+}

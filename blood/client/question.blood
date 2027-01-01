@@ -1,0 +1,225 @@
+/// A question over the whole screen: yes or no, or one of a list. Agrees with
+/// tui/confirmation.ts and tui/dialog.ts: it is shown whole or not at all, Escape is no
+/// answer, and what was meant for the prompt never says yes.
+namespace client
+
+const CARD: u16 = 100
+/// The question about trust, as wide as today's client has it.
+const FIRST: u16 = 68
+const NARROWEST: u16 = 32
+/// Escape has just done something else, and may still be down.
+const HELD_ESCAPE: str = "Esc ignored until another key"
+
+fn close_question(mut a: App) {
+    a.watched = .None
+    a.picked = .None
+    a.typed = ""
+    a.readable = false
+    a.deadline = 0
+}
+
+fn answer_question(mut a: App, picked: Option<u64>) {
+    if a.trusting.is_empty() { a.chat.answer(picked) } else if picked is .Some(i) { settle_trust(mut a, i) }
+    close_question(mut a)
+}
+
+/// Starts the clock of a question that has just come. The host watches it. Nothing of one
+/// that is over, or that Pi has taken back, may reach the next.
+fn watch_question(mut a: App) {
+    let now: Option<str> = match a.chat.asked { .Some(q) => .Some(q.id.clone()), .None => .None }
+    if now == a.watched && (now.is_none() || a.deadline != 0) { return }
+    close_question(mut a)
+    a.watched = now
+    let .Some(q) = a.chat.asked.clone() else { return }
+    // Yes or no starts at No. In a list the user has to pick first.
+    if q.sure { a.picked = .Some(0) }
+    if !a.trusting.is_empty() { a.picked = .Some(DECLINE) }
+    if takes_text(q) || q.kind == .Model { begin_answer(mut a, q) }
+    // A click can have been meant for what was there before. For trust the gate is shut already.
+    if a.trusting.is_empty() && !takes_text(q) && q.kind != .Model && q.kind != .Studio { a.gate.shut(STARTLED, a.now) }
+    if q.kind == .Studio {
+        studio_asked(mut a, q.options)
+        if a.chat.asked.is_none() { return }
+    }
+    a.deadline = if q.limit == 0 { std.u64.MAX } else { a.now + std.num.min(q.limit, 86_400_000) * 1_000_000 }
+}
+
+/// Every key goes to the question while there is one.
+fn question_key(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
+    if code == terminal.KEY_ESCAPE && !a.trusting.is_empty() { return .Quit }
+    if !a.trusting.is_empty() && !a.gate.opens(a.now) { return .Redraw }
+    if code == terminal.KEY_ESCAPE {
+        answer_question(mut a, .None)
+        return .Redraw
+    }
+    // Nobody can agree to what they could not read.
+    if a.chat.asked.clone() is .Some(q) && (takes_text(q) || q.kind == .Model) {
+        if a.readable { answer_key(mut a, q, code, mods, kind) }
+        return .Redraw
+    }
+    let n = match a.chat.asked { .Some(q) => q.options.len(), .None => 0 }
+    if !a.readable || n == 0 || (mods != 0 && code != terminal.KEY_TAB) { return .Redraw }
+    if !a.trusting.is_empty() {
+        // Nobody has seen yet what the key before it has chosen.
+        if code == terminal.KEY_ENTER && !a.choice.opens(a.now) { return .Redraw }
+        if code != terminal.KEY_ENTER { a.choice.shut(0, a.now) }
+    }
+    if code == terminal.KEY_ENTER {
+        let picked = a.picked
+        if picked.is_some() { answer_question(mut a, picked) }
+        return .Redraw
+    }
+    let up = code == terminal.KEY_UP || code == terminal.KEY_LEFT
+    if up || code == terminal.KEY_DOWN || code == terminal.KEY_RIGHT || code == terminal.KEY_TAB {
+        a.typed = ""
+        a.picked = .Some(match a.picked { .Some(i) => (i + if up { n - 1 } else { 1 }) % n, .None => if up { n - 1 } else { 0 } })
+        return .Redraw
+    }
+    if !a.trusting.is_empty() {
+        trust_key(mut a, code, n)
+        return .Redraw
+    }
+    // The question can come in the middle of a sentence. Only a number by itself picks.
+    if code == terminal.KEY_BACKSPACE {
+        a.typed = ""
+    } else if a.typed.len() < 8 {
+        a.typed.push(if code >= '0' && code <= '9' { "${code - '0'}" } else { "x" })
+    }
+    a.picked = numbered(a.typed, q_sure(a), n)
+    .Redraw
+}
+
+/// What the typed keys pick: a whole number from a list, and nothing else.
+fn numbered(typed: str, sure: bool, n: u64) -> Option<u64> {
+    if sure { return .Some(0) }
+    let i: u64 = 0
+    if typed.starts_with("0") { return .None }
+    for at in 0..typed.len() {
+        if typed.byte(at) == 'x' { return .None }
+        i = i * 10 + (typed.byte(at) - '0').to_u64()
+    }
+    if i > 0 && i <= n { .Some(i - 1) } else { .None }
+}
+
+fn q_sure(a: App) -> bool { match a.chat.asked { .Some(q) => q.sure, .None => false } }
+
+/// The first line stands out. An extension can put everything in the title.
+fn parts(q: chat.Question) -> (str, str) {
+    let end = std.text.find(q.title, "\n") ?? q.title.len()
+    let rest = if end < q.title.len() { q.title[end + 1..].clone() } else { "" }
+    if !rest.is_empty() && !q.message.is_empty() { rest.push("\n") }
+    rest.push(q.message)
+    (q.title[..end].clone(), rest)
+}
+
+fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
+    let first = !a.trusting.is_empty()
+    let size = std.num.min(if first { FIRST } else { CARD }, std.num.max(v.width(), 2) - 2)
+    let side: u8 = if first { 2 } else { 1 }
+    // Narrower windows say so below.
+    let body = (std.num.max(size, 16) - 2 - 2 * side.to_u16()).to_u64()
+    let (title, message) = parts(q)
+    // The border, two blank rows and the keys.
+    let needs = 5 + height(title, body) + height(message, body)
+    let typing = takes_text(q)
+    let field = field_rows(a, q, body, v.height())
+    if typing { needs += field.to_i64() } else if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
+    a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
+    if !a.readable {
+        a.typed = ""
+        a.picked = if q.sure { .Some(0) } else if first { .Some(DECLINE) } else { .None }
+        v.col(tui.Box { width: .Fill }) { mut v =>
+            let leave = if first { "Esc quits" } else { "Esc cancels" }
+            v.text(if v.width() < NARROWEST { "$leave · Needs $NARROWEST columns" } else { "$leave · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
+            v.text(if stalled(a) { PASTING } else { "Input blocked. Resize to review." }, .{ wrap: true, width: .Fill })
+        }
+        return
+    }
+    let picked = a.picked
+    let accent = styled(a, ink.plain(.Accent))
+    let faint = styled(a, ink.plain(.Muted))
+    let headed = first && needs + 2 <= v.height().to_i64()
+    // Between the options, and then inside the border.
+    let gaps = q.options.len().to_i64() - 1
+    let spaced = first && needs + 2 + gaps <= v.height().to_i64()
+    let airy = first && needs + 4 + gaps <= v.height().to_i64()
+    v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
+        if headed {
+            v.rich(.{ width: .Fixed(size) }) { mut v => 
+                v.span("  ", tui.Style {})
+                wordmark(a, mut v)
+            }
+            v.text(" ")
+        }
+        v.col(tui.Box { width: .Fixed(size), border: .Rounded, border_color: if first { accent.foreground } else { ui.tokens.PackedColor.default() }, padding: if airy { tui.Insets.xy(side, 1) } else { tui.Insets.x(side) } }) { mut v =>
+            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true, foreground: if first { accent.foreground } else { ui.tokens.PackedColor.default() } })
+            v.text(" ")
+            if first {
+                // The folder stands out from what is said about it.
+                let end = std.text.find(message, "\n") ?? message.len()
+                v.text_untrusted(message[..end], .{ width: .Fill, wrap: true })
+                if end < message.len() { v.text_untrusted(message[end + 1..], .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim }) }
+            } else {
+                v.text_untrusted(message, .{ width: .Fill, wrap: true })
+            }
+            v.text(" ")
+            if typing {
+                draw_field(mut a, mut v, q, body, field)
+            } else if q.sure {
+                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => 
+                    for i in 0..q.options.len() { option(a, mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) }
+                    v.text(STOP)
+                }
+            } else {
+                for i in 0..q.options.len() {
+                    if spaced && i > 0 { v.text(" ") }
+                    option(a, mut v, q, i, picked, true, faint, if first { accent.foreground } else { ui.tokens.PackedColor.default() })
+                }
+            }
+        }
+        if first {
+            v.rich(.{}) { mut v =>
+                for (key, does) in [("↑↓", " choose · "), ("Enter", " select · "), ("Esc", " quit")] {
+                    v.span(key, accent)
+                    v.span(does, faint)
+                }
+            }
+        } else {
+            v.text(if stalled(a) { PASTING } else if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+        }
+    }
+}
+
+fn option(a: App, mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool, faint: tui.Style, chosen: ui.tokens.PackedColor) {
+    let on = picked == .Some(i)
+    let name = q.options[i].clone()
+    if !wide {
+        v.row(tui.Box {}) { mut v =>
+            v.rich(.{}) { mut v => v.span("   ${terminal.sanitize(name)}   ", styled(a, ink.button(on))) }
+            v.on_click(.Answered { option: i })
+        }
+        return
+    }
+    v.row(tui.Box { width: .Fill }) { mut v =>
+        let number = if i < 9 { "${i + 1}. " } else { "   " }
+        v.text(if on { "❯ $number" } else { "  $number" }, .{ bold: on, foreground: if on { chosen } else { ui.tokens.PackedColor.default() } })
+        // What it means, on a line of its own.
+        let end = std.text.find(name, "\n") ?? name.len()
+        v.col(tui.Box { width: .Fill }) { mut v =>
+            v.text_untrusted(name[..end], .{ width: .Fill, wrap: true, bold: on, foreground: if on { chosen } else { ui.tokens.PackedColor.default() } })
+            if end < name.len() { v.text_untrusted(name[end + 1..], .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim }) }
+        }
+        v.on_click(.Answered { option: i })
+    }
+}
+
+fn height(s: str, columns: u64) -> i64 {
+    let clean = terminal.sanitize(s)
+    let at: u64 = 0
+    let lines: i64 = 0
+    while at <= clean.len() {
+        let _ = ui.tokens.next_wrapped_line(clean, columns, mut at)
+        lines += 1
+    }
+    lines
+}

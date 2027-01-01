@@ -1,0 +1,9 @@
+/// Saved sessions as WebAssembly: what is in a file, and which one an ID means. The launcher
+/// in dev/ reads the files, on a thread of its own.
+Package {
+    name: "wasm_sessions"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi { symbols: ["scan_open", "scan_feed", "scan_facts", "scan_close", "sessions_match", "sessions_short"] }
+    deps: [Dep { name: "sessions" }]
+}

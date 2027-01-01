@@ -1,0 +1,41 @@
+namespace label
+
+test "a name keeps both ends, and all of its fork number" {
+    assert middle("Valve B closes early · fork 12", 16) == "Valve… · fork 12"
+    assert middle("A long name without a number", 13) == "A long n…mber"
+    assert width(middle("水やり計画と収穫の予定 · fork 3", 17)) == 16
+    assert middle("short", 5) == "short" && middle("anything", 0) == "…"
+}
+
+test "one line has no sequences, controls or hidden characters" {
+    assert one_line("  a\n\tb\u{200b}\u{202e} c\x1b[31md\x1b]0;evil\x07e ") == "a b cde"
+    assert one_line("\x07\u{feff}") == ""
+}
+
+test "accents typed as one character and stored as two are alike" {
+    assert plain("CAFE\u{301}/") == "café/" && plain("Café/") == "café/"
+    assert plain("\u{1112}\u{1161}\u{11ab}") == "한"
+    assert plain("e\u{323}\u{302}") == "ệ"
+}
+
+test "a path is cut in the middle and keeps its name" {
+    assert cut_path("src/very/long/folder/pump.ts", 16) == "src/ve…/pump.ts" || width(cut_path("src/very/long/folder/pump.ts", 16)) <= 16
+    assert cut_path("src/very/long/folder/pump.ts", 16).ends_with("/pump.ts")
+}
+
+test "trimming leaves no kind of white space" {
+    assert trim("\u{a0}\u{feff} !!x \u{3000}\n") == "!!x" && trim(" \u{a0}") == "" && trim("é") == "é"
+}
+
+test "text full of beginnings of sequences is read in one go" {
+    let hostile = std.text.repeat("\x1b]", 500_000)
+    assert clean(hostile).len() == 1_000_000
+    assert clean("\x1b]0;x\x07a\x1b[31mb\x1b]open") == "ab ]open"
+    assert words(std.text.repeat("a ", 300_000)).len() == 300_000
+    assert words("  a\n b\t") == ["a", "b"] && words("").is_empty()
+}
+
+test "a half-width voiced mark has a column of its own" {
+    assert width("ﾊﾞﾅﾅ") == 4 && width("ﾊﾟ") == 2 && width("ﾞ") == 1 && width("バ") == 2 && width("a⚠️") == 3
+    assert cut("ﾊﾞﾅﾅ", 3) == "ﾊﾞ…" && cut("ﾊﾞﾅﾅ", 2) == "…"
+}

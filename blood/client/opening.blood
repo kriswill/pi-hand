@@ -1,0 +1,130 @@
+/// How the client starts, and when it wants to be woken: the same as a program of its own and
+/// in blood/wasm/client, where a launcher holds the terminal, the files and Pi.
+namespace client
+
+/// What only the host knows.
+pub struct Start {
+    pub cwd: str,
+    pub home: str,
+    pub windows: bool,
+    /// The session that Pi must open, by ID.
+    pub expected: str,
+    pub signed_in: Option<bool>,
+    /// How far the clock here is ahead of UTC, and since when.
+    pub zones: Vec<(i64, i64)>,
+    pub look: theme.Choice,
+    /// The model that the last launch ended with.
+    pub model: Option<(str, str)>,
+    /// What to ask before Pi starts, as JSON.
+    pub ask: str,
+    pub now: u64,
+}
+
+/// Keys that come this soon were typed before the question about trust could be read.
+const SETTLING: u64 = 400_000_000
+
+pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
+    let app = App.new(s.cwd, s.home, s.windows, s.expected)
+    app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
+    app.signed_in = s.signed_in
+    app.chat.simple = !l.args.contains("--hand-pictx")
+    app.runtime = std.sys.Env.var("PI_HAND_RUNTIME") ?? ""
+    app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
+    app.studio.zones = s.zones.clone()
+    app.workspace = l.workspace
+    // A console that knows no such commands would print them.
+    app.tells = !app.mono && (std.sys.Env.var("TERM") ?? "") != "linux" && (std.sys.Env.var("PI_PROGRAM_STATUS") ?? "") != "0"
+    if (std.sys.Env.var("PI_HAND_CHECK_UPDATES") ?? "") == "1" { app.asks.push(.CheckUpdates { asked: false }) }
+    app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
+    app.scripted = std.sys.Env.var("PI_HAND_DEMO").is_some()
+    if app.scripted { tell(mut app, "Auto demo · Scripted replies and usage · Real Bash, trace cleanup and compaction · Any key stops it") }
+    app.look = s.look
+    app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })
+    if app.remembers {
+        app.chat.wish.model = s.model.clone()
+        if app.chat.wish.model.is_some() { app.chat.wish.effort = launch.effort(l) }
+    }
+    app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
+    app.mono = colorless()
+    app.motion = !app.mono && (std.sys.Env.var("PI_HAND_REDUCED_MOTION") ?? "") != "1"
+    // Windows Terminal keeps Alt+Enter for itself.
+    app.ctrl_q = s.windows || ["WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"].any({ name => (std.sys.Env.var(name) ?? "") != "" })
+    app.ask_trust(s.ask)
+    // Now, not with the first event: that would make it unreadable until the next frame.
+    watch_question(mut app)
+    if !app.trusting.is_empty() { app.gate.shut(SETTLING, app.now) }
+    app
+}
+
+fn colorless() -> bool needs { std.sys.Env } { (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb" }
+
+/// The screen for this terminal. `remote`: its clipboard is on another computer. `forwards`:
+/// tmux passes links on.
+pub fn screen_for(mut app: App, config: tui.RunConfig, windows: bool, remote: bool, forwards: bool, now: u64) -> tui.Runtime<Msg> needs { std.sys.Env } {
+    let caps = terminal.caps_from_env()
+    app.mux = caps.mux
+    let kitty = takes_kitty({ name => std.sys.Env.var(name) ?? "" })
+    let unsure = must_ask({ name => std.sys.Env.var(name) ?? "" }, windows)
+    app.pictures_answer = if unsure { .Wanted } else { .None }
+    app.canvas = Canvas { kitty: kitty && !unsure, coarse: is_coarse({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() }
+    app.clicks = takes_links({ name => std.sys.Env.var(name) ?? "" }, windows, forwards)
+    // Blood must agree: it leaves them out where it knows of none, and then nobody sees where one leads.
+    app.wants_maths = !app.mono && (std.sys.Env.var("PI_HAND_MATHS") ?? "") != "text"
+    app.maths = app.canvas.kitty && app.wants_maths
+    app.copies_pictures = !remote && !windows
+    // It says nothing about who looks. The other is Pi's own setting for that.
+    app.herdr = std.sys.Env.var("HC_TERMINAL_ID") ?? ""
+    app.no_marks = (std.sys.Env.var("TERM_PROGRAM") ?? "") == "Apple_Terminal"
+    app.watched_from_afar = !app.herdr.is_empty() || (std.sys.Env.var("PI_CLIPBOARD_OSC52") ?? "") == "1"
+    caps.force_hyperlink = .Some(app.clicks)
+    caps.osc8 = app.clicks
+    // Not the same numbers as another client that shares this terminal.
+    app.next_picture = (now % 0x7fff_0000).to_u32() + 0x1_0000
+    let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
+    // Otherwise what has come of a paste is dropped after five seconds, and the rest is typed.
+    rt.keys = terminal.InputStream.with_options(terminal.Decoder.Options { streaming_paste: true })
+    rt.set_theme(own_colors(app.ground_light, caps.color))
+    // A terminal that scrolls rows itself would take the pictures on them along.
+    if kitty { rt.enc.hard_scroll = false }
+    rt
+}
+
+/// Drawing cannot place pictures. Answers whether the client has to be woken to do it now, and
+/// to prepare them for the new size once the window rests.
+pub fn frame_drawn(mut a: App) -> bool {
+    let wakes = ask_pictures(mut a)
+    // Only drawing knows its place, and pictures are placed before it.
+    if std.mem.replace(mut a.thumb_told, a.thumb_at) != a.thumb_at {
+        a.placed_again = true
+        wakes = true
+    }
+    if a.resized {
+        a.resized = false
+        a.placed_again = true
+        a.resting_at = a.now + REST
+        return true
+    }
+    // The frame itself is written after this.
+    if a.places_late() {
+        place_pictures(mut a)
+        if a.upload.is_some() { wakes = true }
+    }
+    if a.maths_wait { wakes = true }
+    // Drawing has just said which picture the Studio shows, and where.
+    if studio_photo(a) is .Some(s) && !a.drawing.contains((s.0, studio_room(a, s.1))) { wakes = true }
+    // A frame may write over them: WezTerm clears what is under text, and after a stop the
+    // runtime starts with an empty screen. Placing them again costs little.
+    // The working line is not above one, and moves ten times a second.
+    if a.shows_pictures() && !a.beating {
+        a.overwritten = true
+        wakes = true
+    }
+    wakes
+}
+
+/// The session can be opened again: it is known, and has something in it.
+fn to_resume(a: App) -> Option<(str, str)> {
+    let empty = a.chat.silent()
+    if !a.chat.ready || a.ended.is_some() || empty || a.chat.place.file.is_empty() { return .None }
+    .Some((a.chat.place.file.clone(), a.chat.place.id.clone()))
+}

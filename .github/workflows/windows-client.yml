@@ -1,0 +1,106 @@
+name: Windows client
+# The new client in blood/ is a preview. This job is not part of the release
+# qualification in ci.yml. We run the same tests on a Windows computer of our own, which
+# is much faster: see docs/DEVELOPMENT.md. This is for whoever has none.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-client-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BLOOD_TOOLCHAIN: local
+      BLOOD_TOOLCHAIN_AUTO: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install the pinned Blood compiler
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $pin = Get-Content blood-toolchain.json -Raw | ConvertFrom-Json
+          $archive = $pin.archives.'x86_64-windows'
+          $name = "blood-$($pin.version)-$($archive.host).zip"
+          $zip = Join-Path $env:RUNNER_TEMP $name
+          $dest = Join-Path $env:RUNNER_TEMP 'blood'
+          curl.exe -fsSL --retry 3 -o $zip "https://github.com/anomalyco/blood/releases/download/v$($pin.version)/$name"
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($actual -ne $archive.sha256) { throw "SHA-256 mismatch for $name" }
+          New-Item -ItemType Directory $dest | Out-Null
+          tar.exe -xf $zip -C $dest
+          Join-Path $dest 'bin' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check, lint and test
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          blood --version
+          clang --version
+          blood pkg fetch
+          blood check
+          blood lint
+          blood test
+      - name: Build what reads the screen for the tests, and what they ask
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:BLOOD_WASM_LD = Join-Path (Split-Path (Get-Command clang).Source) 'wasm-ld.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'screen.wasm'
+          blood build screen.screen_text --release --target wasm32-unknown-unknown --emit cdylib -o $out
+          $check = Join-Path $env:RUNNER_TEMP 'check.wasm'
+          blood build wasm_check.check_lists --release --target wasm32-unknown-unknown --emit cdylib -o $check
+          "CHECK_WASM=$check" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "SCREEN_WASM=$out" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      # From source it takes more than a minute. The script names each version, so it is the key.
+      - name: Find Ghostty's library from an earlier run
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ghostty
+            blood/blootty/vendor/lib
+          key: ghostty-windows-${{ hashFiles('scripts/ghostty-windows.ts') }}
+      - name: Build Ghostty's library
+        if: ${{ steps.ghostty.outputs.cache-hit != 'true' }}
+        run: bun scripts/ghostty-windows.ts "$env:RUNNER_TEMP\ghostty"
+      # Now, so that a test that fails does not lose it.
+      - name: Keep it for later runs
+        if: ${{ steps.ghostty.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ghostty
+            blood/blootty/vendor/lib
+          key: ${{ steps.ghostty.outputs.cache-primary-key }}
+      - name: Check, lint, test and build blootty
+        working-directory: blood/blootty
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dll = Join-Path $env:RUNNER_TEMP 'ghostty'
+          $env:PATH = "$dll;$env:PATH"
+          $dll | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          blood pkg fetch
+          blood check
+          blood lint
+          blood test
+          blood build blootty.main -o "$env:RUNNER_TEMP\blootty.exe"
+          "BLOOTTY=$env:RUNNER_TEMP\blootty.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      # With the committed modules. `bun run blood:check` compares those with their sources.
+      - name: Play the terminal tests in Bun and in Node
+        run: bun scripts/windows-check.ts $env:BLOOTTY $env:SCREEN_WASM $env:CHECK_WASM

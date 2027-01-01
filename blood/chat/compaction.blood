@@ -1,0 +1,107 @@
+/// `/compact`, and how every compaction ends. Agrees with tui/compaction.ts.
+namespace chat
+
+/// The one /compact that Pi has not answered. Pi first aborts any run, so it may only go out
+/// while nothing else is going on. Its reply releases the slot. The event before that has the
+/// same outcome, which is on screen by then.
+@derive(Eq)
+pub struct Compacting { id: str, started: bool, reported: bool, cancelled: bool }
+
+pub fn Chat.compacting(c: Chat) -> bool { c.compact.is_some() || c.summarizing }
+
+/// Something is going on that Escape stops.
+pub fn Chat.working(c: Chat) -> bool { c.running || c.compacting() }
+
+/// When it began.
+pub fn Chat.since(c: Chat) -> u64 { if c.running { c.began } else { c.compacted_since } }
+
+fn keep_time(mut c: Chat) { if !c.compacting() { c.compacted_since = 0 } else if c.compacted_since == 0 { c.compacted_since = c.now } }
+
+/// Why nothing may be summarized now, or empty.
+fn unfit(c: Chat) -> str {
+    let why = c.unsettled()
+    if !why.is_empty() { return why }
+    // Pi has a prompt, or is about to say what it did with one. An extension's run shows only
+    // in Pi's state until it starts.
+    if c.streaming { "wait for run" } else { "" }
+}
+
+/// Asks Pi for one. Answers false, with a hint, if nothing was sent.
+pub fn Chat.summarize(mut c: Chat, guidance: str) -> bool {
+    let why = unfit(c)
+    if !why.is_empty() {
+        c.hint = "Before compacting: $why."
+        // Pi says nothing when a run fails before it starts. Ask, so that an old state
+        // refuses only once.
+        if c.streaming && c.ready && !c.running { c.start() }
+        return false
+    }
+    let id = ask(mut c, "compact", if guidance.is_empty() { "" } else { ",\"customInstructions\":${quoted(guidance)}" })
+    c.compact = .Some(Compacting { id, started: false, reported: false, cancelled: false })
+    keep_time(mut c)
+    c.stopping = false
+    c.cut_short = false
+    true
+}
+
+/// Pi drops an abort that it reads before the compaction exists, so that one waits for the
+/// start. Answers whether it may go out now.
+fn cancels(mut c: Chat) -> bool {
+    let .Some(x) = std.mem.replace(mut c.compact, .None) else { return true }
+    let started = x.started
+    c.compact = .Some(Compacting { cancelled: true, ..x })
+    started
+}
+
+fn summary(r: std.json.Cursor) -> str {
+    let out = "Context compacted"
+    if field(r, "tokensBefore").is_some() { out.push(" · ${grouped(number(r, "tokensBefore"))} tokens before") }
+    if field(r, "estimatedTokensAfter").is_some() { out.push(" · about ${grouped(number(r, "estimatedTokensAfter"))} after (Pi’s estimate)") }
+    out
+}
+
+fn compaction_starts(mut c: Chat, r: std.json.Cursor) {
+    c.summarizing = true
+    keep_time(mut c)
+    if text(r, "reason") != "manual" { return }
+    let .Some(x) = std.mem.replace(mut c.compact, .None) else { return }
+    if x.cancelled { let _ = ask(mut c, "abort", "") }
+    c.compact = .Some(Compacting { started: true, ..x })
+}
+
+/// One line, whoever asked for it. The numbers are Pi's own.
+fn compaction_ends(mut c: Chat, r: std.json.Cursor) {
+    c.summarizing = false
+    c.phase = "Thinking"
+    let error = text(r, "errorMessage")
+    if !error.is_empty() {
+        note(mut c, error, true)
+    } else if flag(r, "aborted") {
+        note(mut c, "Compaction cancelled", false)
+    } else {
+        // What was full may have room again.
+        c.warned = false
+        c.freed = Freed.none()
+        note(mut c, match field(r, "result") { .Some(x) => summary(x), .None => "Compaction ended" }, false)
+    }
+    if text(r, "reason") == "manual" && std.mem.replace(mut c.compact, .None) is .Some(x) { c.compact = .Some(Compacting { reported: true, ..x }) }
+    compaction_over(mut c)
+}
+
+fn compaction_over(mut c: Chat) {
+    keep_time(mut c)
+    rested(mut c)
+}
+
+/// Whether this is a reply to /compact.
+fn compacted(mut c: Chat, r: std.json.Cursor) -> bool {
+    if text(r, "command") != "compact" { return false }
+    if !(c.compact is .Some(x) && x.id == text(r, "id")) { return true }
+    let .Some(x) = std.mem.replace(mut c.compact, .None) else { return true }
+    if !x.reported {
+        let ok = flag(r, "success")
+        note(mut c, if !ok { text(r, "error") } else if field(r, "data") is .Some(d) { summary(d) } else { "Compaction ended" }, !ok)
+    }
+    compaction_over(mut c)
+    true
+}

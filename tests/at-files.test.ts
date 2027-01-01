@@ -355,3 +355,25 @@ test("a Git setting cannot name a program, and a failing or slow Git is given up
     expect((await listFiles(dir, path)).paths).toContain("a.ts");
   }
 }, 10_000);
+
+test("Git's list has folders, but not what is gone, not checked out or unreadable", () => {
+  const rows = [
+    "H 100644 0a 0\tsrc/a.ts",
+    "H 100644 0a 0\tsrc/b.ts",
+    "R 100644 0a 0\tsrc/b.ts",
+    "S 100644 0a 0\tfar.ts",
+    "? new/x",
+    "H 160000 0a 0\tlib/pump",
+    "? bad\u0007",
+  ];
+  const { paths, nested } = parseGit(`${rows.join("\0")}\0`);
+  expect(paths.toSorted()).toEqual([
+    "lib/",
+    "lib/pump/",
+    "new/",
+    "new/x",
+    "src/",
+    "src/a.ts",
+  ]);
+  expect(nested).toEqual(["lib/pump/"]);
+});

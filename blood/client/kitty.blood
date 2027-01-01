@@ -1,0 +1,313 @@
+/// Real pictures with the Kitty graphics protocol, like pi-tui uses it: a picture is sent
+/// once, then only placed. Its cells stay blank, and a part of it is placed when the
+/// history cuts it off.
+namespace client
+
+/// Which terminals take it. The same answer as pi-tui's detectCapabilities, because each
+/// of these is known to work. `get` reads the environment.
+pub fn takes_kitty(get: str -> str) -> bool {
+    match get("PI_IMAGE_PROTOCOL").lower() {
+        "kitty" => return true
+        "iterm2" | "none" | "0" => return false
+        _ => {}
+    }
+    let program = get("TERM_PROGRAM").lower()
+    let term = get("TERM").lower()
+    // A multiplexer is between us and the terminal, whatever else is set.
+    if !get("TMUX").is_empty() || term.starts_with("tmux") || term.starts_with("screen") { return false }
+    if program == "herdr" || program == "rex" || program == "kitty" || program == "ghostty" || program == "wezterm" || program == "warpterminal" { return true }
+    if program == "orca" && get("ORCA_IMAGE_PROTOCOL") == "kitty" { return true }
+    if term.contains("ghostty") { return true }
+    for name in ["KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE", "WARP_SESSION_ID", "WARP_TERMINAL_SESSION_UUID"] { if !get(name).is_empty() { return true } }
+    false
+}
+
+/// On Windows a console stands between a program and its terminal. An old one drops pictures
+/// without a word, and the name of the terminal does not say which one it is. But an old one
+/// also answers who it is, where a new one has the terminal answer. Until it is known, a
+/// formula is text and a picture half blocks.
+pub fn must_ask(get: str -> str, windows: bool) -> bool { windows && takes_kitty(get) && get("PI_IMAGE_PROTOCOL").lower() != "kitty" }
+
+const QUESTION: u32 = 7_351
+
+/// Asks once, after the first frame: only then do answers arrive as events. Whether it takes
+/// pictures, and who it is: herdr leaves the first without an answer while nobody looks.
+fn ask_pictures(mut a: App) -> bool {
+    if a.pictures_answer != .Wanted { return false }
+    a.pictures_answer = .Asked
+    command(mut a.for_terminal, "a=q,i=$QUESTION,s=1,v=1,f=24", "AAAA")
+    a.for_terminal.push_str("\x1b[c")
+    true
+}
+
+/// Whether this was an answer by which pictures arrive.
+fn heard_pictures(mut a: App, said: [u8]) -> bool {
+    if a.pictures_answer != .Asked { return false }
+    let yes = match terminal.parse_kitty_apc_reply(said) {
+        .Some(r) => r.image_id == QUESTION && r.status == .Ok
+        .None => is_terminal(std.text.from_utf8_lossy(said))
+    }
+    if !yes { return false }
+    a.pictures_answer = .None
+    a.canvas.kitty = true
+    a.maths = a.wants_maths
+    // All were made for a terminal without.
+    a.pictures.clear()
+    a.drawing.clear()
+    a.maths_left = 0
+    a.pictures_at += 1
+    a.chat.changed = 0
+    true
+}
+
+/// `CSI ? 62 ; 22 c`, the last one in there, is a terminal that has said who it is. An old
+/// console says 61, which no terminal does that takes these pictures.
+fn is_terminal(said: str) -> bool {
+    let all = said.split("\x1b[?").map { x => x.clone() }
+    let i = all.len()
+    while i > 1 {
+        i -= 1
+        let end: u64 = 0
+        while end < all[i].len() && (all[i].byte(end) == ';' || (all[i].byte(end) >= '0' && all[i].byte(end) <= '9')) { end += 1 }
+        if end == 0 || end >= all[i].len() || all[i].byte(end) != 'c' { continue }
+        return all[i][..end] != "61" && !all[i].starts_with("61;")
+    }
+    false
+}
+
+/// Whether the terminal opens links in text. Where it might not, they are printed.
+/// `forwards`: tmux says that the terminal around it does. The rules of Pi.
+priv fn takes_links(get: str -> str, windows: bool, forwards: bool) -> bool {
+    match get("PI_HYPERLINKS") {
+        "1" => return true
+        "0" => return false
+        _ => {}
+    }
+    let program = get("TERM_PROGRAM").lower()
+    let term = get("TERM").lower()
+    if !get("TMUX").is_empty() || term.starts_with("tmux") { return forwards }
+    if term.starts_with("screen") { return false }
+    if ["herdr", "rex", "kitty", "ghostty", "wezterm", "warpterminal", "iterm.app"].to_vec().contains(program) { return true }
+    if program == "orca" && get("ORCA_IMAGE_PROTOCOL") == "kitty" { return true }
+    if term.contains("ghostty") || term.starts_with("alacritty") { return true }
+    for name in ["KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE", "WARP_SESSION_ID", "WARP_TERMINAL_SESSION_UUID", "ITERM_SESSION_ID", "WT_SESSION", "ALACRITTY_WINDOW_ID"] { if !get(name).is_empty() { return true } }
+    program == "alacritty" || program == "vscode" || program == "zed"
+}
+
+/// WezTerm takes them too, but in its own way: see Canvas.coarse.
+pub fn is_coarse(get: str -> str) -> bool { get("TERM_PROGRAM").lower() == "wezterm" || !get("WEZTERM_PANE").is_empty() }
+
+/// A picture the terminal has, and where it shows it.
+struct Sent { key: u64, room: Room, bytes: u64, id: u32, at: Option<Spot> }
+
+/// Which rows of a picture are where on the screen, from 1.
+@derive(std.Eq, Copy)
+struct Spot { line: u64, skip: u64, rows: u64, column: u64 = HANGING }
+
+const CHUNK: u64 = 4096
+/// Decoded, together. Kitty keeps 320 MB.
+const PICTURES: u64 = 200_000_000
+
+fn command(mut out: std.bytes.Bytes, controls: str, payload: str) {
+    out.push_str("\x1b_G")
+    out.push_str(controls)
+    if !payload.is_empty() {
+        out.push_str(";")
+        out.push_str(payload)
+    }
+    out.push_str("\x1b\\")
+}
+
+/// A picture that is on its way, and how much of it has gone. Until it is there the
+/// terminal takes no other command for pictures, but text may come between its parts.
+struct Upload { id: u32, png: str, at: u64 }
+
+/// As much at once, so that a key never waits long behind a large picture.
+const SLICE: u64 = 131_072
+
+/// Sends the next part, and answers whether that was the last.
+fn transmit(mut out: std.bytes.Bytes, mut u: Upload, most: u64) -> bool {
+    let png = u.png
+    let id = u.id
+    let at = u.at
+    let stop = std.num.min(png.len() - at, most) + at
+    while at < stop {
+        let end = std.num.min(at + CHUNK, png.len())
+        let more: u64 = if end < png.len() { 1 } else { 0 }
+        // Quiet: an answer would arrive as keys.
+        command(mut out, if at == 0 { "a=t,f=100,q=2,i=$id,m=$more" } else { "m=$more,q=2" }, png[at..end])
+        at = end
+    }
+    u.at = at
+    at >= png.len()
+}
+
+/// Shows these rows of the picture there. Without a size the terminal draws it pixel by
+/// pixel. With only columns or only rows it finds the other itself, so nothing is stretched.
+fn put(mut out: std.bytes.Bytes, id: u32, p: Drawn, s: Spot) {
+    let by = limit(p.w, p.h, p.room)
+    let coarse = p.room.canvas.coarse
+    // The pixels of the file that a row covers.
+    let per = if p.exact { p.h.to_f64() / p.rows.to_f64() } else { match by {
+        .None => p.room.canvas.cell_h.to_f64()
+        .Width if !coarse => p.room.canvas.cell_h.to_f64() * p.w.to_f64() / (p.columns * p.room.canvas.cell_w).to_f64()
+        _ => p.h.to_f64() / p.rows.to_f64()
+    } }
+    let y = std.num.min((s.skip.to_f64() * per + 0.5).floor().to_u64(), p.h - 1)
+    let to = if s.skip + s.rows >= p.rows { p.h } else { std.num.clamp(((s.skip + s.rows).to_f64() * per + 0.5).floor().to_u64(), y + 1, p.h) }
+    let size = if p.exact { ",c=${p.columns},r=${s.rows}" } else { match by {
+        .None => ""
+        _ if coarse => ",c=${p.columns},r=${s.rows}"
+        .Width => ",c=${p.columns}"
+        .Height => ",r=${s.rows}"
+    } }
+    out.push_str("\x1b[${s.line};${s.column}H")
+    command(mut out, "a=p,q=2,i=$id,p=1,C=1,x=0,y=$y,w=${p.w},h=${to - y}$size", "")
+}
+
+/// The column after ` ├─ `.
+const HANGING: u64 = 5
+
+fn forget(mut out: std.bytes.Bytes, id: u32) { command(mut out, "a=d,d=I,i=$id,q=2", "") }
+
+pub fn App.shows_pictures(a: App) -> bool { a.sent.any { s => s.at.is_some() } }
+
+/// Where each picture is on the screen now.
+fn spots(a: App) -> Vec<(u64, Spot)> {
+    let out: Vec<(u64, Spot)> = []
+    if studio_photo(a) is .Some(s) && studio_picture(a) is .Some(i) {
+        let corner = studio_corner(a, i, s.1)
+        out.push((IN_STUDIO, Spot { line: corner.1 + 1, skip: 0, rows: a.pictures[i].rows, column: corner.0 + 1 }))
+        return out
+    }
+    if (a.chat.asked.is_some() && !beside_chat(a)) || lingers(a) { return out }
+    let shown = a.list.visible_range(a.rows, 0)
+    for i in shown.first..shown.end {
+        for n in 0..a.units[i].maths.len() {
+            let m = a.units[i].maths[n].clone()
+            let .Some(p) = m.picture else { continue }
+            let top = a.list.top(i) + m.row.to_i64() - shown.offset_y
+            let from = std.num.max(top, 0)
+            let to = std.num.min(top + a.pictures[p].rows.to_i64(), a.rows)
+            if to > from { out.push((i + (n + 1) * IN_UNIT, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64(), column: m.column + 1 })) }
+        }
+        let .Some(p) = a.units[i].picture else { continue }
+        // The first row of the unit is the rail.
+        let top = a.list.top(i) + 1 - shown.offset_y
+        let rows = a.pictures[p].rows.to_i64()
+        let from = std.num.max(top, 0)
+        let to = std.num.min(top + rows, a.rows)
+        if to > from { out.push((i, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64() })) }
+    }
+    if a.thumb_at > 0 && thumb(a) is .Some(p) {
+        out.push((ABOVE, Spot { line: a.thumb_at + 1, skip: 0, rows: a.pictures[p].rows }))
+    }
+    out
+}
+
+/// Instead of a unit: the small picture above the prompt.
+const ABOVE: u64 = 0xffff_ffff
+/// And the one in Context Studio.
+const IN_STUDIO: u64 = 0xffff_fffe
+
+/// A formula of a unit: its number, from 1, times this.
+const IN_UNIT: u64 = 0x1_0000_0000
+
+fn picture_of(a: App, unit: u64) -> Option<u64> { if unit >= IN_UNIT { a.units[unit % IN_UNIT].maths[unit / IN_UNIT - 1].picture } else if unit == ABOVE { thumb(a) } else if unit == IN_STUDIO { studio_picture(a) } else { a.units[unit].picture } }
+
+/// Terminals drop what they have too much of, and do not say so. Frees the oldest that are
+/// not on screen instead, before another comes. They are sent again when they come back.
+fn make_room(mut out: std.bytes.Bytes, mut kept: Vec<Sent>, coming: u64) {
+    let all = coming
+    for s in kept { all += s.bytes }
+    let left: Vec<Sent> = []
+    for s in std.mem.take(mut kept) {
+        if all > PICTURES && s.at.is_none() {
+            all -= s.bytes
+            forget(mut out, s.id)
+        } else {
+            left.push(move s)
+        }
+    }
+    kept = move left
+}
+
+/// While a reply comes with pictures, each word would have it laid out before the frame that
+/// shows several. They are placed with that frame then.
+pub fn App.places_late(a: App) -> bool { !a.chat.partial.is_empty() && !a.pictures.is_empty() }
+
+/// Tells the terminal what changed since the last frame. The host calls it right before
+/// the next one is drawn.
+pub fn place_pictures(mut a: App) {
+    if !a.canvas.kitty || a.width == 0 { return }
+    if a.sent.is_empty() && a.pictures.is_empty() { return }
+    let _ = arrange(mut a, a.width, a.height)
+    let out = std.bytes.Bytes.new()
+    let kept: Vec<Sent> = []
+    let seen = spots(a)
+    if std.mem.take(mut a.upload) is .Some(u) {
+        // One that has to move or go now cannot wait for the rest. One that is only to be
+        // placed again can.
+        let still = a.sent.all { s => s.at.is_none() || seen.any { x => s.at == .Some(x.1) } }
+        if !transmit(mut out, mut u, if still { SLICE } else { std.u64.MAX }) {
+            a.upload = .Some(move u)
+            a.for_terminal.push_bytes(out.view_of())
+            return
+        }
+    }
+    let taken: Vec<u64> = []
+    for s in std.mem.take(mut a.sent) {
+        // The same picture can be in the history twice. Each place has its own copy.
+        let spot = seen.find { x => !taken.contains(x.0) && match picture_of(a, x.0) { .Some(p) => a.pictures[p].key == s.key , .None => false } }
+        let .Some(x) = spot else {
+            let ready = a.pictures.any { p => p.key == s.key }
+            if !ready {
+                forget(mut out, s.id)
+            } else {
+                if s.at.is_some() { command(mut out, "a=d,d=i,i=${s.id},p=1,q=2", "") }
+                kept.push(Sent { key: s.key, room: s.room, bytes: s.bytes, id: s.id, at: .None })
+            }
+            continue
+        }
+        taken.push(x.0)
+        let .Some(p) = picture_of(a, x.0) else { continue }
+        // For another window only its size changes. The terminal has the file.
+        if s.at != .Some(x.1) || a.placed_again || s.room != a.pictures[p].room { put(mut out, s.id, a.pictures[p], x.1) }
+        kept.push(Sent { key: s.key, room: a.pictures[p].room, bytes: s.bytes, id: s.id, at: .Some(x.1) })
+    }
+    for x in seen {
+        if taken.contains(x.0) { continue }
+        let .Some(i) = picture_of(a, x.0) else { continue }
+        make_room(mut out, mut kept, a.pictures[i].w * a.pictures[i].h * 4)
+        a.next_picture = if a.next_picture >= 0xffff_fff0 { 1 } else { a.next_picture + 1 }
+        let id = a.next_picture
+        let u = Upload { id, png: a.pictures[i].png.clone(), at: 0 }
+        let there = transmit(mut out, mut u, SLICE)
+        if there { put(mut out, id, a.pictures[i], x.1) }
+        kept.push(Sent { key: a.pictures[i].key, room: a.pictures[i].room, bytes: a.pictures[i].w * a.pictures[i].h * 4, id, at: if there { .Some(x.1) } else { .None } })
+        if !there {
+            a.upload = .Some(move u)
+            break
+        }
+    }
+    a.sent = move kept
+    a.placed_again = false
+    if out.is_empty() { return }
+    // The renderer knows where it left the cursor. Put it back there.
+    a.for_terminal.push_str("\x1b7")
+    a.for_terminal.push_bytes(out.view_of())
+    a.for_terminal.push_str("\x1b8")
+}
+
+/// The terminal keeps pictures until it is told, also after the client has gone.
+pub fn forget_pictures(mut a: App) {
+    // The end of one that was on its way. The rest of it never comes.
+    if std.mem.take(mut a.upload).is_some() { command(mut a.for_terminal, "m=0,q=2", "") }
+    for s in std.mem.take(mut a.sent) { forget(mut a.for_terminal, s.id) }
+}
+
+/// The terminal belonged to others for a while, and has dropped the pictures.
+fn resumed(mut a: App) {
+    forget_pictures(mut a)
+    a.resting_at = a.now + REST
+}

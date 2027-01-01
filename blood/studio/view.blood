@@ -1,0 +1,341 @@
+/// The whole screen of the Studio. Agrees with tui/inspector-view.ts.
+namespace studio
+
+fn dim_text(s: str) -> ink.Styled { ink.Styled.of(s, .Dim) }
+
+/// Exactly `width` columns.
+fn fitted(t: ink.Styled, width: u64) -> ink.Styled {
+    let out = t.shorten(width)
+    out.pad(width, ink.plain(.Text))
+    out
+}
+
+fn framed(t: ink.Styled, width: u64) -> ink.Styled {
+    let out = dim_text("│")
+    out.append(fitted(t, less(width, 2)))
+    out.push("│", ink.plain(.Dim))
+    out
+}
+
+/// Parts one after another.
+fn row_of(parts: Vec<ink.Styled>) -> ink.Styled {
+    let out = ink.Styled.new()
+    for p in parts { out.append(p) }
+    out
+}
+fn text_of(s: str) -> ink.Styled { ink.Styled.of(s, .Text) }
+
+@derive(Copy, Eq)
+pub struct Layout { inner: u64, gap: u64, stacked: bool, list: u64, count: u64, detail: u64, top: u64, body: u64 }
+
+fn layout_of(width: u64, height: u64, expanded: bool, hive: bool) -> Layout {
+    let inner = less(width, 2)
+    let span = less(height, 8)
+    let stacked = width < 85 && !expanded
+    let wide = if hive { std.num.clamp(js_round(inner.to_f64() / 3.0), 36, 44) } else { std.num.min((inner.to_f64() * 0.38).floor().to_u64(), 49) }
+    let list = if expanded { 0 } else if stacked { inner } else { wide }
+    let count = if expanded { 0 } else if stacked { std.num.max(less(span, 1) / (if hive { 2 } else { 3 }), 1) } else { span }
+    let gap: u64 = if height >= 22 { 1 } else { 0 }
+    let top = 5 + gap + if stacked { count + 1 } else { 0 }
+    Layout { inner, gap, stacked, list, count, detail: if stacked || expanded { inner } else { less(inner, list + 1) }, top, body: less(height, top + 5) }
+}
+
+fn list_row(m: Model, at: u64, width: u64) -> ink.Styled {
+    let .Some(i) = m.row_at(at.to_i64()) else { return text_of(std.text.repeat(" ", width)) }
+    let e = m.snapshot.entries[i].clone()
+    let chosen = at.to_i64() == m.position
+    let name = actor(e)
+    let suffix = list_cost(e, width)
+    let prefix = if name == "Other" { fitted(icon(e), 4) } else { ink.Styled.of(label.pad(name, 4), if e.role == "user" { .Accent } else { .Muted }) }
+    let title = fitted(ink.Styled.of(e.title, if chosen { .Accent } else if e.omitted { .Muted } else { .Text }), less(width, 5 + prefix.width() + suffix.len()))
+    row_of([if chosen { ink.Styled.of("▌", .Accent) } else { text_of(" ") }, text_of(" "), prefix, text_of(" "), title, text_of(" "), ink.Styled.of(suffix, .Muted), text_of(" ")])
+}
+
+/// The end of a text that is too long, after three dots in one.
+fn tail_of(s: str, room: u64) -> str {
+    let size = label.width(s)
+    if size <= room { return s.clone() }
+    let skip = size - room + 1
+    let used: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && used < skip {
+        let next = std.text.decode_char(s, at)
+        used += label.width(s[at..at + next.len])
+        at += next.len
+    }
+    "…${s[at..]}"
+}
+
+fn search_label(query: str, short: str, width: u64, editing: bool) -> ink.Styled {
+    if !editing && query.is_empty() { return ink.Styled.of("/ Search", .Muted) }
+    ink.Styled.of("/ ${tail_of(query, less(width, label.width(short) + 10))}${if editing { "▏" } else { "" }}", .Accent)
+}
+
+fn tab_row(m: Model, width: u64, mut targets: Vec<Target>) -> ink.Styled {
+    if m.help { return framed(ink.Styled.of(" Inspector shortcuts", .Accent), width) }
+    if !m.snapshot.proposal.is_empty() { return framed(ink.Styled.of(" Proposed summary · Not saved", .Accent), width) }
+    if m.at.expanded { return framed(ink.Styled.of(" Preview · ${if m.at.raw { "Plain text" } else { "Formatted" }}", .Accent), width) }
+    let short = " ${m.tab()}  ›"
+    let search = search_label(m.at.query, short, width, m.editing)
+    let names = m.tabs()
+    let labels: Vec<str> = []
+    for i in 0..names.len() { labels.push(if i == m.at.filter { " ${names[i]} " } else { names[i].clone() }) }
+    let room = less(width, search.width() + 6)
+    let spacer = if m.mapping() && label.width(std.text.join(labels, "  ")) > room { " " } else { "  " }
+    let compact = label.width(std.text.join(labels, spacer)) > room
+    let row = text_of(" ")
+    let x: u64 = 2
+    if compact { labels = [short] }
+    for i in 0..labels.len() {
+        if i > 0 { row.push(spacer, ink.plain(.Text)) }
+        let end = x + label.width(labels[i])
+        targets.push(Target { x, y: 2, end, action: if compact { "tab" } else { "tab:$i" } })
+        if compact {
+            let name = less(labels[i].len(), " ›".len())
+            row.push(labels[i][..name], ink.button(true))
+            row.push(labels[i][name..], ink.plain(.Accent))
+        } else {
+            row.push(labels[i], if i == m.at.filter { ink.button(true) } else { ink.plain(.Muted) })
+        }
+        x = end + spacer.len()
+    }
+    x = x + 2 - spacer.len()
+    let gap = if m.mapping() { std.num.max(less(width, x + search.width()), 3) } else { 3 }
+    targets.push(Target { x: x + gap - 2, y: 2, end: x + gap - 2 + search.width(), action: "/" })
+    row.push(std.text.repeat(" ", gap), ink.plain(.Text))
+    row.append(search)
+    framed(row, width)
+}
+
+/// How much is used, as below the prompt.
+fn capacity(percent: f64, hive: bool) -> ink.Styled {
+    let filled = std.num.min(js_round(percent / 5.0), 20)
+    let out = text_of("   ")
+    out.push(std.text.repeat(if hive { "█" } else { "━" }, filled), ink.plain(.Accent))
+    out.push(std.text.repeat(if hive { "░" } else { "─" }, 20 - filled), ink.plain(.Dim))
+    out.push(" ${js_round(percent)}%", ink.plain(.Text))
+    out
+}
+
+fn thousands(n: u64) -> str { if n < 1000 { "$n" } else { "${std.text.fmt_f64_fixed(n.to_f64() / 1000.0, if n < 9950 { 1 } else { 0 })}k" } }
+
+/// Beside Pi's number, never added to it: Pi has not seen these edits yet.
+fn since(m: Model, brief: bool) -> str {
+    let n = m.snapshot.uncounted
+    if n == 0 { return "" }
+    let size = n.abs().to_u64()
+    " ${if n < 0 { "−" } else { "+" }}${if brief { thousands(size) } else { grouped(size) }}"
+}
+
+/// The total in as many words as fit, and always the share that is used.
+fn totals(m: Model, room: i64) -> str {
+    let usage = m.snapshot.usage.clone()
+    let share = match m.snapshot.percent { .Some(p) => " · ${js_round(p)}%", .None => "" }
+    let value = if usage.ends_with(" tokens") { usage[..usage.len() - 7].clone() } else { usage.clone() }
+    if (try std.text.find(value, " / ")).ok() is .Some(at) { value = "${value[..at]}${since(m, false)} / ${value[at + 3..]}" }
+    let edits = "${m.edits} edit${if m.edits == 1 { "" } else { "s" }}"
+    if !usage.starts_with("~") {
+        for text in ["$value · $edits", value] { if length(text).to_i64() <= room { return text.clone() } }
+        return ""
+    }
+    let end = std.text.find(usage, " ") ?? usage.len()
+    let digits = usage[1..end].clone().replace(",", "")
+    let total = std.text.parse_u64(digits) ?? 0
+    let brief = "~${thousands(total)}${since(m, true)}"
+    for text in ["Pi estimate $value · $edits$share", "Pi est. $value · $edits$share", "Pi est. $value$share", "Pi est. $brief$share", "$brief$share"] { if label.width(text).to_i64() <= room { return text.clone() } }
+    if share.is_empty() { "" } else { share[" · ".len()..].clone() }
+}
+
+fn compact_heat(m: Model, width: u64) -> str {
+    if !m.mapping() { return "" }
+    let value: Option<u64> = match m.row_at(m.position) { .Some(i) => if m.at.hive.original { m.snapshot.entries[i].original } else { m.snapshot.entries[i].tokens }, .None => .None }
+    "${if m.at.hive.original { "Orig" } else if width > 40 { "Working" } else { "Now" }} ~${match value { .Some(n) => "$n", .None => "?" }}"
+}
+
+fn summary_row(m: Model, width: u64) -> ink.Styled {
+    let left = ink.Styled.of(if m.mapping() { "◈ Hive" } else { "◈ Context" }, .Accent)
+    if !m.rows.is_empty() && m.position >= 0 { left.push("   ${m.position + 1}/${m.rows.len()}", ink.plain(.Text)) }
+    let bar = width >= 99 && m.snapshot.percent.is_some()
+    let meter = if bar { capacity(m.snapshot.percent ?? 0.0, m.mapping()) } else { ink.Styled.new() }
+    let heat = if width < 66 { compact_heat(m, width) } else { "" }
+    let room = width.to_i64() - 7 - (left.width() + meter.width()).to_i64() - if heat.is_empty() { 0 } else { label.width(heat).to_i64() + 3 }
+    let usage = totals(m, room)
+    if bar && usage.ends_with("%") && (try std.text.rfind(usage, " · ")).ok() is .Some(at) { usage = usage[..at].clone() }
+    let right = ink.Styled.of(heat, .Muted)
+    if !heat.is_empty() && !usage.is_empty() { right.push("   ", ink.plain(.Text)) }
+    right.push(usage, ink.plain(.Muted))
+    right.append(meter)
+    framed(row_of([text_of(" "), fitted(left, less(width, 4 + right.width())), right, text_of(" ")]), width)
+}
+
+fn role_name(role: str) -> str {
+    match role {
+        "user" => "User"
+        "assistant" => "Assistant"
+        "toolResult" => "Tool result"
+        "bashExecution" => "Shell"
+        "Private !!" => "Private shell"
+        "compactionSummary" => "Checkpoint"
+        "branchSummary" => "Branch summary"
+        "custom" => "Extension"
+        _ => role.clone()
+    }
+}
+
+fn before_dot(s: str) -> str { s[..std.text.find(s, " · ") ?? s.len()].clone() }
+
+fn status_row(e: Entry, width: u64, hive: bool) -> ink.Styled {
+    let permission = if e.actions.is_empty() { "Protected" } else if e.actions == "r" { "Restorable" } else { "Editable" }
+    let room = less(width, 3 + permission.len())
+    let kind = form(e)
+    let words = if e.role == "Private !!" { kind.clone() } else { "Working: $kind" }
+    let cost = if hive { "" } else { match working(e) { .Some(n) => " · ~${grouped(n)} tokens", .None => "" } }
+    let text = kind.clone()
+    for t in ["$words$cost", words, "Working: ${before_dot(kind)}", kind, before_dot(kind)] {
+        if label.width(t) <= room {
+            text = t.clone()
+            break
+        }
+    }
+    row_of([text_of(" "), fitted(ink.Styled.of(text, if e.omitted { .Warning } else { .Text }), room), text_of(" "), ink.Styled.of(permission, .Muted), text_of(" ")])
+}
+
+fn missing_detail(m: Model, width: u64) -> Vec<ink.Styled> {
+    let (a, b) = if !m.rows.is_empty() { (if m.at.id.is_empty() { " Selection unavailable" } else { " Selection hidden by filter" }, " Choose a row or go back") } else { (" No matches in ${m.tab()}", if m.at.query.is_empty() { " Tab to change filter" } else { " Esc to clear search" }) }
+    [fitted(text_of(a), width), fitted(text_of(b), width)]
+}
+
+/// `zones` says how many minutes the clock is ahead of UTC, and from when on.
+fn clock(ms: i64, zones: Vec<(i64, i64)>) -> str {
+    if ms == 0 { return "" }
+    let zone = if zones.is_empty() { 0 } else { zones[0].1 }
+    for z in zones { if z.0 <= ms { zone = z.1 } }
+    let minutes = ((ms / 60_000 + zone) % 1440 + 1440) % 1440
+    let h = minutes / 60
+    let min = minutes % 60
+    "${if h < 10 { "0" } else { "" }}$h:${if min < 10 { "0" } else { "" }}$min"
+}
+
+fn detail_rows(m: Model, width: u64, total: u64, height: u64, zones: Vec<(i64, i64)>) -> Vec<ink.Styled> {
+    let .Some(e) = m.entry() else { return missing_detail(m, width) }
+    let hive = m.mapping()
+    let role = role_name(e.role)
+    let title = if !e.command.is_empty() || !e.picture.is_empty() { e.title.clone() } else if hive { "$role · ${e.title}" } else { role.clone() }
+    let progress = if total > height { "${m.at.offset + 1}–${m.at.offset + height.to_i64()}/$total" } else { "" }
+    let source = "${if !e.summary.is_empty() || e.omitted { "Source " } else { "" }}${size(e.bytes)}"
+    let meta: Vec<str> = []
+    for s in [if e.command.is_empty() { "" } else { role.clone() }, source.clone(), clock(e.time, zones), if m.at.raw { "Plain" } else { "" }] { if !s.is_empty() { meta.push(s.clone()) } }
+    let facts = std.text.join(meta, " · ")
+    let first = row_of([text_of(" "), icon(e), text_of(" "), ink.Styled.of(title, .Accent)])
+    let room = width.to_i64() - 2 - first.width().to_i64()
+    let gap = if progress.is_empty() { "" } else { "  " }
+    let full = "$facts$gap$progress"
+    let compact = "$source$gap$progress"
+    let suffix = if hive { if width > 48 && label.width(facts) + label.width(progress) + 33 < width { full } else { progress } } else if label.width(full).to_i64() <= room { full } else if label.width(compact).to_i64() <= room { compact } else { progress }
+    [
+        row_of([fitted(first, less(width, 2 + label.width(suffix))), text_of(" "), ink.Styled.of(suffix, .Muted), text_of(" ")])
+        if m.snapshot.proposal.is_empty() { status_row(e, width, hive) } else { fitted(ink.Styled.of(" Output ${size(e.bytes)} → ${size(m.snapshot.proposal.len())}", .Accent), width) }
+    ]
+}
+
+fn empty_rows(m: Model, width: u64, height: u64) -> Vec<ink.Styled> {
+    let (a, b) = empty_state(m)
+    let start = less(height, 2) / 2
+    let lines = [a, b, ""]
+    let out: Vec<ink.Styled> = []
+    for i in 0..height {
+        let text = lines[std.num.min(if i >= start { i - start } else { 2 }, 2)]
+        let row = text_of(std.text.repeat(" ", std.num.max(less(width, 2 + label.width(text)) / 2, 1)))
+        row.push(text, ink.plain(if i == start { .Text } else { .Muted }))
+        out.push(framed(row, width))
+    }
+    out
+}
+
+fn scroll_bar(i: u64, offset: i64, total: u64, height: u64) -> ink.Styled {
+    if total <= height { return text_of(" ") }
+    let size = std.num.max(js_round((height * height).to_f64() / total.to_f64()), 1)
+    let start = js_round(offset.to_f64() / (total - height).to_f64() * less(height, size).to_f64())
+    if i >= start && i < start + size { ink.Styled.of("┃", .Accent) } else { dim_text("│") }
+}
+
+/// What a frame drew, for the mouse.
+pub struct View {
+    preview: Preview,
+    targets: Vec<Target>,
+    cells: Vec<Cell>,
+    start: u64,
+    total: u64,
+    /// Where the picture of the entry goes, in cells: x, y, width and height.
+    pub picture: Option<(u64, u64, u64, u64)>,
+}
+
+fn View.new() -> View { View { preview: Preview.new(), targets: [], cells: [], start: 0, total: 0, picture: .None } }
+
+fn View.hit(v: View, x: u64, y: u64) -> Option<str> { match v.targets.find({ t => t.y == y && x >= t.x && x < t.end }) { .Some(t) => .Some(t.action.clone()), .None => .None } }
+
+fn View.render(mut v: View, mut m: Model, width: u64, height: u64, zones: Vec<(i64, i64)>, mono: bool) -> Vec<ink.Styled> {
+    v.targets.clear()
+    v.cells.clear()
+    v.picture = .None
+    if width < 34 || height < 14 { return [text_of("Resize to 34×14 · Esc closes").shorten(width)] }
+    let g = layout_of(width, height, m.full(), m.mapping())
+    let sides = !(g.stacked || m.full())
+    v.targets.push(Target { x: 2, y: 0, end: 2 + sort_width(m), action: "z" })
+    let out = [list_rule(m, width), summary_row(m, width), tab_row(m, width, mut v.targets), rule_row("├", "┬", "┤", g, sides)].to_vec()
+    if m.help {
+        for r in help_rows(mut m, width - 4, height - 8) { out.push(framed(row_of([text_of(" "), r.clone()]), width)) }
+    } else if m.rows.is_empty() && !m.mapping() {
+        out.append_move(empty_rows(m, width, height - 8))
+    } else {
+        out.append_move(v.panes(mut m, width, g, zones, mono))
+    }
+    while out.len() < height - 4 { out.push(framed(ink.Styled.new(), width)) }
+    let (first, second) = footer(m, width - 4)
+    out.push(rule_row("├", "┴", "┤", g, sides))
+    control_hits(first, 2, height - 3, mut v.targets)
+    out.push(framed(row_of([text_of(" "), draw_controls(first)]), width))
+    if m.notice.is_empty() {
+        control_hits(second, 2, height - 2, mut v.targets)
+        out.push(framed(row_of([text_of(" "), draw_controls(second)]), width))
+    } else {
+        out.push(framed(text_of(" ${m.notice}"), width))
+    }
+    let tail = if !m.mapping() && width > 45 { " Edit your context. Keep your history. " } else { "" }
+    let last = dim_text("╰──")
+    last.push(tail, ink.plain(.Muted))
+    last.push("${std.text.repeat("─", less(width, 4 + tail.len()))}╯", ink.plain(.Dim))
+    out.push(last)
+    out
+}
+
+fn rule_row(from: str, between: str, to: str, g: Layout, sides: bool) -> ink.Styled {
+    dim_text("$from${if sides { "${std.text.repeat("─", g.list)}$between${std.text.repeat("─", g.detail)}" } else { std.text.repeat("─", g.inner) }}$to")
+}
+
+fn View.panes(mut v: View, mut m: Model, width: u64, g: Layout, zones: Vec<(i64, i64)>, mono: bool) -> Vec<ink.Styled> {
+    let start = std.num.min(m.position - (g.count / 2).to_i64(), m.rows.len().to_i64() - g.count.to_i64())
+    v.start = std.num.max(start, 0).to_u64()
+    let list: Vec<ink.Styled> = []
+    if m.mapping() { list = hive_rows(mut m, g.list, g.count, mono, mut v.cells, mut v.targets) } else { for i in 0..g.count { list.push(list_row(m, v.start + i, g.list)) } }
+    let shows = match m.row_at(m.position) { .Some(i) => !m.snapshot.entries[i].picture.is_empty(), .None => false }
+    let (rows, total): (Vec<ink.Styled>, u64) = if shows { ([], 0) } else { v.preview.render(mut m, g.detail - 3, g.body) }
+    v.total = total
+    if shows { v.picture = .Some((if g.stacked || g.list == 0 { 2 } else { g.list + 3 }, g.top + 1, g.detail - 3, g.body)) }
+    let content = detail_rows(m, g.detail, total, g.body, zones)
+    if g.gap > 0 { content.push(text_of(std.text.repeat(" ", g.detail))) }
+    for i in 0..g.body {
+        content.push(row_of([text_of(" "), fitted(if i < rows.len() { rows[i].clone() } else { ink.Styled.new() }, g.detail - 3), text_of(" "), scroll_bar(i, m.at.offset, total, g.body)]))
+    }
+    let out: Vec<ink.Styled> = []
+    if g.stacked {
+        for r in list { out.push(framed(r, width)) }
+        out.push(dim_text("├${std.text.repeat("─", g.inner)}┤"))
+        for r in content { out.push(framed(r, width)) }
+        return out
+    }
+    for i in 0..content.len() {
+        out.push(framed(if g.list > 0 { row_of([if i < list.len() { list[i].clone() } else { ink.Styled.new() }, dim_text("│"), content[i].clone()]) } else { content[i].clone() }, width))
+    }
+    out
+}

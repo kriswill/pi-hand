@@ -1,0 +1,281 @@
+/// A reply as GitHub reads it, for the clipboard. Models write formulas in several ways, and
+/// GitHub knows only its own: a `math` block, and dollars in a line. With backticks inside the
+/// dollars nothing in the formula is read as Markdown.
+namespace reading
+
+/// What between dollars needs no backticks: nothing of it means anything in Markdown.
+fn is_tame(tex: str) -> bool { !label.any(tex, { c => c == '\\' || c == '_' || c == '*' || c == '<' || c == '>' || c == '|' || c == '[' || c == ']' || c == '~' || c == '&' || c == '#' || c == '$' }) }
+
+/// A longer one in a line is none.
+const LONGEST: u64 = 4000
+
+fn in_word(s: str, at: u64) -> bool { at < s.len() && (std.text.is_ascii_alnum(s.byte(at)) || s.byte(at) == '_') }
+
+/// The formula in a line that starts there: where it ends, and what it says. Only one that is
+/// whole: a dollar is often only the name of a variable. `row`: a table's, where | parts cells.
+fn whole_formula(s: str, at: u64, row: bool) -> Option<(u64, str)> {
+    let last = std.num.min(at + LONGEST, s.len())
+    let rest = s[at..if last == s.len() { last } else { std.text.floor_char_boundary(s, last) }].clone()
+    let (open, close) = if rest.starts_with("$$$$") { ("$$$$", "$$$$") } else if rest.starts_with("\\(") { ("\\(", "\\)") } else if rest.starts_with("\\[") { ("\\[", "\\]") } else if rest.starts_with("$$") { ("$$", "$$") } else { return .None }
+    let end = closing(rest, close, open.len())?
+    let text = rest[open.len()..end].clone()
+    let to = at + end + close.len()
+    // GitHub takes no formula that touches a word. Before a dollar or a backtick it is the
+    // next one that starts there.
+    if (to < s.len() && (s.byte(to) == 36 || s.byte(to) == '`')) || (at > 0 && s.byte(at - 1) == 36) { return .None }
+    if label.is_blank(text) || text.contains("\n") || text.contains("`") || in_word(s, to) || (at > 0 && in_word(s, at - 1)) { return .None }
+    if row && text.contains("|") { return .None }
+    // `$$FOO/$$(date)` names a variable twice, and `$$$$ and $$$$` is no formula.
+    if open.starts_with("$$") && label.trim(text).len() < text.len() { return .None }
+    if open == "$$" && ((to < s.len() && (s.byte(to) == '(' || s.byte(to) == '{')) || (is_variable(text) && !in_word(text, text.len() - 1))) { return .None }
+    .Some((to, label.trim(text).clone()))
+}
+
+/// Lines that Markdown reads as one: code can go from one to the next.
+fn lines_for_github(s: str, row: bool) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == 36 || c == '\\' {
+            if whole_formula(s, at, row) is .Some(f) {
+                out.push(if is_tame(f.1) { "$$${f.1}$$" } else { "$$`${f.1}`$$" })
+                at = f.0
+                continue
+            }
+        }
+        if c == '<' && html_code_end(s, at) is .Some(end) {
+            out.push(s[at..end])
+            at = end
+            continue
+        }
+        let to = if c == '\\' || c == '`' || c == '<' || c == 'h' || c == 'w' || c == ']' { solid_end(s, at) } else { at + std.text.decode_char(s, at).len }
+        out.push(s[at..to])
+        at = to
+    }
+    out
+}
+
+/// Whether an HTML tag or an address may start there. Neither has a formula outside of quotes.
+fn is_markup(s: str, at: u64) -> bool {
+    let quote: u8 = 0
+    for i in at + 1..s.len() {
+        let c = s.byte(i)
+        if quote != 0 { if c == quote { quote = 0 } } else if c == '>' { return true } else if c == '\\' || c == '<' || c == 36 { return false } else if (c == '"' || c == '\'') && s.byte(i - 1) == '=' { quote = c }
+    }
+    false
+}
+
+/// Only list marks and quotes: what a line has before its text, for the lines after it.
+fn hanging(lead: str) -> str {
+    let out = ""
+    for c in lead.chars() { out.push(if c == '>' { ">" } else if c == '\t' { "\t" } else { " " }) }
+    out
+}
+
+/// Whether an HTML tag starts there, in either case.
+fn is_tag(s: str, at: u64, name: str) -> bool { at + name.len() < s.len() && std.text.is_char_boundary(s, at + name.len()) && s[at..at + name.len()].clone().lower() == name && !std.text.is_ascii_alnum(s.byte(at + name.len())) }
+
+/// Where the text of an HTML tag for code ends, if one starts there.
+fn html_code_end(s: str, at: u64) -> Option<u64> {
+    for (open, close) in [("<code", "</code>"), ("<pre", "</pre>")] {
+        if is_tag(s, at, open) && (try std.text.find(s[at..].clone().lower(), close)).ok() is .Some(n) { return .Some(at + n + close.len()) }
+    }
+    .None
+}
+
+/// The lines of a reply that have been converted, and where the one at hand stands.
+struct Copy {
+    out: Vec<str>,
+    /// Lines of the paragraph so far.
+    going: Vec<str>,
+    holds: Vec<Holds>,
+    /// The marks of a code block or a <pre> that is open, and how many of `holds` it stands in.
+    fence: Option<(str, u64)>,
+    html: Option<u64>,
+    /// The line before has started an item without any text. A blank line ends that.
+    bare: bool,
+}
+
+/// Ends the paragraph.
+fn Copy.flush(mut c: Copy) { if !c.going.is_empty() { c.out.push(lines_for_github(std.text.join(std.mem.take(mut c.going), "\n"), false)) } }
+
+/// Ends the paragraph and all but the first `at` that it stood in.
+fn Copy.leave(mut c: Copy, at: u64) {
+    c.flush()
+    c.holds.truncate(at)
+}
+
+/// Whether it makes the paragraph a heading.
+fn Copy.underlines(c: Copy, r: Rest, at: u64) -> bool { !c.going.is_empty() && at == c.holds.len() && r.lead() < 4 && is_underline(label.trim_start(r.text)) }
+
+/// Whether the line belongs to a code block or a <pre> that is open. `at`: so many of `holds` it
+/// goes on with.
+fn Copy.is_code(mut c: Copy, r: Rest, at: u64) -> bool {
+    if c.fence.clone() is .Some(f) {
+        if at < f.1 { c.fence = .None } else {
+            let text = label.trim(r.text)
+            if r.lead() < 4 && text.starts_with(f.0) && label.trim_marks(text, f.0[..1].clone()).is_empty() { c.fence = .None }
+            return true
+        }
+    }
+    if c.html is .Some(depth) {
+        if at < depth { c.html = .None } else {
+            if r.text.lower().contains("</pre>") { c.html = .None }
+            return true
+        }
+    }
+    false
+}
+
+/// Quotes and items that start in this line. Answers what is left, and in how many it stands.
+fn Copy.enter(mut c: Copy, given: Rest, from: u64) -> (Rest, u64) {
+    let (r, at) = (Rest.of(given.text, given.column), from)
+    loop {
+        let n = r.lead()
+        if n >= 4 || n == r.text.len() || is_across(r.text) || c.underlines(r, at) { return (r, at) }
+        let new: Holds = .Quote
+        let rest = r.inside(.Quote)
+        if r.text.byte(n) != '>' {
+            let .Some(x) = r.item() else { return (r, at) }
+            if !x.1 && !c.going.is_empty() && at == c.holds.len() { return (r, at) }
+            new = x.0
+            rest = .Some(x.2.clone())
+        }
+        c.leave(at)
+        c.holds.push(new)
+        r = rest ?? Rest.of("", 0)
+        at += 1
+    }
+}
+
+/// What comes after a block, where it stays what it was.
+fn Copy.go_on(c: Copy, mut lines: Vec<str>, i: u64, next: str, holds: Vec<Holds>) {
+    // Behind a heading no paragraph is open.
+    let (after, left) = inside_all(lines[i], holds)
+    if !left && after.lead() < 4 && makes_heading(label.trim_start(after.text)) { let _ = try lines.insert(i + 1, label.trim(before_text(holds)).clone()) }
+    lines[i] = next.clone()
+}
+
+/// `lead`: what stands before it. `first`: with the marks of an item that starts there.
+fn Copy.block(mut c: Copy, lead: str, tex: str, first: bool) {
+    let marks = if tex.contains("```") { ("$$$$", "$$$$") } else { ("```math", "```") }
+    let after = hanging(lead)
+    c.out.push("${if first { lead } else { after }}${marks.0}")
+    for l in tex.split("\n") { c.out.push("$after$l") }
+    c.out.push("$after${marks.1}")
+}
+
+/// The formula by itself that starts there. Answers how many lines it takes, or 0 if there is
+/// none. One that cannot be a block stays as it was, up to its own end.
+fn Copy.display(mut c: Copy, mut lines: Vec<str>, i: u64, r: Rest, at: u64) -> u64 {
+    let text = label.trim_start(r.text)
+    // It can go on with the paragraph of a quote or an item, and has to stay in there.
+    let going_on = !c.going.is_empty() && (at < c.holds.len() || r.lead() >= 4)
+    let holds = if going_on { c.holds.clone() } else { c.holds[..at].to_vec() }
+    let .Some((n, found)) = formula_inside(lines, i, c.holds[..at].to_vec(), text) else { return 0 }
+    let next: Option<str> = if i + n < lines.len() { after_block(lines[i + n], holds) } else { .Some("") }
+    if !(found is .Some(_) && next.is_some()) {
+        if n == 1 { return 0 }
+        if c.going.is_empty() { c.leave(at) }
+        for k in i..i + n { c.going.push(lines[k].clone()) }
+        return n
+    }
+    let tex = found ?? ""
+    if i + n < lines.len() { c.go_on(mut lines, i + n, next ?? "", holds) }
+    let lead = if going_on { before_text(holds) } else { lines[i][..lines[i].len() - text.len()].clone() }
+    if going_on { c.flush() } else { c.leave(at) }
+    c.block(lead, tex, true)
+    n
+}
+
+/// A line of a paragraph, where a formula by itself can start at the end. Answers how many more
+/// lines that takes.
+fn Copy.sentence(mut c: Copy, mut lines: Vec<str>, i: u64, text: str, at: u64) -> u64 {
+    let line = std.text.trim_end(lines[i])
+    let mark = if line.ends_with("\\[") { "\\[" } else if line.ends_with("$$$$") { "$$$$" } else { "" }
+    let before = std.text.trim_end(line[..line.len() - mark.len()])
+    // One that ends there has begun in the line, and in code it is none.
+    let opens = !mark.is_empty() && text.len() > mark.len() && before.split("$$$$").len() % 2 == 1 && before.split("`").len() % 2 == 1 && !before.ends_with("\\")
+    if !opens {
+        c.going.push(lines[i].clone())
+        return 0
+    }
+    let holds = if at < c.holds.len() { c.holds.clone() } else { c.holds[..at].to_vec() }
+    let .Some((n, found)) = formula_inside(lines, i, c.holds[..at].to_vec(), mark) else {
+        c.going.push(lines[i].clone())
+        return 0
+    }
+    let next: Option<str> = if i + n < lines.len() { after_block(lines[i + n], holds) } else { .Some("") }
+    if !(found is .Some(_) && next.is_some()) || n == 1 {
+        for k in i..i + n { c.going.push(lines[k].clone()) }
+        return n - 1
+    }
+    c.going.push(before.clone())
+    c.flush()
+    if i + n < lines.len() { c.go_on(mut lines, i + n, next ?? "", holds) }
+    c.block(before_text(holds), found ?? "", false)
+    n - 1
+}
+
+fn display_at_hand(mut c: Copy, mut lines: Vec<str>, from: u64, r: Rest, at: u64, mut i: u64) -> bool {
+    let n = c.display(mut lines, from, r, at)
+    if n > 0 { i = from + n }
+    n > 0
+}
+
+pub fn github(src: str) -> str {
+    if !(src.contains("$$") || src.contains("\\(") || src.contains("\\[")) { return src.clone() }
+    let c = Copy { out: [], going: [], holds: [], fence: .None, html: .None, bare: false }
+    let lines = rows_in(src)
+    let i: u64 = 0
+    while i < lines.len() {
+        let line = lines[i].clone()
+        i += 1
+        let given = Rest.of(line, 0)
+        let within: u64 = 0
+        while within < c.holds.len() && given.inside(c.holds[within]) is .Some(x) {
+            given = x
+            within += 1
+        }
+        if c.is_code(given, within) {
+            c.out.push(line)
+            continue
+        }
+        let bare = std.mem.replace(mut c.bare, false)
+        if label.is_blank(given.text) {
+            c.leave(if bare { less(within, 1) } else { within })
+            c.out.push(line)
+            continue
+        }
+        let (r, at) = c.enter(given, within)
+        let text = label.trim_start(r.text)
+        // Four columns make it code, unless it goes on with a paragraph.
+        if text.is_empty() || (r.lead() >= 4 && c.going.is_empty()) {
+            c.leave(at)
+            c.bare = text.is_empty()
+            c.out.push(line)
+        } else if (text.starts_with("\\[") || text.starts_with("$$$$")) && display_at_hand(mut c, mut lines, i - 1, r, at, mut i) {
+            // It has been taken.
+        } else if r.lead() >= 4 {
+            c.going.push(line)
+        } else if opens_fence(text) {
+            c.leave(at)
+            c.fence = .Some((fence_of(text), at))
+            c.out.push(line)
+        } else if is_tag("$text ", 0, "<pre") {
+            c.leave(at)
+            if !text.lower().contains("</pre>") { c.html = .Some(at) }
+            c.out.push(line)
+        } else if c.underlines(r, at) || is_heading(text) || is_across(text) || text.starts_with("|") {
+            c.leave(at)
+            c.out.push(lines_for_github(line, text.starts_with("|")))
+        } else {
+            // A line can go on with the paragraph of a quote or an item without their marks.
+            if c.going.is_empty() { c.leave(at) }
+            i += c.sentence(mut lines, i - 1, text, at)
+        }
+    }
+    c.flush()
+    std.text.join(c.out, "\n")
+}

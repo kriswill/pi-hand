@@ -1,0 +1,27 @@
+namespace studio
+
+const LIST: str = "{\"token\":\"t\",\"usage\":\"\",\"proposal\":\"\",\"history\":true}"
+
+test "a step of the history that belongs to the way taken is shown" {
+    let c = std.json.Cursor.new("{\"input\":5,\"change\":null,\"link\":1}")
+    assert maybe_whole(c, "input") == .Some(.Some(5))
+    assert maybe_whole(c, "change") == .Some(.None)
+    assert series(std.json.Cursor.new("{\"samples\":[{\"input\":5,\"change\":null,\"link\":1,\"checkpoint\":false,\"edit\":true}],\"pending\":{\"checkpoint\":false,\"edit\":false}}")).is_some()
+    let s = Studio.new()
+    assert s.next([LIST])
+    let _ = s.render(100, 40)
+    s.key("H", "H")
+    let page = "{\"page\":\"history\",\"token\":\"h\",\"parent\":\"t\",\"series\":{\"samples\":[],\"pending\":{\"checkpoint\":false,\"edit\":false}}}"
+    assert is_page([page.clone()])
+    assert s.trip.is_some()
+    assert s.next([page]) && s.paged()
+}
+
+test "a time is the one that the clock showed then" {
+    // An hour ahead from the second minute of the third hour on.
+    let zones: Vec<(i64, i64)> = [(0, -480), (7_260_000, -420)]
+    assert clock(0, zones) == "" && clock(60_000, []) == "00:01"
+    assert clock(60_000, zones) == "16:01"
+    assert clock(7_200_000, zones) == "18:00" && clock(7_260_000, zones) == "19:01"
+    assert clock(-60_000, zones) == "15:59"
+}

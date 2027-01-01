@@ -1,0 +1,85 @@
+/// Signing in. Pi does it, in the terminal that the client gives back. Agrees with
+/// tui/login.ts and tui/session-actions.ts.
+namespace client
+
+const LOADING_PROVIDERS: str = "Loading Pi providers…"
+
+/// Nothing is lost when the client closes and comes back.
+fn empty_session(a: App) -> bool {
+    a.chat.ready && !a.chat.busy() && !a.fixed && a.chat.held.is_empty() && a.chat.staged.is_empty() && a.chat.place.name.is_empty() && a.chat.asked.is_none() && a.chat.silent()
+}
+
+fn not_here(mut a: App) { tell(mut a, "Sign-in needs an empty session. Open pi-hand in a new terminal, use /login, then reopen this session.") }
+
+/// The prompts would go with this client and its Pi.
+fn prompts_wait(mut a: App) -> bool {
+    if a.queue.total() == 0 { return false }
+    a.chat.hint = "Before signing in: send or remove the waiting prompts."
+    true
+}
+
+fn sign_in(mut a: App) {
+    if a.scripted {
+        a.chat.hint = "The demo needs no account. Launch pi-hand without --demo to sign in."
+        return
+    }
+    if prompts_wait(mut a) { return }
+    if keeps_file(a) {
+        a.chat.hint = "Use /discard to forget the checkpoint before signing in."
+        return
+    }
+    if !empty_session(a) { return not_here(mut a) }
+    tell(mut a, "Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.")
+    // The filter has the keys at once, even while the list loads.
+    a.menu.choose(LOADING_PROVIDERS, [])
+    a.awaiting = .Providers
+    a.asks.push(.ListProviders)
+}
+
+fn offer_providers(mut a: App, found: Option<Vec<Provider>>) {
+    if a.awaiting != .Providers || !a.menu.choosing() { return }
+    a.awaiting = .Nothing
+    let all = found ?? []
+    if all.is_empty() {
+        leave_list(mut a)
+        set_prompt(mut a, "")
+        return fault(mut a, "Could not load providers. Check your Pi profile and retry /login.")
+    }
+    a.menu.choose("Sign in with Pi · type to filter", all.map { p => menu.Item { name: p.name.clone(), description: p.description.clone(), aliases: p.aliases.clone(), models: p.models.clone(), swatch: .None } })
+    a.menu.change(a.editor.text())
+    a.providers = all.clone()
+}
+
+fn choose_provider(mut a: App, i: u64) {
+    let p = std.mem.take(mut a.providers)[i].clone()
+    leave_list(mut a)
+    set_prompt(mut a, "")
+    if prompts_wait(mut a) { return }
+    if !empty_session(a) { return not_here(mut a) }
+    if p.args.is_empty() { return tell(mut a, "Configure this provider outside Pi, then restart pi-hand.") }
+    a.leaving = .SignIn { name: p.name.clone(), args: p.args.clone() }
+}
+
+/// Once, when the first session is on screen.
+fn greet(mut a: App) {
+    a.greeted = true
+    let signed_in = a.signed_in
+    a.signed_in = .None
+    if signed_in == .Some(false) { tell(mut a, "Sign-in cancelled or incomplete. Retry /login.") }
+    if a.chat.no_model {
+        tell(mut a, "No model selected. Use /login to connect a provider (Anthropic and others), or start with --provider and --model. Never paste keys in chat.")
+    } else if signed_in == .Some(true) {
+        tell(mut a, "Pi setup finished. Using ${label.one_line(a.chat.model)}.")
+    }
+}
+
+/// One a line, as tui/wasm-providers.ts prints them.
+fn providers_in(said: str) -> Vec<Provider> {
+    let found: Vec<Provider> = []
+    for line in said.lines() {
+        let c = std.json.Cursor.new(line)
+        let name = string(c, "name")
+        if !name.is_empty() { found.push(Provider { name, description: string(c, "description"), aliases: string(c, "aliases"), models: string(c, "models"), args: strings(c, "args") }) }
+    }
+    found
+}

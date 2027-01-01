@@ -448,7 +448,11 @@ async function name(
     { previousSessionFile: required(from.getSessionFile()) },
     context({ mode: "rpc", cwd: home, sessionManager: fork }),
   );
-  await Bun.sleep(60);
+  // Naming reads the other sessions first. On a busy machine that takes a while.
+  for (let i = 0; i < 100 && fork.getSessionName() === undefined; i++) {
+    await Bun.sleep(original ? 20 : 1);
+  }
+  await Bun.sleep(20);
   const last = fork.getEntries().at(-1);
   return [fork.getSessionName(), last?.type === "custom"];
 }

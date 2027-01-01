@@ -1,0 +1,59 @@
+namespace screen
+
+const HEADER: u64 = 12
+/// The size of a cell in pixels, for pictures. The tests tell the client the same.
+const CELL_W: u64 = 10
+const CELL_H: u64 = 20
+
+/// Input: chunks of columns, rows and byte length as little-endian u32, then that
+/// much terminal output. Each chunk resizes the screen first. Reply: 1 while a
+/// synchronized redraw is open, else 0, then the rows separated by newlines.
+fn replay(input: [u8]) -> vt.Terminal {
+    let t = vt.Terminal.new(24, 80)
+    let at: u64 = 0
+    while at + HEADER <= input.len() {
+        let columns = std.bytes.load_u32_le(input, at).to_u64()
+        let rows = std.bytes.load_u32_le(input, at + 4).to_u64()
+        let end = at + HEADER + std.bytes.load_u32_le(input, at + 8).to_u64()
+        if columns != t.cols() || rows != t.rows() || t.pixel_size().is_none() { t.resize_with_pixels(vt.GridSize { rows, cols: columns }, .Some(vt.PixelSize { width: (columns * CELL_W).to_u32(), height: (rows * CELL_H).to_u32() })) }
+        t.feed(input[at + HEADER..end])
+        at = end
+    }
+    move t
+}
+
+@export("screen_text")
+pub fn screen_text(input: [u8], mut output: [u8]) -> u32 {
+    let t = replay(input)
+    let out = std.bytes.Bytes.new()
+    out.push_byte(if t.modes().sync_output { 1 } else { 0 })
+    for i in 0..t.rows() {
+        if i > 0 { out.push_byte('\n') }
+        out.push_str(t.row_text(i))
+    }
+    reply(out, mut output)
+}
+
+fn reply(out: std.bytes.Bytes, mut output: [u8]) -> u32 {
+    if output.len() >= out.len() {
+        let text = out.view_of()
+        for i in 0..text.len() { output[i] = text[i] }
+    }
+    out.len().to_u32()
+}
+
+/// The same input. Reply: a line for each picture that the terminal has, as
+/// `image ID WIDTH HEIGHT`, then for each place where it shows one:
+/// `place ID ROW COLUMN COLUMNS ROWS X Y WIDTH HEIGHT`, from row and column 0.
+@export("screen_images")
+pub fn screen_images(input: [u8], mut output: [u8]) -> u32 {
+    let t = replay(input)
+    let out = std.bytes.Bytes.new()
+    for i in t.sink.kitty.images { out.push_str("image ${i.id} ${i.width} ${i.height}\n") }
+    for p in t.kitty_placements_sorted(t.is_alt_screen()) {
+        if p.anchor is .Absolute { abs_row, col, .. } {
+            out.push_str("place ${p.image_id} $abs_row $col ${p.cols} ${p.rows} ${p.src_x} ${p.src_y} ${p.src_w} ${p.src_h}\n")
+        }
+    }
+    reply(out, mut output)
+}

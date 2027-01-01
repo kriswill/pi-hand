@@ -1,0 +1,75 @@
+/// The model and how hard it thinks. Agrees with tui/model-controls.ts.
+namespace chat
+
+@derive(Eq)
+pub struct Model { pub provider: str, pub id: str, pub name: str }
+
+/// What only the first loading of a session does.
+@derive(Eq)
+pub struct Wish {
+    /// The model that the user chose last, for a session that has none of its own.
+    pub model: Option<(str, str)>,
+    /// What --thinking said. Pi forgets it when the model changes.
+    pub effort: str,
+    model_failed: bool,
+    effort_failed: bool,
+}
+
+pub fn Wish.none() -> Wish { Wish { model: .None, effort: "", model_failed: false, effort_failed: false } }
+
+/// Before the first prompt can go out, so that none goes to another model. Answers
+/// whether the session waits for it.
+fn restore(mut c: Chat, data: std.json.Cursor) -> bool {
+    let .Some(m) = std.mem.replace(mut c.wish.model, .None) else { return false }
+    if number(data, "messageCount") > 0 || flag(data, "isStreaming") || flag(data, "isCompacting") || (m.0 == c.provider && m.1 == c.model) {
+        return false
+    }
+    c.ask_restore = ask(mut c, "set_model", ",\"provider\":${quoted(m.0)},\"modelId\":${quoted(m.1)}")
+    true
+}
+
+/// Pi answered that. True if this was one of its replies.
+fn restored(mut c: Chat, command: str, id: str, ok: bool, error: str) -> bool {
+    if c.ask_restore.is_empty() || c.ask_restore != id { return false }
+    c.ask_restore = ""
+    if !ok { note(mut c, error, true) }
+    if command == "set_model" && ok && !c.wish.effort.is_empty() {
+        c.ask_restore = ask(mut c, "set_thinking_level", ",\"level\":${quoted(c.wish.effort)}")
+        return true
+    }
+    if command == "set_model" { c.wish.model_failed = !ok } else { c.wish.effort_failed = !ok }
+    c.start()
+    true
+}
+
+/// Once the session is on screen: what the user asked for and did not get.
+fn regret(mut c: Chat) {
+    let w = std.mem.replace(mut c.wish, Wish.none())
+    if w.model_failed { note(mut c, "Saved model unavailable. Check /status or choose another with /model before sending a prompt.", true) }
+    if !w.effort.is_empty() && (w.effort_failed || c.effort != w.effort) {
+        note(mut c, "Could not apply --thinking ${w.effort}. Current effort: ${if c.effort.is_empty() { "unknown" } else { c.effort }}. Check /effort before sending a prompt.", true)
+    }
+}
+
+pub fn Chat.ask_models(mut c: Chat) { c.ask_list = ask(mut c, "get_available_models", "") }
+pub fn Chat.ask_levels(mut c: Chat) { c.ask_list = ask(mut c, "get_available_thinking_levels", "") }
+
+/// Why no setting can change now, or empty.
+pub fn Chat.unsettled(c: Chat) -> str { if c.shell.is_some() { "wait for shell" } else if c.compacting() { "wait for compaction" } else if !c.ask_setting.is_empty() { "wait for settings" } else if c.busy() { "wait for run" } else if !c.ready { "wait for session" } else { "" } }
+
+pub fn Chat.set_model(mut c: Chat, provider: str, id: str) {
+    c.ask_setting = ask(mut c, "set_model", ",\"provider\":${quoted(provider)},\"modelId\":${quoted(id)}")
+}
+pub fn Chat.set_effort(mut c: Chat, level: str) { c.ask_setting = ask(mut c, "set_thinking_level", ",\"level\":${quoted(level)}") }
+
+fn models(mut c: Chat, data: std.json.Cursor) {
+    let out: Vec<Model> = []
+    each(data, "models") { m => out.push(Model { provider: text(m, "provider"), id: text(m, "id"), name: text(m, "name") }) }
+    c.models = .Some(move out)
+}
+
+fn levels(mut c: Chat, data: std.json.Cursor) {
+    let out: Vec<str> = []
+    each(data, "levels") { x => out.push(std.json.Cursor.as_str(x) ?? "") }
+    c.levels = .Some(move out)
+}

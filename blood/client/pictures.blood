@@ -1,0 +1,247 @@
+/// Pictures. A terminal that takes them gets the file as it is and shows every pixel.
+/// Any other gets half blocks, two pixels to a cell. The helper thread prepares both.
+namespace client
+
+/// What the terminal can show, and how large its cells are in pixels.
+@derive(std.Eq, std.Json, Copy)
+pub struct Canvas {
+    pub kitty: bool,
+    /// WezTerm: it scales a picture only to whole cells both ways.
+    pub coarse: bool,
+    pub cell_w: u64,
+    pub cell_h: u64,
+}
+
+/// As pi-tui assumes until the terminal says better.
+pub fn Canvas.usual() -> Canvas { Canvas { kitty: false, coarse: false, cell_w: 9, cell_h: 18 } }
+
+/// A picture made ready for a width.
+@derive(std.Eq)
+pub struct Drawn {
+    key: u64,
+    room: Room,
+    /// Its size in cells. Zero if it cannot be shown.
+    columns: u64,
+    rows: u64,
+    /// Its size in pixels, and as a PNG in Base64, for a terminal that takes it.
+    w: u64,
+    h: u64,
+    png: str,
+    /// Else the upper and the lower colour of each cell, row by row.
+    cells: Vec<(u32, u32)>,
+    /// Made for just these cells.
+    exact: bool = false,
+    /// The same for all widths of a formula.
+    same: u64 = 0,
+}
+
+/// What a picture has to fit into.
+@derive(std.Eq, std.Json, Copy)
+pub struct Room { pub width: u64, pub rows: u64, pub canvas: Canvas }
+
+/// Which side makes a picture smaller, if one does.
+@derive(std.Eq, Copy)
+enum Limit { None, Width, Height }
+
+fn limit(w: u64, h: u64, r: Room) -> Limit {
+    let (across, down) = (r.width * r.canvas.cell_w, r.rows * r.canvas.cell_h)
+    if w <= across && h <= down { return .None }
+    if h * across > w * down { .Height } else { .Width }
+}
+
+/// The picture's size in cells. It never grows, and is as large as fits.
+fn fitted(w: u64, h: u64, r: Room) -> (u64, u64) {
+    let (cw, ch) = (r.canvas.cell_w.to_f64(), r.canvas.cell_h.to_f64())
+    let scale = std.num.min(1.0, std.num.min(r.width.to_f64() * cw / w.to_f64(), r.rows.to_f64() * ch / h.to_f64()))
+    // The terminal scales it to that side, and the other follows to the pixel.
+    if r.canvas.kitty {
+        let columns = std.num.clamp((w.to_f64() * scale / cw - 0.001).ceil().to_u64(), 1, r.width)
+        return (columns, std.num.clamp((h.to_f64() * scale / ch - 0.001).ceil().to_u64(), 1, r.rows))
+    }
+    let exact = w.to_f64() * scale / cw
+    // Rounding up would stretch it, or need more rows than there are.
+    let columns = std.num.clamp((if scale < 1.0 { (exact + 0.001).floor() } else { exact.ceil() }).to_u64(), 1, r.width)
+    let shown = if scale < 1.0 { columns.to_f64() * cw / w.to_f64() } else { 1.0 }
+    (columns, std.num.clamp((h.to_f64() * shown / ch - 0.001).ceil().to_u64(), 1, r.rows))
+}
+
+/// Transparency shows this gray, as in hand/picture.blood.
+fn over(v: u8, alpha: u8) -> u32 { (v.to_u32() * alpha.to_u32() + 24 * (255 - alpha.to_u32()) + 127) / 255 }
+
+fn pixel(p: [u8], at: u64) -> u32 { (over(p[at], p[at + 3]) << 16) | (over(p[at + 1], p[at + 3]) << 8) | over(p[at + 2], p[at + 3]) }
+
+/// Blood's filters take no more than 32 megapixels.
+const FILTERED: u64 = 32_000_000
+
+fn blocks(move source: image.Image, columns: u64, lines: u64) -> Vec<(u32, u32)> fails { image.Error } {
+    if source.w.to_u64() * source.h.to_u64() > FILTERED { source = image.resize_with_cap(source, source.w / 2 + 1, source.h / 2 + 1, PIXELS)? }
+    let small = image.resample(source, columns.to_u32(), (lines * 2).to_u32(), .Bilinear)?
+    let p = small.pixels.view_of()
+    let out: Vec<(u32, u32)> = []
+    for row in 0..lines {
+        for column in 0..columns {
+            let at = (row * 2 * columns + column) * 4
+            out.push((pixel(p, at), pixel(p, at + columns * 4)))
+        }
+    }
+    out
+}
+
+/// 200 MB decoded. Kitty itself takes no more than 10,000 pixels a side.
+const PIXELS: u64 = 50_000_000
+const SIDE: u64 = 10_000
+const SCREEN: u64 = 3840
+
+fn caps() -> image.Caps { image.Caps { max_pixels: PIXELS, max_chunks: 1_000_000 } }
+
+/// Where the last chunk of a PNG ends, if all of them are as they were written. Some
+/// programs leave more behind it.
+fn png_end(file: [u8]) -> u64 fails { image.Error } {
+    let at: u64 = 8
+    loop {
+        if at + 12 > file.len() { fail .Malformed }
+        let size = (file[at].to_u64() << 24) | (file[at + 1].to_u64() << 16) | (file[at + 2].to_u64() << 8) | file[at + 3].to_u64()
+        if at + 12 + size > file.len() { fail .Malformed }
+        image.png_chunk(file, at)?.check_crc(file)?
+        let last = file[at + 4] == 'I' && file[at + 5] == 'E' && file[at + 6] == 'N' && file[at + 7] == 'D'
+        at += 12 + size
+        if last { return at }
+    }
+}
+
+fn is_png(file: [u8]) -> bool { file.len() > 8 && file[0] == 0x89 && file[1] == 'P' && file[2] == 'N' && file[3] == 'G' }
+
+fn prepare(key: u64, data: str, room: Room) -> Drawn fails { image.Error, std.Malformed } {
+    let file = std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Strict)?
+    let png = is_png(file)
+    if png { file.truncate(png_end(file)?) }
+    let header = image.inspect(file, caps())?
+    let (w, h) = (header.w.to_u64(), header.h.to_u64())
+    if w == 0 || h == 0 || w * h > PIXELS || (room.canvas.kitty && std.num.max(w, h) > SIDE) { fail .Malformed }
+    let (columns, rows) = fitted(w, h, room)
+    let out = Drawn { key, room, columns, rows, w, h, png: "", cells: [] }
+    if !room.canvas.kitty {
+        out.cells = blocks(image.decode(file, caps())?, columns, rows)?
+    } else if png {
+        // The terminal could not say that it cannot read it.
+        let _ = image.decode(file, caps())?
+        // Its own bytes: no pixel or colour profile is lost.
+        out.png = data.clone()
+    } else {
+        // As a PNG a photo is many times larger. More pixels than a screen has would only
+        // take long to send.
+        let whole = image.decode(file, caps())?
+        let most = std.num.max(w, h)
+        if most > SCREEN {
+            whole = image.resize_with_cap(whole, std.num.max(w * SCREEN / most, 1).to_u32(), std.num.max(h * SCREEN / most, 1).to_u32(), PIXELS)?
+            out.w = whole.w.to_u64()
+            out.h = whole.h.to_u64()
+            let (columns, rows) = fitted(out.w, out.h, room)
+            out.columns = columns
+            out.rows = rows
+        }
+        out.png = std.enc.base64_str(image.png_encode(whole)?, .Standard)
+    }
+    out
+}
+
+fn draw_picture(key: u64, data: str, room: Room) -> Drawn {
+    let found: Option<Drawn> = try prepare(key, data, room)
+    found ?? Drawn { key, room, columns: 0, rows: 0, w: 0, h: 0, png: "", cells: [] }
+}
+
+fn say_instead(s: str) -> reading.Sheet { reading.beside([ink.Styled.of(s, .Muted)]) }
+
+/// Beside the rail, and below it a row for the prompt, the line and the status.
+fn room(a: App) -> Room {
+    Room { width: std.num.max(a.width.to_u64(), 6) - 4, rows: std.num.max(a.height.to_u64(), 6) - 5, canvas: a.canvas }
+}
+
+/// While the window is dragged, pictures wait until it rests.
+pub const REST: u64 = 120_000_000
+
+/// Asks for the pictures that are not ready for this window. After every change, because
+/// nothing that is asked for while drawing would be heard.
+pub fn want_pictures(mut a: App) {
+    if a.width == 0 || a.resting_at != 0 || hidden(a) { return }
+    let now = room(a)
+    // There can be hundreds of formulas, and this runs after every change.
+    let here: std.Map<u64, bool> = std.Map.new()
+    for e in a.chat.entries { if e is .Picture { key, .. } { here.insert(key, true) } }
+    if thumb_key(a) is .Some(key) { here.insert(key, true) }
+    if studio_photo(a) is .Some(s) { here.insert(s.0, true) }
+    for u in a.units { for m in u.maths {
+        here.insert(m.key, true)
+        here.insert(m.shown, true)
+    } }
+    // Those of a session that was left.
+    if a.pictures.any({ p => !here.contains(p.key) }) || a.drawing.any({ d => !here.contains(d.0) }) {
+        a.pictures = a.pictures.filter { p => here.contains(p.key) }
+        a.drawing = a.drawing.filter { d => here.contains(d.0) }
+        redo_pictures(mut a)
+    }
+    for e in a.chat.entries { if e is .Picture { data, key, .. } { want(mut a, key, data, now) } }
+    a.maths_wait = false
+    let asked: std.Map<u64, bool> = std.Map.new()
+    for d in a.drawing { asked.insert(d.0, true) }
+    let coming: Vec<Maths> = []
+    for u in a.units { for m in u.maths { if !asked.contains(m.key) {
+        asked.insert(m.key, true)
+        coming.push(m.clone())
+    } } }
+    for m in coming { want_maths(mut a, m) }
+    if thumb_key(a) is .Some(key) { want(mut a, key, a.chat.staged[a.chat.staged.len() - 1].data.clone(), thumb_room(a)) }
+    if studio_photo(a) is .Some(s) { want(mut a, s.0, a.studio.model.photo(), studio_room(a, s.1)) }
+}
+
+fn want(mut a: App, key: u64, data: str, now: Room) {
+    if a.drawing.contains((key, now)) { return }
+    a.drawing = a.drawing.filter { d => d.0 != key }
+    a.drawing.push((key, now))
+    a.asks.push(.Draw { key, data: data.clone(), room: now })
+}
+
+/// Half blocks without colours would all look the same.
+fn hidden(a: App) -> bool { a.mono && !a.canvas.kitty }
+
+/// The rows for a picture, and which prepared one fills them. One for another window will
+/// do meanwhile, if it fits.
+fn picture_unit(a: App, key: u64) -> (reading.Sheet, Option<u64>) {
+    if hidden(a) { return (say_instead("[Image]"), .None) }
+    let width = std.num.max(a.width.to_u64(), 6) - 4
+    let .Some(i) = a.pictures.find_index({ p => p.key == key && p.columns <= width }) else { return (say_instead("Loading picture…"), .None) }
+    let n = a.pictures[i].rows
+    if n == 0 { return (say_instead("[Image: it cannot be shown here]"), .None) }
+    let rows: Vec<ink.Styled> = []
+    for r in 0..n { rows.push(ink.Styled.new()) }
+    let sheet = reading.beside(rows)
+    if a.copies_pictures || !a.herdr.is_empty() { sheet.sources.push(reading.Source { kind: .Image, value: "${a.pictures[i].w} × ${a.pictures[i].h} pixels", row: 0 }) }
+    (sheet, .Some(i))
+}
+
+fn drawn(mut a: App, move p: Drawn) {
+    let waits = p.same != 0 && waits_for_more(mut a)
+    // The window has changed since.
+    if !a.drawing.contains((p.key, p.room)) {
+        if !waits { redo_pictures(mut a) }
+        return
+    }
+    let key = p.key
+    // Units know them by their place.
+    if a.pictures.any({ x => x.key == key }) {
+        waits = false
+        a.pictures = a.pictures.filter { x => x.key != key }
+    }
+    a.pictures.push(move p)
+    if !waits { redo_pictures(mut a) }
+}
+
+/// Their units say which of `a.pictures` they show. There are few, so start at the first.
+fn redo_pictures(mut a: App) {
+    a.pictures_at += 1
+    if a.units.find({ u => !u.maths.is_empty() && !u.live() }) is .Some(u) {
+        let from = u.from
+        redo(mut a, from)
+    }
+    match a.chat.entries.find_index({ e => e is .Picture { .. } }) { .Some(i) => redo(mut a, i), .None => {} }
+}

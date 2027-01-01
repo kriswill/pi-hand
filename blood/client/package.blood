@@ -1,0 +1,30 @@
+/// The terminal client: its state, layout and frames. The modules in blood/wasm are made of it.
+Package {
+    name: "client"
+    version: "0.1.0"
+    caps: [.Env]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "pi" }
+        Dep { name: "chat" }
+        Dep { name: "queue" }
+        Dep { name: "studio" }
+        Dep { name: "stage" }
+        Dep { name: "formula" }
+        Dep { name: "mathfont" }
+        Dep { name: "field" }
+        Dep { name: "label" }
+        Dep { name: "files" }
+        Dep { name: "sessions" }
+        Dep { name: "menu" }
+        Dep { name: "launch" }
+        Dep { name: "ink" }
+        Dep { name: "theme" }
+        Dep { name: "reading" }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "ui.tokens", source: .Blood, caps: [] }
+        Dep { name: "ui.doc", source: .Blood, caps: [] }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
+}

@@ -1,0 +1,286 @@
+/// The two rows of keys, and the words for each kind of entry. Agrees with
+/// tui/inspector-hints.ts.
+namespace studio
+
+fn empty_state(m: Model) -> (str, str) {
+    if m.snapshot.entries.is_empty() { return ("No messages yet", "Esc to return to chat") }
+    if !m.at.query.is_empty() { return ("No matches in ${m.tab()}", "Esc to clear search") }
+    let said = match m.at.filter { 0 => "No messages yet", 1 => "No commands yet", 2 => "No conversation yet", 3 => "No images yet", 4 => "No saved edits", 5 => "No omitted entries", _ => "No entries" }
+    (said, "Tab to change filter")
+}
+
+fn protection(e: Entry) -> str { if e.reason.is_empty() { "Protected" } else { "Protected · ${e.reason}" } }
+
+/// The answer to a key that this entry does not take.
+fn refusal(e: Entry, key: str) -> str {
+    if e.actions.is_empty() { return protection(e) }
+    if e.omitted { return "Omitted already · r restores it" }
+    if e.actions == "r" { return "Restore only · r restores it" }
+    if key == "r" { return "Nothing to restore" }
+    if e.picture.is_empty() { "No model draft for this entry · e writes a summary" } else { "An image can only be omitted" }
+}
+
+/// The undo on offer, if there is one.
+fn last_edit(m: Model) -> Vec<Control> { if m.snapshot.undo { [undo(m.snapshot.redo)] } else { [] } }
+
+fn joined(parts: Vec<Vec<Control>>) -> Vec<Control> {
+    let out: Vec<Control> = []
+    for p in parts { out.append_cloned(p) }
+    out
+}
+
+fn protected_row(m: Model, e: Entry, room: u64) -> Vec<Control> {
+    let why = remark(protection(e))
+    let brief = remark(if e.reason.is_empty() { "Protected" } else { e.reason.clone() })
+    let last = last_edit(m)
+    let copy = press("y", "y", "Copy original text")
+    fit_row(room, [joined([[why.clone()], last.clone(), [copy.clone()]]), joined([[why.clone()], last.clone()]), joined([[brief.clone()], last.clone()]), [why.clone()], [brief.clone()], [remark("Protected")]])
+}
+
+fn image_actions(e: Entry, expanded: bool, room: u64) -> Vec<Control> {
+    let action = if e.actions == "r" { press("r", "r", "Restore") } else if e.actions == "d" { press("d", "d", "Omit") } else { remark(protection(e)) }
+    let view = expand_key().named(if expanded { "Back" } else { "Enlarge" })
+    fit_row(room, [[view.clone(), action.clone()], [action.clone()], [view.clone()]])
+}
+
+fn edit_commands(keys: str, edit: str) -> Vec<Control> {
+    let out: Vec<Control> = []
+    for i in 0..keys.len() {
+        let key = keys[i..i + 1].clone()
+        let name = match key { "s" => "Summarize", "e" => edit, "d" => "Omit", "r" => "Restore", _ => "" }
+        if !name.is_empty() { out.push(press(key, key, name)) }
+    }
+    out
+}
+
+fn edit_actions(m: Model, room: u64) -> Vec<Control> {
+    let (keys, summary) = match m.entry() { .Some(e) => (e.actions.clone(), !e.summary.is_empty()), .None => ("", false) }
+    let edit = if summary { "Edit" } else { "Write" }
+    let commands = edit_commands(if keys.is_ascii() { keys } else { "" }, "$edit summary")
+    let all = joined([commands.clone(), last_edit(m)])
+    if all.is_empty() { return fit_row(room, [[press("y", "y", "Copy original text")]]) }
+    fit_row(room, [all, commands.clone(), edit_commands(keys, edit), [guide().named("Show actions")]])
+}
+
+fn actions(m: Model, room: u64) -> Vec<Control> {
+    if !m.at.hive.marks.is_empty() { return fit_row(room, [[remark("Clear marks to edit")]]) }
+    if m.entry() is .Some(e) {
+        if !e.picture.is_empty() { return image_actions(e, m.at.expanded, room) }
+        if e.actions.is_empty() { return protected_row(m, e, room) }
+    }
+    edit_actions(m, room)
+}
+
+fn switch_view(m: Model, order: Control) -> Vec<Control> {
+    let view = press("b", "b", if m.mapping() { "List" } else { "Hive" })
+    if m.snapshot.history { [view.clone(), order.clone(), press("H History", "H", "")] } else { [view.clone()] }
+}
+
+/// Without History, only where there is room.
+fn spare(m: Model) -> Vec<Control> { if m.snapshot.history { [] } else { [sort_key()] } }
+
+fn browse(m: Model, w: u64) -> (Vec<Control>, Vec<Control>) {
+    let view = switch_view(m, sort_key())
+    let tight = switch_view(m, sort_key().named(""))
+    let esc = leave(if m.at.query.is_empty() { "Close" } else { "Clear" })
+    if m.mapping() { return hive_hints(m, w) }
+    if m.snapshot.entries.is_empty() { return (fit_row(w, [[guide(), leave("Close")]]), []) }
+    let tab = filter_key().named("")
+    let slash = search_key().named("")
+    let help = guide().named("")
+    if m.row_at(m.position).is_none() {
+        let rows: Vec<Vec<Control>> = [
+            joined([view.clone(), [filter_key(), search_key(), guide()]])
+            joined([view.clone(), [filter_key(), search_key()]])
+            joined([view.clone(), [slash.clone(), tab.clone(), help.clone()]])
+            joined([tight.clone(), [help.clone()]])
+        ]
+        return (fit_row(w, rows), fit_row(w, [[esc.clone()]]))
+    }
+    let move_keys = select_keys().named("Move")
+    let arrows = select_keys().named("")
+    let short = leave("")
+    let nav: Vec<Vec<Control>> = [
+        joined([view.clone(), [select_keys(), filter_key(), search_key()], spare(m), [expand_key(), preview_keys(), guide(), esc.clone()]])
+        joined([view.clone(), [select_keys(), search_key(), filter_key(), expand_key(), guide(), esc.clone()]])
+        joined([view.clone(), [move_keys.clone(), filter_key(), search_key(), expand_key(), help.clone(), esc.clone()]])
+        joined([view.clone(), [arrows.clone(), filter_key(), search_key(), expand_key(), help.clone(), esc.clone()]])
+        joined([view.clone(), [filter_key(), search_key(), expand_key(), help.clone(), esc.clone()]])
+        joined([view.clone(), [move_keys.clone(), search_key(), guide(), esc.clone()]])
+        joined([view.clone(), [slash.clone(), tab.clone(), help.clone(), esc.clone()]])
+        joined([view.clone(), [slash.clone(), help.clone(), short.clone()]])
+        joined([tight.clone(), [slash.clone(), help.clone(), short.clone()]])
+        joined([tight.clone(), [help.clone(), short.clone()]])
+    ]
+    (actions(m, w), fit_row(w, nav))
+}
+
+fn hidden_hint(m: Model, w: u64) -> Vec<Control> {
+    let recover = if m.detoured.is_some() { back_key() } else { back_key().named("Show selection") }
+    fit_row(w, [if m.rows.is_empty() { [recover.clone()] } else { [select_keys(), recover.clone()] }, [recover.clone()]])
+}
+
+fn hidden_controls(m: Model, w: u64, esc: Control) -> Vec<Control> {
+    let mode = switch_view(m, sort_key())
+    let tight = switch_view(m, sort_key().named(""))
+    let tab = filter_key().named("")
+    fit_row(w, [
+        joined([mode.clone(), [filter_key(), search_key(), esc.clone()]])
+        joined([mode.clone(), [filter_key(), esc.clone()]])
+        joined([mode.clone(), [tab.clone(), search_key().named(""), leave("")]])
+        joined([tight.clone(), [tab.clone(), leave("")]])
+        joined([tight.clone(), [leave("")]])
+    ])
+}
+
+fn proposal_controls(w: u64) -> (Vec<Control>, Vec<Control>) {
+    let first: Vec<Vec<Control>> = []
+    for name in ["Continue to confirmation", "Continue", "Review"] { first.push([press("a", "a", name), press("e", "e", "Edit"), press("g", "g", "Regenerate")]) }
+    let out = [scroll_keys(), leave("Cancel")]
+    (fit_row(w, first), fit_row(w, [[scroll_keys(), leave("Cancel"), remark("·"), remark("Confirmation required to save")], out.to_vec()]))
+}
+
+/// The same rows are drawn and take the clicks.
+fn footer(m: Model, w: u64) -> (Vec<Control>, Vec<Control>) {
+    if !m.snapshot.proposal.is_empty() { return proposal_controls(w) }
+    if m.help { return (fit_row(w, [[scroll_keys(), page_keys()]]), fit_row(w, [[leave("Back")]])) }
+    if m.editing {
+        let keep = expand_key().named("Keep matches")
+        return (fit_row(w, [[keep.clone(), select_keys(), leave("Clear")], [keep.clone(), leave("Clear")]]), [Control { key: "Use \"quotes\" for exact text", label: "", muted: true, hits: [] }])
+    }
+    if m.hidden() && !m.at.id.is_empty() {
+        let esc = if !m.at.query.is_empty() { "Clear" } else if !m.at.hive.marks.is_empty() { "Unmark" } else if m.mapping() { "List" } else { "Close" }
+        return (hidden_hint(m, w), hidden_controls(m, w, leave(esc)))
+    }
+    if m.at.expanded {
+        let list = leave("List")
+        return (actions(m, w), fit_row(w, [[scroll_keys(), adjacent(), press("v", "v", "Plain / formatted"), guide(), list.clone()], [scroll_keys(), adjacent().named("] Entry"), list.clone()], [scroll_keys(), guide(), list.clone()]]))
+    }
+    let (first, second) = browse(m, w)
+    if m.can_back() && m.at.hive.marks.is_empty() {
+        let extended = joined([first.clone(), [back_key()]])
+        if row_width(extended) <= w { return (extended, second) }
+        let locked = match m.entry() { .Some(e) => e.actions.is_empty(), .None => true }
+        if locked && !m.snapshot.undo { return ([back_key()], second) }
+    }
+    (first, second)
+}
+
+fn hive_controls(m: Model, w: u64) -> Vec<Control> {
+    let esc = leave(if !m.at.query.is_empty() { "Clear" } else if !m.at.hive.marks.is_empty() { "Unmark" } else { "List" })
+    // As wide as "Original", so that changing it moves nothing.
+    let heat = press("t", "t", if m.at.hive.original { "Working " } else { "Original" })
+    let focus = press("m", "m", if m.tab() == "Marked" { "All" } else { "Marked" })
+    let view = switch_view(m, sort_key())
+    let tight = switch_view(m, sort_key().named(""))
+    let compare = press("Space", "space", "Compare")
+    let mark = compare.named("Mark")
+    let space = compare.named("")
+    let help = guide().named("")
+    fit_row(w, [
+        joined([view.clone(), [cell_keys(), compare.clone(), focus.clone(), heat.clone()], spare(m), [expand_key(), guide(), esc.clone()]])
+        joined([view.clone(), [compare.clone(), focus.clone(), heat.clone(), search_key(), guide(), esc.clone()]])
+        joined([view.clone(), [compare.clone(), focus.clone(), heat.clone(), search_key(), help.clone(), esc.clone()]])
+        joined([view.clone(), [mark.clone(), focus.clone(), heat.clone(), search_key(), help.clone(), esc.clone()]])
+        joined([view.clone(), [space.clone(), focus.clone(), heat.clone(), search_key(), help.clone(), esc.clone()]])
+        joined([tight.clone(), [space.clone(), focus.clone(), heat.clone(), search_key(), help.clone(), esc.clone()]])
+        joined([view.clone(), [compare.clone(), focus.clone(), guide()]])
+        joined([view.clone(), [compare.clone(), help.clone()]])
+        joined([view.clone(), [space.clone(), help.clone()]])
+        joined([tight.clone(), [space.clone(), help.clone()]])
+    ])
+}
+
+fn hive_hints(m: Model, w: u64) -> (Vec<Control>, Vec<Control>) {
+    let marked = m.at.hive.marks.len()
+    let controls = hive_controls(m, w)
+    if marked > 0 {
+        let clear = press("c", "c", "Clear marks to edit")
+        let rows: Vec<Vec<Control>> = [
+            [remark("Compare only · totals for $marked marked"), clear.clone(), press("a", "a", "Mark matches"), press("y", "y", "Copy focused")]
+            [remark("$marked marked"), clear.clone()]
+            [clear.clone()]
+        ]
+        return (fit_row(w, rows), controls)
+    }
+    let .Some(e) = m.entry() else { return (fit_row(w, [[filter_key(), search_key(), leave("Back")]]), controls) }
+    if e.actions.is_empty() {
+        let editable = press("f", "f", "Find editable commands and images")
+        let find = editable.named("Find editable entries")
+        let last = last_edit(m)
+        return (fit_row(w, [joined([[remark(protection(e)), find.clone()], last.clone()]), joined([[editable.clone()], last.clone()]), [find.clone()]]), controls)
+    }
+    let first = actions(m, w)
+    let show = press("f", "f", if m.tab() == "Editable" { "Show all" } else { "Editable" })
+    (fit_row(w, [joined([first.clone(), [show.clone()]]), first.clone()]), controls)
+}
+
+/// What the model gets for the entry now.
+fn form(e: Entry) -> str {
+    if e.role == "Private !!" { return "Local only" }
+    if e.omitted { return if !e.reply.is_empty() { "Output omitted · reply stays" } else if !e.picture.is_empty() { "Image omitted · marker" } else { "Omitted · original below" } }
+    if !e.summary.is_empty() { return if e.origin.is_empty() { "Command + summary" } else { "Command + summary · ${e.origin}" } }
+    if e.role == "compactionSummary" || e.role == "branchSummary" { return "Summary" }
+    if e.role == "Bash" || e.role == "Image" { "Original" } else { "Included" }
+}
+
+fn actor(e: Entry) -> str { match e.role { "user" => "You", "assistant" => "Pi", "Bash" => "Bash", "toolResult" => "Tool", "Image" => "Image", "Private !!" => "!!", _ => "Other" } }
+
+/// 1,234,567.
+fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+fn cost(e: Entry) -> str { match working(e) { .Some(n) => "~${grouped(n)}", .None => "?" } }
+fn cue(e: Entry) -> str { if e.omitted { "Omitted" } else if !e.summary.is_empty() { "Summary" } else if e.actions.is_empty() { "Protected" } else { "" } }
+
+fn list_cost(e: Entry, width: u64) -> str {
+    if e.role == "Private !!" { return "Local" }
+    let state = cue(e)
+    let cost = cost(e)
+    // The whole title, or twenty cells of it, before the permission is said again.
+    let reserve = if state == "Protected" { 10 + std.num.min(20, label.width(e.title)) } else { 15 }
+    if !state.is_empty() && cost.len() + state.len() + reserve <= width { "$state $cost" } else { cost }
+}
+
+fn icon(e: Entry) -> ink.Styled {
+    if e.omitted { return ink.Styled.of("⊘", .Muted) }
+    if !e.summary.is_empty() { return ink.Styled.of("≋", .Success) }
+    ink.Styled.of(match e.role { "Bash" => "❯_", "Image" => "▧", "assistant" => "✦", "user" => "●", "Private !!" => "◌", "bashExecution" => "!", "toolResult" => "↳", "compactionSummary" => "◆", _ => "◇" }, .Muted)
+}
+
+fn lead(m: Model) -> str { if m.at.largest { " Working ↓ · tokens " } else { " Newest · Working tokens " } }
+/// The words on the top border that a click sorts by.
+fn sort_width(m: Model) -> u64 { if m.full() || m.mapping() { 0 } else { label.width(lead(m)) } }
+
+fn border(words: ink.Styled, width: u64) -> ink.Styled {
+    let out = ink.Styled.of("╭─", .Dim)
+    out.append(words)
+    out.push(std.text.repeat("─", less(width, 3 + words.width())), ink.plain(.Dim))
+    out.push("╮", ink.plain(.Dim))
+    out
+}
+
+fn list_rule(m: Model, width: u64) -> ink.Styled {
+    if m.full() || m.mapping() { return border(ink.Styled.new(), width) }
+    let words = ink.Styled.of(lead(m), .Muted)
+    if m.largest is .Some(i) && m.rows.len() > 1 && !m.editing && m.notice.is_empty() {
+        let peak = m.snapshot.entries[i].clone()
+        let state = cue(peak)
+        let info = "${actor(peak)} ${cost(peak)}"
+        for text in [" Largest match · $info${if state.is_empty() { "" } else { " · $state" }} ", " Max match $info "] {
+            if words.width() + label.width(text) + 5 <= width {
+                words.push("──", ink.plain(.Dim))
+                words.push(text, ink.plain(.Muted))
+                break
+            }
+        }
+    }
+    border(words, width)
+}

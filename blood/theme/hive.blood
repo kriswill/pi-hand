@@ -1,0 +1,34 @@
+/// Colours of the context hive. The steps of heat are equally light in every group, so that
+/// a large tool result compares with a large reply. Agrees with tui/hive-view.ts.
+namespace theme
+
+fn hive_color(light: bool, group: u64, place: u64) -> Rgb {
+    let c = HIVE[((if light { 4 } else { 0 }) + group) * 13 + place]
+    rgb(((c >> 16) & 255).to_u8(), ((c >> 8) & 255).to_u8(), (c & 255).to_u8())
+}
+
+/// What no longer matches stands back.
+fn faint(c: Rgb, ground: Rgb) -> Rgb {
+    rgb(faded_byte(c.r, ground.r), faded_byte(c.g, ground.g), faded_byte(c.b, ground.b))
+}
+fn faded_byte(v: u8, b: u8) -> u8 { (0.22 * v.to_f64() + (1.0 - 0.22) * b.to_f64() + 0.5).floor().to_u8() }
+
+/// The text and the ground of `ink.Style.tile`: a word in the colour of its group, or a
+/// cell. blood/studio/hive_view.blood makes these.
+pub fn Palette.tile(p: Palette, tile: u16) -> (Rgb, Option<Rgb>) {
+    let code = tile.to_u64()
+    if code < 8 { return (hive_color(p.light, less(code, 1), 12), .None) }
+    let bits = code - 8
+    let tone = hive_color(p.light, bits % 4, (bits / 4) % 8 + if bits & 32 != 0 { 6 } else { 0 })
+    let ground = if bits & 64 != 0 { faint(tone, p.background) } else { tone }
+    let (focus, marked) = (bits & 128 != 0, bits & 256 != 0)
+    let warning = p.color(.Warning)
+    if focus {
+        let plain = if p.light { rgb(0, 0, 0) } else { rgb(255, 255, 255) }
+        return (plain, .Some(if marked { warning } else { plain }))
+    }
+    if marked { return (if bits & 64 != 0 { p.color(.Dim) } else { warning }, .Some(ground)) }
+    (ground, .Some(ground))
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }

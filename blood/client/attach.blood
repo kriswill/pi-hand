@@ -1,0 +1,351 @@
+/// Pictures for the next prompt: from a file, the clipboard, or a path that was pasted.
+/// Agrees with tui/attachments.ts, tui/paste.ts and src/local-image.ts.
+namespace client
+
+const MOST: u64 = 10 * 1024 * 1024
+/// The key itself only gets here if herdr has kept it for pictures and found none.
+const NO_PICTURE: str = "herdr found no picture on your clipboard. Its Ctrl+V pastes text too with \"ctrl-v\": \"terminal.paste\" in herdr’s keys.json."
+/// The rows of the small picture above the prompt.
+const THUMB: u64 = 6
+
+/// A path that waits for the user to say what it is.
+@derive(Eq)
+struct Offered { path: str, raw: str, look: bool }
+
+fn bytes_in(data: str) -> u64 { data.len() / 4 * 3 - (if data.ends_with("==") { 2 } else if data.ends_with("=") { 1 } else { 0 }) }
+
+fn stage(mut a: App, move p: chat.Staged) {
+    if a.chat.staged.len() >= 4 { return fault(mut a, "Four images maximum. /detach ${a.chat.staged[0].id} removes the first, /detach all of them.") }
+    let all = bytes_in(p.data)
+    for x in a.chat.staged { all += bytes_in(x.data) }
+    if all > MOST { return fault(mut a, "Attachments exceed 10 MiB total. ${detaching(a)}") }
+    a.next_staged += 1
+    p.id = a.next_staged
+    a.chat.staged.push(move p)
+    a.just_staged = true
+}
+
+fn unstage_last(mut a: App) {
+    a.chat.staged.truncate(a.chat.staged.len() - 1)
+    a.just_staged = false
+}
+
+/// What to type to remove them. The numbers go on, so the only one can be #2.
+fn detaching(a: App) -> str {
+    let all = a.chat.staged.map { x => "#${x.id}" }
+    match all.len() {
+        0 => "No image is attached."
+        1 => "/detach removes image ${all[0]}."
+        _ => "Attached: ${std.text.join(all, ", ")}. /detach ${a.chat.staged[all.len() - 1].id} removes the last, /detach all of them."
+    }
+}
+
+fn detach(mut a: App, what: str) {
+    if what.is_empty() || what == "all" {
+        a.chat.staged.clear()
+        return
+    }
+    let digits = if what.starts_with("#") { what[1..].clone() } else { what.clone() }
+    let id = std.num.parse_u64(digits) ?? 0
+    if !a.chat.staged.any({ x => x.id == id }) { return fault(mut a, "There is no image ${label.one_line(what)}. ${detaching(a)}") }
+    a.chat.staged = a.chat.staged.filter { x => x.id != id }
+}
+
+/// As the shell would read it, but only `~`.
+fn image_path(a: App, path: str) -> str {
+    if path == "~" || path.starts_with("~/") || (a.windows && path.starts_with("~\\")) { return resolved(a.home, path[std.num.min(2, path.len())..].clone(), a.windows) }
+    resolved(a.cwd, path, a.windows)
+}
+
+fn next_load(mut a: App) -> u64 {
+    a.loads += 1
+    a.loading = a.loads
+    a.loads
+}
+
+fn load(mut a: App, path: str, look: bool) {
+    a.asks.push(.Load { id: next_load(mut a), path: image_path(a, path), said: path.clone(), look, owner: a.chat.place.id.clone() })
+}
+
+/// Whether herdr has just brought this file, from the clipboard of whoever looks: it puts it
+/// beside this very terminal and pastes the path. That was Ctrl+V, so nothing is left to ask.
+fn brought(a: App, path: str) -> bool {
+    if a.herdr.is_empty() || path.contains("..") { return false }
+    let folder = "/files/${a.herdr}/herdr-paste-"
+    let whole = path.replace("\\", "/")
+    let .Ok(at) = try std.text.rfind(whole, folder) else { return false }
+    whole[..at].contains("/herdr-core/") && !whole[at + folder.len()..].contains("/")
+}
+
+/// Whether Ctrl+V can bring anything here.
+fn takes_clipboard(a: App) -> bool { takes_pictures(a) || (a.reads_text && a.chat.ready && a.ended.is_none() && a.loading == 0 && !a.menu.choosing()) }
+
+fn from_clipboard(mut a: App) {
+    a.image_until = 0
+    let pictures = takes_pictures(a)
+    a.loads_for = goal(a)
+    a.asks.push(.Paste { id: next_load(mut a), pictures, owner: a.chat.place.id.clone() })
+}
+
+/// There was text on the clipboard. It goes on as if the terminal had pasted it.
+fn words_loaded(mut a: App, id: u64, owner: str, text: str) {
+    if a.loading != id { return }
+    a.loading = 0
+    if owner != a.chat.place.id { return }
+    let wanted = a.loads_for.clone()
+    let _ = deliver(mut a, wanted, std.bytes.of_str(text))
+}
+
+fn leave_commands(mut a: App) { if !a.menu.choosing() { a.menu.close() } }
+
+fn loaded(mut a: App, id: u64, look: bool, owner: str, move found: Result<chat.Staged, str>) {
+    // The user gave up on it, or is somewhere else now.
+    if a.loading != id { return }
+    a.loading = 0
+    if owner != a.chat.place.id { return }
+    match move found {
+        // Ctrl+V only gets here if herdr has found no picture where the user is.
+        .Err(why) => fault(mut a, if !a.herdr.is_empty() && (why.starts_with("No supported clipboard image") || why.starts_with("There is no text")) { NO_PICTURE } else { why })
+        .Ok(p) => if look {
+            tell(mut a, "Local preview only: ${label.one_line(p.name)}")
+            a.chat.show(p.data)
+            a.list.set_follow_tail(true, a.rows)
+        } else {
+            stage(mut a, p)
+        }
+    }
+}
+
+/// A new picture can come only while an ordinary prompt is written.
+fn takes_pictures(a: App) -> bool {
+    let input = label.trim_start(a.editor.text())
+    a.chat.ready && a.ended.is_none() && a.loading == 0 && a.offered.is_none() && !a.menu.choosing() && !input.starts_with("!") && !input.starts_with("/")
+}
+
+fn odd_path(s: str) -> bool { label.any(s, { c => label.is_control(c) || label.is_format(c) || c == 0x2028 || c == 0x2029 }) }
+
+/// As the URL standard reads a path: a backslash separates too, and dots are followed.
+fn url_steps(s: str) -> str {
+    let out: Vec<str> = []
+    let all = s.replace("\\", "/")[1..].clone().split("/")
+    for i in 0..all.len() {
+        let step = all[i].lower().replace("%2e", ".")
+        let last = i + 1 == all.len()
+        if step == ".." {
+            if !out.is_empty() { out.truncate(out.len() - 1) }
+            if last { out.push("") }
+        } else if step == "." {
+            if last { out.push("") }
+        } else {
+            out.push(all[i].clone())
+        }
+    }
+    "/${std.text.join(out, "/")}"
+}
+
+fn escape_at(s: str, i: u64) -> Option<u8> {
+    if s.byte(i) != '%' || i + 3 > s.len() { return .None }
+    .Some(std.enc.hex_nibble(s.byte(i + 1))? * 16 + std.enc.hex_nibble(s.byte(i + 2))?)
+}
+
+/// The path of a file URL. None if an escape hides a separator.
+fn url_path(given: str, windows: bool) -> Option<str> {
+    let s = url_steps(given)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        let .Some(b) = escape_at(s, i) else {
+            out.push_byte(s.byte(i))
+            i += 1
+            continue
+        }
+        if b == '/' || (windows && b == '\\') { return .None }
+        out.push_byte(b)
+        i += 3
+    }
+    let path = (try std.text.from_utf8_slice(out.view_of())).ok()?
+    if !windows { return .Some(path.clone()) }
+    // `/C:/x`
+    if path.len() < 3 || !std.text.is_ascii_alpha(path.byte(1)) || path.byte(2) != ':' { return .None }
+    .Some(path[1..].clone().replace("/", "\\").clone())
+}
+
+fn drive(s: str) -> bool {
+    s.len() > 2 && std.text.is_ascii_alpha(s.byte(0)) && s.byte(1) == ':' && (s.byte(2) == '\\' || s.byte(2) == '/') && !odd_path(s) && !label.any(s[2..], { c => c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' })
+}
+
+/// The picture that a whole paste names, as terminals do for a dropped file. Nothing is
+/// opened for it.
+fn pasted_image(raw: str, windows: bool) -> Option<str> {
+    if units(raw) > 4096 || odd_path(raw) { return .None }
+    let path = label.trim(raw)
+    if path.len() >= 2 && (path.starts_with("'") && path.ends_with("'") || path.starts_with("\"") && path.ends_with("\"")) { path = path[1..path.len() - 1].clone() }
+    // `/image pixel.png` is a command.
+    if path.starts_with("/") && path.len() > 1 && path.byte(1) != '/' {
+        let end: u64 = 1
+        while end < path.len() && path.byte(end) != '/' && !label.is_space(std.text.decode_char(path, end).c) { end += std.text.decode_char(path, end).len }
+        if end > 1 && end < path.len() && path.byte(end) != '/' { return .None }
+    }
+    if path.starts_with("file:///") {
+        if path.contains("?") || path.contains("#") { return .None }
+        path = url_path(path[7..], windows)?
+    } else if !windows {
+        path = path.replace("\\ ", " ")
+    }
+    let dotted = path.starts_with("./") || path.starts_with("../")
+    let named = if windows {
+        let bare = if path.starts_with("..") { path[2..].clone() } else if path.starts_with(".") { path[1..].clone() } else { "" }
+        drive(path) || (bare.len() > 1 && (bare.starts_with("/") || bare.starts_with("\\")) && !bare.contains(":"))
+    } else {
+        (path.starts_with("/") && path.len() > 1) || (dotted && path.len() > (if path.starts_with("./") { 2 } else { 3 }))
+    }
+    let low = path.lower()
+    if !named || odd_path(path) || ![".png", ".jpg", ".jpeg", ".webp", ".gif"].any({ x => low.ends_with(x) }) { return .None }
+    // More than one path.
+    let at: u64 = 0
+    while at < path.len() {
+        let c = std.text.decode_char(path, at)
+        at += c.len
+        if label.is_space(c.c) && (path[at..].starts_with("/") || path[at..].starts_with("file:")) { return .None }
+    }
+    .Some(path)
+}
+
+/// JavaScript's encodeURI: nothing in the name can hide behind how it is wrapped.
+fn escaped(path: str) -> str {
+    let out = ""
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        if std.text.is_ascii_alnum(b) || ";,/?:@&=+$-_.!~*'()#".contains(std.text.from_utf8_lossy([b])) { out.push(path[i..i + 1]) } else { out.push("%${std.enc.hex_str_in([b], .Upper)}") }
+    }
+    out
+}
+
+/// The rows that ask what a path is, above the prompt's place.
+fn offer_rows(a: App, width: u64) -> Vec<str> {
+    let .Some(o) = a.offered else { return [] }
+    let out: Vec<str> = [if o.look { "Local preview only (escaped):" } else { "Pasted image path (escaped):" }]
+    let all = escaped(o.path)
+    let at: u64 = 0
+    while at < all.len() {
+        let to = std.num.min(at + std.num.max(width, 1), all.len())
+        out.push(all[at..to].clone())
+        at = to
+    }
+    out.push(if o.look { "Ctrl+P preview · Esc cancel" } else { "Ctrl+A attach · Ctrl+T text · Esc cancel" })
+    out
+}
+
+fn offer_fits(a: App, width: u16, high: u16) -> bool { width >= 42 && offer_rows(a, width.to_u64()).len() <= room_for(a, .Offer, width, high) }
+
+/// Only its own keys answer, and only once all of the path can be seen.
+fn offer_key(mut a: App, ev: terminal.Event) {
+    let .Some(o) = a.offered.clone() else { return }
+    let .Key { code, .. } = ev else { return }
+    if code == terminal.KEY_ESCAPE || tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) {
+        a.offered = .None
+        return
+    }
+    if !offer_fits(a, a.width, a.height) { return }
+    if o.look {
+        if tui.matches_chord(tui.chord('p', terminal.MOD_CTRL), ev) {
+            a.offered = .None
+            load(mut a, o.path, true)
+        }
+    } else if tui.matches_chord(tui.chord('a', terminal.MOD_CTRL), ev) {
+        a.offered = .None
+        load(mut a, o.path, false)
+    } else if tui.matches_chord(tui.chord('t', terminal.MOD_CTRL), ev) {
+        a.offered = .None
+        if put_paste(mut a, o.raw) { edited(mut a, false) }
+    }
+}
+
+fn preview(mut a: App, path: str) {
+    if path.is_empty() {
+        let links = image_links(a)
+        if links.is_empty() { return tell(mut a, "No local image links. Use /preview PATH.") }
+        a.menu.choose("Local preview only", links.map { x => menu.Item.new(x, "") })
+        a.offer = .Preview
+        return
+    }
+    let whole = image_path(a, path)
+    if units(whole) > 4096 || odd_path(whole) { return fault(mut a, "Choose a shorter path without control characters.") }
+    a.offered = .Some(Offered { path: whole, raw: "", look: true })
+}
+
+/// The files that the last answer with a picture in it names.
+fn image_links(a: App) -> Vec<str> {
+    let i = a.chat.entries.len()
+    while i > 0 {
+        i -= 1
+        let e = a.chat.entries[i].clone()
+        if e is .Reply { text, .. } && text.contains("![") {
+            let out: Vec<str> = []
+            for link in reading.pictures(label.clean(text)) {
+                let .Some(path) = percent(link) else { continue }
+                let low = path.lower()
+                if label.trim(path) != path || odd_path(path) || path.contains("\\") || path.starts_with("//") || scheme(path) || ![".png", ".jpg", ".jpeg", ".webp", ".gif"].any({ x => low.ends_with(x) }) { continue }
+                let whole = resolved(a.cwd, path, a.windows)
+                if !out.contains(whole) && out.len() < 12 { out.push(whole) }
+            }
+            return out
+        }
+    }
+    []
+}
+
+fn scheme(s: str) -> bool {
+    let i: u64 = 0
+    while i < s.len() && (std.text.is_ascii_alnum(s.byte(i)) || s.byte(i) == '_' || s.byte(i) == '+' || s.byte(i) == '.' || s.byte(i) == '-') { i += 1 }
+    i > 0 && std.text.is_ascii_alpha(s.byte(0)) && i < s.len() && s.byte(i) == ':'
+}
+
+/// JavaScript's decodeURIComponent, or None where that throws.
+fn percent(s: str) -> Option<str> {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) != '%' {
+            out.push_byte(s.byte(i))
+            i += 1
+            continue
+        }
+        if i + 3 > s.len() { return .None }
+        out.push_byte(std.enc.hex_nibble(s.byte(i + 1))? * 16 + std.enc.hex_nibble(s.byte(i + 2))?)
+        i += 3
+    }
+    (try std.text.from_utf8_slice(out.view_of())).ok()
+}
+
+/// The small picture of what was staged last. Not the same key as in the history: it has
+/// another size.
+fn thumb_key(a: App) -> Option<u64> { if a.chat.staged.is_empty() { .None } else { .Some(~a.chat.staged[a.chat.staged.len() - 1].key) } }
+
+fn thumb_room(a: App) -> Room { Room { width: std.num.max(a.width.to_u64(), 6) - 4, rows: THUMB, canvas: a.canvas } }
+
+/// Which prepared picture stands above the prompt. A small window has no room for one.
+fn thumb(a: App) -> Option<u64> {
+    if a.offered.is_some() || beside_chat(a) || hidden(a) { return .None }
+    if room_for(a, .Thumb, a.width, a.height) < THUMB { return .None }
+    let key = thumb_key(a)?
+    a.pictures.find_index { p => p.key == key && p.rows > 0 && p.rows <= THUMB && p.columns + 4 <= a.width.to_u64() }
+}
+
+/// The rows between the line and the prompt.
+fn staged_rows(a: App) -> u64 {
+    if a.chat.staged.is_empty() || beside_chat(a) || a.offered.is_some() { return 0 }
+    1 + (match thumb(a) { .Some(i) => a.pictures[i].rows, .None => 0 })
+}
+
+fn draw_staged(mut a: App, mut v: tui.View<Msg>) {
+    let n = a.chat.staged.len()
+    if n == 0 { return }
+    if thumb(a) is .Some(i) {
+        for r in 0..a.pictures[i].rows { v.row(tui.Box { width: .Fill }) { mut v => picture_row(a, mut v, i, r, true) } }
+    }
+    let marks = std.text.join(a.chat.staged.map { x => "[Image #${x.id}]" }, " ")
+    let line = ink.Styled.of(marks, .Accent)
+    line.push(" Attached: ${label.one_line(a.chat.staged[n - 1].name)} · /detach${if n > 1 { " ${a.chat.staged[n - 1].id}" } else { "" }} to remove", ink.plain(.Muted))
+    v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, line.shorten(a.width.to_u64())) }
+}

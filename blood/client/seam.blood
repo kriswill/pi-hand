@@ -1,0 +1,218 @@
+/// What crosses to a launcher that holds the terminal, the files and Pi. See blood/wasm.
+namespace client
+
+/// A picture that a module of its own draws, on another thread.
+@derive(std.Json)
+struct Wanted { key: u64, same: u64, data: str, tex: str, ink: str, room: Room }
+
+/// `Drawn`, with both colours of a cell one after the other.
+@derive(std.Json)
+struct Ready { key: u64, same: u64, room: Room, columns: u64, rows: u64, w: u64, h: u64, png: str, cells: Vec<u32>, exact: bool }
+
+/// The request for it, if this is one.
+pub fn wanted(ask: Ask) -> Option<str> {
+    match ask {
+        .Draw { key, data, room } => .Some(std.json.encode<Wanted>(Wanted { key, same: 0, data: data.clone(), tex: "", ink: "", room }))
+        .DrawMaths { key, same, tex, ink, room } => .Some(std.json.encode<Wanted>(Wanted { key, same, data: "", tex: tex.clone(), ink: ink.clone(), room }))
+        _ => .None
+    }
+}
+
+/// The answer to it, as `drawn_from` reads it.
+pub fn drawn_for(request: str) -> str {
+    let .Ok(w) = try std.json.decode<Wanted>(request) else { return "" }
+    let d = if w.tex.is_empty() { draw_picture(w.key, w.data, w.room) } else { draw_maths(w.key, w.same, w.tex, w.ink, w.room) }
+    let cells: Vec<u32> = []
+    for c in d.cells {
+        cells.push(c.0)
+        cells.push(c.1)
+    }
+    std.json.encode<Ready>(Ready { key: d.key, same: d.same, room: d.room, columns: d.columns, rows: d.rows, w: d.w, h: d.h, png: d.png.clone(), cells, exact: d.exact })
+}
+
+pub fn drawn_from(answer: str) -> Option<Msg> {
+    let .Ok(d) = try std.json.decode<Ready>(answer) else { return .None }
+    let cells: Vec<(u32, u32)> = []
+    for i in 0..d.cells.len() / 2 { cells.push((d.cells[i * 2], d.cells[i * 2 + 1])) }
+    .Some(.Drawn { picture: Drawn { key: d.key, same: d.same, room: d.room, columns: d.columns, rows: d.rows, w: d.w, h: d.h, png: d.png.clone(), cells, exact: d.exact } })
+}
+
+/// A picture or a formula as a file for other programs. The module that draws makes it.
+@derive(std.Json)
+/// `hold` is what keeps it on the clipboard of another computer.
+struct Fair { kind: str, tex: str, data: str, hold: str }
+
+/// Computers, what each has to run, and for how long.
+@derive(std.Json)
+struct Question { names: Vec<str>, probe: str, patience: u64 }
+
+/// The PNG, or the text of the SVG. Empty if there is none.
+pub fn file_for(request: str) -> Vec<u8> {
+    let .Ok(f) = try std.json.decode<Fair>(request) else { return [] }
+    match f.kind {
+        "svg" => match maths_svg(f.tex) { .Some(svg) => std.bytes.of_str(svg).clone(), .None => [] }
+        "image" => png_of(f.data) ?? []
+        _ => maths_file(f.tex, f.kind == "dark") ?? []
+    }
+}
+
+/// Whether this may not be asked now. Then the user has been told why.
+pub fn refused(mut a: App, ask: Ask) -> bool {
+    if !(ask is .OnFile { .. }) { return false }
+    let why = if !(a.chat.grant is .Some(g) && may_restore(a, g.1)) { NOT_ALLOWED } else if a.chat.busy() { BUSY } else { return false }
+    fault(mut a, why)
+    true
+}
+
+fn quoted(s: str) -> str { std.json.encode<str>(s) }
+
+/// What a launcher has to do for any other request, as JSON.
+/// `sessions_at` is where Pi saves the sessions of this project.
+pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
+    match ask {
+        // The folder that Pi trusts, which has to be the one that the launcher is in.
+        .OnFile { command, arg } => {
+            let (session, folder) = a.chat.grant.clone() ?? ("", "")
+            "{\"type\":\"on-file\",\"path\":${quoted(folder)},\"text\":${quoted(std.json.encode<Vec<str>>([session, command.clone(), arg.clone()]))}}"
+        }
+        .ListFiles => "{\"type\":\"files\"}"
+        .ReadFolder { dir } => "{\"type\":\"folder\",\"path\":${quoted(dir)}}"
+        .ListSessions { .. } => "{\"type\":\"sessions\",\"path\":${quoted(sessions_at)}}"
+        .Describe { file, .. } => "{\"type\":\"describe\",\"path\":${quoted(file)}}"
+        .ListProviders => "{\"type\":\"providers\"}"
+        .CheckUpdates { asked } => "{\"type\":\"updates\",\"text\":${quoted(if asked { "" } else { "--quiet" })}}"
+        .Load { path, said, .. } => "{\"type\":\"load\",\"path\":${quoted(path)},\"text\":${quoted(said)}}"
+        .Paste { pictures, .. } => "{\"type\":\"paste\",\"text\":\"${if pictures { "pictures" } else { "" }}\"}"
+        .Peek => "{\"type\":\"peek\"}"
+        .Open { saved } => "{\"type\":\"unchanged\",\"path\":${quoted(saved.path)},\"text\":${quoted(saved.stamp)}}"
+        .Fork { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
+        .Report { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
+        .Copy { text, .. } => "{\"type\":\"copy\",\"text\":${quoted(text)}}"
+        .SaveTheme { text } => "{\"type\":\"save-theme\",\"text\":${quoted(text)}}"
+        .SaveModel { text } => "{\"type\":\"save-model\",\"text\":${quoted(text)}}"
+        .ListMachines => "{\"type\":\"machines\"}"
+        .AskMachines { names } => "{\"type\":\"ask-machines\",\"text\":${quoted(std.json.encode<Question>(Question { names: names.clone(), probe: PROBE, patience: PROBE_WAIT }))}}"
+        .CopyMaths { tex, form, to, .. } => {
+            let kind = match form { .Svg => "svg", .Light => "light", .Dark => "dark" }
+            "{\"type\":\"copy-${if form == .Svg { "svg" } else { "picture" }}\",\"path\":${quoted(to)},\"text\":${quoted(std.json.encode<Fair>(Fair { kind, tex: tex.clone(), data: "", hold: HOLD }))}}"
+        }
+        .CopyImage { data, to, .. } => "{\"type\":\"copy-picture\",\"path\":${quoted(to)},\"text\":${quoted(std.json.encode<Fair>(Fair { kind: "image", tex: "", data: data.clone(), hold: HOLD }))}}"
+        _ => "{\"type\":\"unsupported\"}"
+    }
+}
+
+/// How the client ended, for the launcher to go on with.
+@derive(std.Json)
+struct Farewell {
+    why: str,
+    /// For signing in: what it is called, and Pi's arguments. For a conflict: Pi's words. For a
+    /// reload: what the next client goes on with.
+    said: str,
+    args: Vec<str>,
+    trust: str,
+    /// The session, if it can be opened again.
+    file: str,
+    id: str,
+}
+
+pub fn farewell(a: App) -> str {
+    let (why, said, args): (str, str, Vec<str>) = match a.leaving {
+        .Quit => ("quit", "", [])
+        .SignIn { name, args } => ("sign-in", name.clone(), args.clone())
+        .Conflict { line } => ("conflict", line.clone(), [])
+        .Reload => ("reload", handover(a), [])
+    }
+    let (file, id) = to_resume(a) ?? ("", "")
+    std.json.encode<Farewell>(Farewell { why, said, args, trust: a.trust.clone(), file, id })
+}
+
+/// What the launcher did for a request.
+@derive(std.Json)
+pub struct Done {
+    pub id: u64,
+    pub ok: bool,
+    /// Files, as the request wants them: in the project, in a folder, or beside a session.
+    pub names: Vec<str>,
+    /// Folders that are repositories of their own.
+    pub nested: Vec<str>,
+    pub facts: Vec<sessions.Facts>,
+    /// The time, in milliseconds.
+    pub wall: i64,
+    /// What a helper has printed, or why it did not work.
+    pub text: str,
+    /// A picture in Base64, and what kind it is.
+    pub data: str,
+    pub mime: str,
+    /// A checkpoint is kept after this.
+    pub keeps: bool,
+}
+
+/// For an answer that says nothing else.
+@derive(std.Json)
+struct Numbered { id: u64 }
+
+/// An answer that cannot be read is one all the same: somebody waits for it.
+pub fn done_in(answer: str) -> Option<Done> {
+    if (try std.json.decode<Done>(answer)).ok() is .Some(d) { return .Some(d) }
+    let .Ok(n) = try std.json.decode<Numbered>(answer) else { return .None }
+    .Some(Done { id: n.id, ok: false, names: [], nested: [], facts: [], wall: 0, text: "The launcher’s answer could not be read.", data: "", mime: "", keeps: false })
+}
+
+/// Nobody waits for the answer any more, so the launcher can stop.
+pub fn given_up(a: App, ask: Ask) -> bool {
+    match ask {
+        .Load { id, .. } | .Paste { id, .. } => a.loading != id
+        .ListProviders => a.awaiting != .Providers
+        _ => false
+    }
+}
+
+/// Milliseconds, moved from UTC to the clock of the launcher.
+fn local_in(zones: Vec<(i64, i64)>, ms: i64) -> i64 {
+    let ahead = if zones.is_empty() { 0 } else { zones[0].1 }
+    for z in zones { if z.0 <= ms { ahead = z.1 } }
+    ms + ahead * 60_000
+}
+
+pub fn done(mut a: App, ask: Ask, d: Done) {
+    let (ok, names) = (d.ok, d.names.clone())
+    match ask {
+        .Fork { kind, .. } => can_fork(mut a, ok, kind)
+        .Report { arrival, file } => report(mut a, arrival, sessions.keys(names), file.is_empty() || ok)
+        .SaveTheme { .. } => if !ok { fault(mut a, "Could not save theme preference.") }
+        .SaveModel { .. } => if !ok { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
+        .Copy { text, of } => { let _ = update(mut a, .Copied { ok, text: text.clone(), of: of.clone() }) }
+        .ListMachines => { let _ = update(mut a, .Machines { names: machine_names(d.text) }) }
+        .AskMachines { names: asked } => { let _ = update(mut a, .Reached { names: asked.clone(), said: names }) }
+        .CopyMaths { of, .. } | .CopyImage { of, .. } => { let _ = update(mut a, .Copied { ok, text: d.text.clone(), of: .Some(of.clone()) }) }
+        .Peek => {
+            let found: Option<str> = if ok { .Some(d.text.clone()) } else { .None }
+            peeked(mut a, found)
+        }
+        .Open { saved } => can_open(mut a, saved, ok)
+        .ListFiles => { let _ = update(mut a, .Files { listing: files.listed(names, d.nested) }) }
+        .ReadFolder { dir } => { let _ = update(mut a, .Folder { dir: dir.clone(), names: files.ordered(names) }) }
+        .ListSessions { current } => {
+            let zones = a.studio.zones.clone()
+            let saved: Option<Vec<sessions.Saved>> = if ok { .Some(sessions.gather(flavor(a.windows), d.facts, names, a.cwd, current, d.wall, { ms => local_in(zones, ms) })) } else { .None }
+            let _ = update(mut a, .Sessions { saved })
+        }
+        .ListProviders => { let _ = update(mut a, .Providers { found: if ok { .Some(providers_in(d.text)) } else { .None } }) }
+        .CheckUpdates { asked } => { let _ = update(mut a, .Updates { asked, said: if ok { .Some(d.text.clone()) } else { .None } }) }
+        .Describe { session, .. } => {
+            let keys = sessions.keys(names)
+            let beside: Option<sessions.Facts> = if d.facts.len() > 1 { .Some(d.facts[1].clone()) } else { .None }
+            let origin: Option<sessions.Origin> = if d.facts.is_empty() { .None } else { sessions.origin_of(flavor(a.windows), d.facts[0], beside, keys) }
+            let _ = update(mut a, .Described { session: session.clone(), short: sessions.short(keys, session), origin })
+        }
+        .Load { id, look, owner, said, .. } => { let _ = update(mut a, .Loaded { id, look, owner: owner.clone(), found: if ok { .Ok(chat.Staged.new(d.data.clone(), d.mime, said)) } else { .Err(d.text.clone()) } }) }
+        .Paste { id, owner, .. } => if ok && d.mime == "text/plain" { words_loaded(mut a, id, owner, d.text) } else {
+            let _ = update(mut a, .Loaded { id, look: false, owner: owner.clone(), found: if ok { .Ok(chat.Staged.new(d.data.clone(), d.mime, "clipboard")) } else { .Err(d.text.clone()) } })
+        }
+        .OnFile { .. } => {
+            a.kept_for = if d.keeps { a.chat.place.id.clone() } else { "" }
+            if ok { tell(mut a, d.text) } else { fault(mut a, d.text) }
+        }
+        .Draw { .. } | .DrawMaths { .. } => {}
+    }
+}

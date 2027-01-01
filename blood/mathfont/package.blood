@@ -1,0 +1,11 @@
+/// Formulas as pictures: the layout is Blood's math.tex, the letters are STIX Two Math. No host.
+Package {
+    name: "mathfont"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "math.tex", source: .Blood, caps: [] }
+        Dep { name: "svg", source: .Blood, caps: [] }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

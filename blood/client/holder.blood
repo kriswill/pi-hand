@@ -1,0 +1,39 @@
+/// Who has the keys, and with them pastes and the mouse. The only place that knows the order:
+/// a new kind of question or list gets its place here, and all else follows.
+///
+/// "Can be seen" and "may open now" are other questions, and have their own conditions.
+namespace client
+
+/// `Leaving`: the Studio has answered, and its next page is on its way. `Moved`: the session of
+/// the waiting prompts has changed, and Escape has to say that the user knows. `Filter`: the
+/// prompt filters a list. `Popup`: a small list, and what it does not want is for the prompt.
+@derive(Copy, Eq)
+enum Holder { Leaving, Studio, Question, Moved, Waiting, Picture, Filter, Popup, Prompt }
+
+fn holder(a: App) -> Holder {
+    if lingers(a) { return .Leaving }
+    if a.chat.asked is .Some(q) { return if q.kind == .Studio { .Studio } else { .Question } }
+    if a.waiting.adrift { return .Moved }
+    if a.waiting.open { return .Waiting }
+    if a.offered.is_some() { return .Picture }
+    if a.menu.mode == .Popup { return .Popup }
+    if a.menu.choosing() { .Filter } else { .Prompt }
+}
+
+/// Whether keys and clicks are for the text of the prompt, perhaps after a popup that they close.
+fn at_prompt(a: App) -> bool { match holder(a) { .Prompt | .Filter | .Popup => true, _ => false } }
+
+fn in_prompt(a: App) -> bool { match holder(a) { .Prompt | .Filter => true, _ => false } }
+
+/// Where a paste goes. Something else can open before it ends.
+fn goal(a: App) -> str {
+    match holder(a) {
+        .Leaving | .Moved => "nothing"
+        .Studio | .Question => match a.chat.asked { .Some(q) => "question ${q.id}", .None => "nothing" }
+        .Waiting => if a.waiting.editing { "waiting prompt" } else { "list" }
+        .Picture => "picture"
+        // Another list can take its place.
+        .Filter => "filter ${a.menu.title}"
+        .Popup | .Prompt => "prompt"
+    }
+}

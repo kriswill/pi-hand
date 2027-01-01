@@ -27,6 +27,7 @@ for tool in node bash env cat sh; do ln -s "$(command -v "$tool")" "$work/bin/$t
 if [[ ${1:-} == basic ]]; then
   # Settings files and launch rules of this very install, on Node and on Bun.
   PI_HAND_TEST_PACKAGE="$work/consumer/node_modules/@kriswill/pi-hand" bun tests/packaged-settings.ts quick
+  PI_HAND_TEST_PACKAGE="$work/consumer/node_modules/@kriswill/pi-hand" bun tests/packaged-wasm.ts
   exit 0
 fi
 # Test loading the packed extension with a separately installed, unmodified CLI.

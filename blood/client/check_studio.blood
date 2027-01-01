@@ -1,0 +1,64 @@
+/// Presses the same keys in the Studio as tests/wasm-studio.ts, and says after each what
+/// the screen shows.
+namespace client
+
+fn studio_state(mut s: studio.Studio, width: u64, height: u64, whole: bool) -> str {
+    let rows = s.render(width, height).map { r => std.text.trim_end(r.text()) }
+    let frame = std.text.join(rows, "\n")
+    let out = if whole { frame } else { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(frame))) }
+    for e in std.mem.take(mut s.effects) { match e { .Answer(a) => out.push("\n> $a"), .Copy(t) => out.push("\ncopy ${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(t)))}") } }
+    if s.view.picture is .Some(p) { out.push("\npicture ${p.0} ${p.1} ${p.2} ${p.3}") }
+    out
+}
+
+/// The colours of every cell and word of the hive, after these keys.
+fn check_hive(options: Vec<str>, keys: Vec<str>, light: bool) -> Vec<str> {
+    let s = studio.Studio.new()
+    if !s.next(options) { return ["unreadable"] }
+    let _ = s.render(100, 40)
+    for k in keys { s.key(k, k) }
+    let p = theme.Palette.new(light, theme.TANGERINE, .None)
+    let out: Vec<str> = []
+    for row in s.render(100, 40) {
+        row.parts { text, style =>
+            if style.tile > 0 {
+                let (front, ground) = p.tile(style.tile)
+                // Three dots stand for the rest of a word. Each client colours them its own way.
+                for c in text.replace(".", "").chars() { out.push("${front.hex()} ${match ground { .Some(g) => g.hex(), .None => "" }}") }
+            }
+        }
+    }
+    out
+}
+
+/// `whole` is the step whose screen is wanted as it is, counted from 1.
+fn check_studio(options: Vec<str>, steps: Vec<str>, whole: u64) -> Vec<str> {
+    let s = studio.Studio.new()
+    if !s.next(options) { return ["unreadable"] }
+    let (width, height): (u64, u64) = (100, 40)
+    let out: Vec<str> = []
+    for i in 0..steps.len() {
+        let c = std.json.Cursor.new(steps[i])
+        let (x, y) = (count(c, "x"), count(c, "y"))
+        match string(c, "do") {
+            "size" => {
+                width = x
+                height = y
+            }
+            "escape" => { if !s.escape() { out.push("closes") } }
+            "key" => s.key(string(c, "key"), string(c, "text"))
+            "open" => if !s.next(strings(c, "options")) {
+                out.push("lost")
+                break
+            }
+            "press" => { let _ = s.mouse(.Press, x, y, false) }
+            "drag" => { let _ = s.mouse(.Drag, x, y, false) }
+            "release" => { let _ = s.mouse(.Release, x, y, false) }
+            "click" => { if !s.mouse(.Click, x, y, yes(c, "shift")) { out.push("closes") } }
+            "wheel" => { let _ = s.mouse(.Wheel(if yes(c, "up") { -(count(c, "by").to_i64()) } else { count(c, "by").to_i64() }), x, y, false) }
+            _ => {}
+        }
+        out.push(studio_state(mut s, width, height, whole == i + 1))
+    }
+    out
+}

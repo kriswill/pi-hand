@@ -1,0 +1,369 @@
+/// Must agree with the text helpers of the TypeScript client: tests/wasm-lists.ts
+/// compares the two.
+namespace label
+
+fn in_ranges(ranges: [u32], c: u32) -> bool {
+    let after = ranges.partition_point({ edge => edge <= c })
+    // An odd count is inside a range. An even one can still be on its last character.
+    after % 2 == 1 || (after > 0 && ranges[after - 1] == c)
+}
+
+/// Cf: characters that change how others are shown and show nothing themselves.
+pub fn is_format(c: u32) -> bool { in_ranges(FORMAT, c) }
+
+/// Opening brackets and quotes.
+pub fn is_opening(c: u32) -> bool { in_ranges(OPENING, c) }
+
+/// Punctuation outside ASCII.
+pub fn is_punctuation(c: u32) -> bool { in_ranges(PUNCTUATION, c) }
+
+/// A character that a line can break before and after.
+pub fn is_ideographic(c: u32) -> bool { c > 127 && in_ranges(IDEOGRAPHIC, c) }
+
+pub fn is_control(c: u32) -> bool { c < 32 || (c >= 127 && c < 160) }
+
+/// What JavaScript calls white space.
+pub fn is_space(c: u32) -> bool {
+    (c >= 9 && c <= 13) || c == ' ' || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+pub fn is_blank(s: str) -> bool {
+    for c in s.chars() { if !is_space(c) { return false } }
+    true
+}
+
+/// Without white space of any kind around it. `str.trim` leaves some, and a command
+/// behind a no-break space would then pass for a prompt.
+pub fn trim(s: str) -> str {
+    let from: u64 = 0
+    while from < s.len() {
+        let next = std.text.decode_char(s, from)
+        if !is_space(next.c) { break }
+        from += next.len
+    }
+    let to = s.len()
+    while to > from {
+        let start = std.text.char_start_before(s, to)
+        if !is_space(std.text.decode_char(s, start).c) { break }
+        to = start
+    }
+    s[from..to].clone()
+}
+
+/// As JavaScript's trimStart.
+/// Without the marks it starts with.
+pub fn trim_marks(s: str, mark: str) -> str {
+    let at: u64 = 0
+    while s[at..].starts_with(mark) { at += mark.len() }
+    s[at..].clone()
+}
+
+pub fn trim_start(s: str) -> str {
+    let from: u64 = 0
+    while from < s.len() {
+        let c = std.text.decode_char(s, from)
+        if !is_space(c.c) { break }
+        from += c.len
+    }
+    s[from..].clone()
+}
+
+/// Where the last byte that can end a sequence is, of each kind. Without this, text full of
+/// beginnings would be searched to its end for each of them.
+@derive(Copy)
+struct Ends { control: u64, text: u64 }
+
+fn ends(s: str) -> Ends {
+    let out = Ends { control: 0, text: 0 }
+    let i = s.len()
+    while i > 0 && (out.control == 0 || out.text == 0) {
+        i -= 1
+        let c = s.byte(i)
+        if out.control == 0 && (c == 'm' || c == 'G' || c == 'K' || c == 'H' || c == 'J') { out.control = i }
+        if out.text == 0 && (c == 7 || (c == '\\' && i > 0 && s.byte(i - 1) == 27)) { out.text = i }
+    }
+    out
+}
+
+/// The terminal sequence that starts at `at`, or 0 for none.
+fn sequence(s: str, at: u64, last: Ends) -> u64 {
+    if s.byte(at) != 27 || at + 1 >= s.len() { return 0 }
+    let next = s.byte(at + 1)
+    if next == '[' && last.control > at {
+        for i in (at + 2)..s.len() {
+            let c = s.byte(i)
+            if c == 'm' || c == 'G' || c == 'K' || c == 'H' || c == 'J' { return i + 1 - at }
+        }
+    }
+    if (next == ']' || next == '_') && last.text > at {
+        for i in (at + 2)..s.len() {
+            if s.byte(i) == 7 { return i + 1 - at }
+            if s.byte(i) == 27 && i + 1 < s.len() && s.byte(i + 1) == '\\' { return i + 2 - at }
+        }
+    }
+    0
+}
+
+/// Without terminal sequences, controls and runs of space: what fits a single line.
+pub fn one_line(s: str) -> str {
+    let out = ""
+    let gap = false
+    let last = ends(s)
+    let at: u64 = 0
+    while at < s.len() {
+        let skip = sequence(s, at, last)
+        if skip > 0 {
+            at += skip
+            continue
+        }
+        let next = std.text.decode_char(s, at)
+        at += next.len
+        if is_space(next.c) || is_control(next.c) || is_format(next.c) {
+            gap = true
+            continue
+        }
+        if gap && !out.is_empty() { out.push(" ") }
+        gap = false
+        out.push_char(next.c)
+    }
+    out
+}
+
+/// Columns that it takes. A half-width voiced mark, as in ﾊﾞ and ﾊﾟ, joins what is before it but
+/// has a column of its own in Ghostty, and in Pi.
+pub fn width(s: str) -> u64 {
+    if !any(s, is_voiced) { return std.text.str_width(s) }
+    let out: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let end = std.text.next_grapheme(s, at)
+        out += letter(s[at..end])
+        at = end
+    }
+    out
+}
+
+fn is_voiced(c: u32) -> bool { c == 0xff9e || c == 0xff9f }
+
+/// The same for one character with all that belongs to it.
+pub fn letter(g: str) -> u64 {
+    let wide = std.text.grapheme_width(g)
+    let first = if g.is_empty() { 0 } else { std.text.decode_char(g, 0).len }
+    if wide == 1 && any(g[first..], is_voiced) { 2 } else { wide }
+}
+
+/// The characters that lie completely in `size` columns from column `from`.
+fn columns(s: str, from: u64, size: u64) -> str {
+    let out = ""
+    let at: u64 = 0
+    let col: u64 = 0
+    while at < s.len() && col < from + size {
+        let end = std.text.next_grapheme(s, at)
+        let wide = letter(s[at..end])
+        if col >= from && col + wide <= from + size { out.push(s[at..end]) }
+        col += wide
+        at = end
+    }
+    out
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+pub fn cut(s: str, size: u64) -> str {
+    if width(s) <= size { return s.clone() }
+    "${columns(s, 0, less(size, 1))}…"
+}
+
+/// Where the ` · fork N` that tells forks apart starts, if `name` ends with one.
+fn fork_mark(name: str) -> Option<u64> {
+    let digits = name.len()
+    while digits > 0 && std.text.is_ascii_digit(name.byte(digits - 1)) { digits -= 1 }
+    let mark = " · fork "
+    if digits == name.len() || !name[..digits].ends_with(mark) { return .None }
+    .Some(digits - mark.len())
+}
+
+/// Keeps both ends of a name, and all of the end that tells forks apart.
+pub fn middle(name: str, size: u64) -> str {
+    let all = width(name)
+    if all <= size { return name.clone() }
+    let third = less(size, 1) / 3
+    let end = match fork_mark(name) {
+        .Some(at) => name[at..].clone()
+        .None => columns(name, all - third, third)
+    }
+    let room = less(size, width(end))
+    if room < 2 { return cut(name, size) }
+    "${cut(name, room)}$end"
+}
+
+/// Cuts a path in the middle, and keeps its name if that takes at most half.
+pub fn cut_path(path: str, size: u64) -> str {
+    let all = width(path)
+    if all <= size { return path.clone() }
+    if size == 0 { return "" }
+    // A folder ends with a slash. Its name starts at the one before. Without one, only
+    // the last character has to stay.
+    let name = std.text.prev_grapheme(path, path.len())
+    for i in 0..less(path.len(), 1) { if path.byte(i) == '/' { name = i } }
+    let head = std.num.min(size / 2, less(less(size, 1), width(path[name..])))
+    let from = all + 1 + head - size
+    "${columns(path, 0, head)}…${columns(path, from, all - from)}"
+}
+
+/// Hangul puts its letters together by a rule.
+fn hangul(before: u32, mark: u32) -> Option<u32> {
+    if before >= 0x1100 && before < 0x1113 && mark >= 0x1161 && mark < 0x1176 {
+        return .Some(0xac00 + ((before - 0x1100) * 21 + mark - 0x1161) * 28)
+    }
+    if before >= 0xac00 && before < 0xd7a4 && (before - 0xac00) % 28 == 0 && mark > 0x11a7 && mark < 0x11c3 {
+        return .Some(before + mark - 0x11a7)
+    }
+    .None
+}
+
+fn composed(before: u32, mark: u32) -> Option<u32> {
+    if mark < 0x300 { return .None }
+    let low: u64 = 0
+    let high = COMPOSED.len() / 3
+    while low < high {
+        let mid = (low + high) / 2
+        let m = COMPOSED[mid * 3]
+        let b = COMPOSED[mid * 3 + 1]
+        if m == mark && b == before { return .Some(COMPOSED[mid * 3 + 2]) }
+        if m < mark || (m == mark && b < before) { low = mid + 1 } else { high = mid }
+    }
+    hangul(before, mark)
+}
+
+fn push_lower(mut out: str, c: u32) { if std.text.Char.check(c) is .Some(ok) { out.push_char(std.text.lower_char(ok)) } }
+
+/// For comparing names: without case, and with an accent as part of its letter. macOS
+/// stores the two apart, and a keyboard types them as one.
+pub fn plain(s: str) -> str {
+    if s.is_ascii() { return s.lower() }
+    let out = ""
+    let last: Option<u32> = .None
+    for c in s.chars() {
+        if last is .Some(before) {
+            if composed(before, c) is .Some(whole) {
+                last = .Some(whole)
+                continue
+            }
+            push_lower(mut out, before)
+        }
+        last = .Some(c)
+    }
+    if last is .Some(c) { push_lower(mut out, c) }
+    out
+}
+
+pub fn any(s: str, found: u32 -> bool) -> bool {
+    for c in s.chars() { if found(c) { return true } }
+    false
+}
+
+/// Fills up to `size` columns.
+pub fn pad(s: str, size: u64) -> str {
+    let out = s.clone()
+    out.push(std.text.repeat(" ", less(size, width(s))))
+    out
+}
+
+/// Where the first word of `s` ends.
+pub fn word_end(s: str) -> u64 {
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        if is_space(next.c) { break }
+        at += next.len
+    }
+    at
+}
+
+/// The words of `s`, between white space of any kind.
+pub fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        if is_space(next.c) {
+            if at > from { out.push(s[from..at].clone()) }
+            from = at + next.len
+        }
+        at += next.len
+    }
+    if at > from { out.push(s[from..].clone()) }
+    out
+}
+
+/// Without terminal sequences, and with other controls as spaces. Lines stay.
+pub fn clean(s: str) -> str {
+    let out = ""
+    let last = ends(s)
+    let at: u64 = 0
+    while at < s.len() {
+        let skip = sequence(s, at, last)
+        if skip > 0 {
+            at += skip
+            continue
+        }
+        let next = std.text.decode_char(s, at)
+        if is_control(next.c) && next.c != '\n' { out.push(" ") } else { out.push(s[at..at + next.len]) }
+        at += next.len
+    }
+    out
+}
+
+/// `clean`, with every run of space as one.
+pub fn spaced(s: str) -> str {
+    let out = ""
+    let gap = false
+    for c in clean(s).chars() {
+        if is_space(c) {
+            if !gap { out.push(" ") }
+            gap = true
+        } else {
+            gap = false
+            out.push_char(c)
+        }
+    }
+    out
+}
+
+/// Cuts at the end with three dots, as Pi does.
+pub fn shorten(s: str, size: u64) -> str {
+    if width(s) <= size { return s.clone() }
+    if size <= 3 { return columns("...", 0, size) }
+    "${columns(s, 0, size - 3)}..."
+}
+
+/// Without terminal sequences and controls, so that nothing in it acts on the program it
+/// is pasted into. Tabs and line ends stay.
+pub fn copyable(s: str) -> str {
+    let out = ""
+    let last = ends(s)
+    let at: u64 = 0
+    while at < s.len() {
+        let skip = sequence(s, at, last)
+        if skip > 0 {
+            at += skip
+            continue
+        }
+        let next = std.text.decode_char(s, at)
+        if !is_control(next.c) || next.c == '\n' || next.c == '\t' || next.c == '\r' { out.push(s[at..at + next.len]) }
+        at += next.len
+    }
+    out
+}
+
+/// Without terminal sequences, and with anything else that is invisible as a space.
+/// Lines stay.
+pub fn visible(s: str) -> str {
+    let out = ""
+    for c in clean(s).chars() {
+        if is_format(c) || c == 0x2028 || c == 0x2029 { out.push(" ") } else { std.text.push_char(mut out, c) }
+    }
+    out
+}

@@ -1,0 +1,191 @@
+/// The hive, its numbers and the strip that says where the tokens went. Agrees with
+/// tui/hive-view.ts. Colours are chosen when it is drawn: see blood/theme/hive.blood.
+namespace studio
+
+/// A row of `width` with a space on both sides.
+fn padded(t: ink.Styled, width: u64) -> ink.Styled {
+    let out = ink.Styled.of(" ", .Text)
+    out.append(t.shorten(less(width, 2)))
+    out.push(std.text.repeat(" ", less(width, out.width())), ink.plain(.Text))
+    out
+}
+
+fn split_row(head: ink.Styled, tail: ink.Styled, w: u64) -> ink.Styled {
+    let used = 2 + head.width() + tail.width()
+    if used + 1 > w { return padded(head, w) }
+    let row = head.clone()
+    row.push(std.text.repeat(" ", w - used), ink.plain(.Text))
+    row.append(tail)
+    padded(row, w)
+}
+
+fn tag(e: Entry) -> str {
+    let all: Vec<str> = []
+    if e.latest { all.push("Latest turn") }
+    if e.grouped > 0 { all.push("Batch lock ×${e.grouped}") } else if e.locked { all.push("Manual lock") }
+    if e.is_log() { all.push("Large log") }
+    if !e.summary.is_empty() { all.push("${if e.origin == "model" { "Model" } else { "Manual" }} summary") }
+    if e.omitted { all.push("Omitted") }
+    if e.role == "Private !!" { all.push("Local only") }
+    std.text.join(all, " · ")
+}
+
+fn token_pair(m: Model, items: Vec<u64>) -> str {
+    let before: u64 = 0
+    let now: u64 = 0
+    for i in items {
+        let (before_edits, after_edits) = (m.snapshot.entries[i].original, m.snapshot.entries[i].tokens)
+        if before_edits.is_none() || after_edits.is_none() { return "Estimate unavailable" }
+        before += before_edits ?? 0
+        now += after_edits ?? 0
+    }
+    if before == now { "~${grouped(now)} tokens" } else { "~${grouped(before)} → ${grouped(now)} tokens" }
+}
+
+fn fit_tokens(m: Model, items: Vec<u64>, room: i64) -> str {
+    let full = token_pair(m, items)
+    if length(full).to_i64() <= room { return full }
+    let short = if full.ends_with(" tokens") { full[..full.len() - 7].clone() } else { full }
+    if length(short).to_i64() <= room { short } else { short.replace(",", "").replace(" → ", "→") }
+}
+
+fn hue(g: Group) -> ink.Style { ink.Style { ink: .Text, tile: 1 + match g { .Shell => 0u16, .Chat => 1, .Images => 2, .Other => 3 } } }
+
+/// Ten bits after the four hues: see blood/theme/hive.blood.
+priv fn chip(e: Entry, level: u64, focus: bool, marked: bool, faint: bool, alternate: bool) -> (str, ink.Style) {
+    let group: u64 = match e.group() { .Shell => 0, .Chat => 1, .Images => 2, .Other => 3 }
+    let code = 8 + group + level * 4 + (if alternate { 32 } else { 0 }) + (if faint { 64 } else { 0 }) + (if focus { 128 } else { 0 }) + (if marked { 256 } else { 0 })
+    (if marked { "▀" } else { " " }, ink.Style { ink: .Text, tile: code.to_u16() })
+}
+
+priv fn plain_chip(level: u64, focus: bool, marked: bool, faint: bool) -> str {
+    if focus { return if marked { "@" } else { "#" } }
+    if marked { return "+" }
+    if faint { " " } else { match level { 0 => "·", 1 => "░", 2 => "▒", 3 => "▓", 4 => "▉", _ => "█" } }
+}
+
+fn number_of(m: Model) -> u64 { m.snapshot.entries.len() - (m.row_at(m.position) ?? 0) }
+
+fn hive_header(m: Model, width: u64, range: str, height: u64) -> Vec<ink.Styled> {
+    let picked = m.row_at(m.position)
+    if height == 1 {
+        let words = match picked {
+            .Some(i) => "#${number_of(m)} ${if m.at.hive.original { "Original" } else { "Working" }} ~${m.snapshot.entries[i].weight(m.at.hive.original)} ${tag(m.snapshot.entries[i])}"
+            .None => if m.rows.is_empty() { "No matches" } else { "Select a cell" }
+        }
+        return [split_row(ink.Styled.of(words, .Text).shorten(std.num.max(less(width, 3 + length(range)), 1)), ink.Styled.of(range, .Muted), width)]
+    }
+    let kind = if !range.is_empty() { range.clone() } else if m.at.largest { "Largest first" } else { "Oldest first" }
+    let title = split_row(ink.Styled.of(if m.at.hive.original { "Original heat" } else { "Working heat" }, .Accent), ink.Styled.of(kind, .Muted), width)
+    let .Some(i) = picked else { return [title, padded(ink.Styled.of(if m.rows.is_empty() { "No matches · try another filter" } else { "Select a cell" }, .Warning), width)] }
+    let group = m.snapshot.entries[i].group()
+    let words = ink.Styled.of("#${grouped(number_of(m))} ", .Text)
+    words.push(group.name(), hue(group))
+    let more = tag(m.snapshot.entries[i])
+    if !more.is_empty() { words.push(" $more", ink.plain(.Text)) }
+    let tokens = fit_tokens(m, [i], width.to_i64() - 3 - words.width().to_i64())
+    [title, split_row(words.shorten(std.num.max(less(width, 3 + length(tokens)), 2)), ink.Styled.of(tokens, .Text), width)]
+}
+
+fn js_round(x: f64) -> u64 { (x + 0.5).floor().to_u64() }
+
+/// Each group's part of the tokens, whatever the heat of its cells.
+fn composition(m: Model, items: Vec<u64>, width: u64, y: u64, mono: bool, mut targets: Vec<Target>) -> Vec<ink.Styled> {
+    let totals = std.Vec.filled<u64>(4, 0)
+    let total: u64 = 0
+    let all = groups()
+    for i in items {
+        let cost = m.snapshot.entries[i].weight(m.at.hive.original)
+        let g = m.snapshot.entries[i].group()
+        totals[all.find_index({ x => x == g }) ?? 3] += cost
+        total += cost
+    }
+    let compact = totals.filter({ n => n > 0 }).len() * 11 > less(width, 1)
+    let bar = ink.Styled.new()
+    let labels = ink.Styled.new()
+    let used: u64 = 0
+    let acc: u64 = 0
+    for g in 0..4u64 {
+        let n = totals[g]
+        if n == 0 { continue }
+        acc += n
+        let end = js_round((less(width, 2) * acc).to_f64() / total.to_f64())
+        let tone = hue(all[g])
+        bar.push(std.text.repeat(if mono { match g { 0 => "█", 1 => "▓", 2 => "▒", _ => "░" } } else { "━" }, end - used), tone)
+        let name = all[g].name()
+        let action = if m.tab() == name { "tab:0" } else { "tab:${m.tabs().find_index({ t => t == name }) ?? 0}" }
+        targets.push(Target { x: 2 + used, end: 2 + end, y, action: action.clone() })
+        used = end
+        let share = js_round(100.0 * acc.to_f64() / total.to_f64()) - js_round(100.0 * (acc - n).to_f64() / total.to_f64())
+        let words = "${if compact { match g { 0 => "Sh", 1 => "Ch", 2 => "Im", _ => "Et" } } else { name }} ${if share == 0 { "<1" } else { "$share" }}%"
+        let x = 2 + labels.width()
+        if x + words.len() <= width { targets.push(Target { x, end: x + words.len(), y: y + 1, action }) }
+        if !labels.is_empty() || acc > n { labels.push(if compact { " " } else { "  " }, ink.plain(.Text)) }
+        labels.push(words, tone)
+    }
+    [padded(bar, width), padded(if labels.is_empty() { ink.Styled.of("No estimated tokens", .Text) } else { labels }, width)]
+}
+
+fn hive_footer(m: Model, width: u64, y: u64, rows: u64, mono: bool, mut targets: Vec<Target>) -> Vec<ink.Styled> {
+    if rows == 0 { return [] }
+    let marked = !m.at.hive.marks.is_empty()
+    let items: Vec<u64> = []
+    if marked { for i in 0..m.snapshot.entries.len() { if m.at.hive.marks.contains(m.snapshot.entries[i].id) { items.push(i) } } } else { items = m.rows.clone() }
+    let one = items.len() == 1
+    let words = "${grouped(items.len())} ${if marked { "marked" } else if !m.at.query.is_empty() { if one { "match" } else { "matches" } } else if one { "cell" } else { "cells" }}"
+    let first = split_row(ink.Styled.of(words, if marked { .Success } else { .Accent }), ink.Styled.of(fit_tokens(m, items, width.to_i64() - 3 - words.len().to_i64()), .Text), width)
+    if rows != 3 { return [first] }
+    let out = [first].to_vec()
+    out.append_move(composition(m, items, width, y, mono, mut targets))
+    out
+}
+
+/// A cell on the screen, and the row it selects.
+@derive(Eq, Copy)
+struct Cell { x: u64, y: u64, position: i64 }
+
+fn hive_rows(mut m: Model, width: u64, height: u64, mono: bool, mut cells: Vec<Cell>, mut targets: Vec<Target>) -> Vec<ink.Styled> {
+    let total = m.at.hive.slots.len()
+    let g = hive_grid(width, height, total)
+    let selected = m.row_at(m.position)
+    let cursor = m.at.hive.slots.find_index({ s => selected == .Some(s) })
+    let last = (total + g.columns - 1) / g.columns
+    let most = less(last, g.rows)
+    if cursor is .Some(c) {
+        let row = c / g.columns
+        m.at.hive.top = std.num.min(std.num.max(m.at.hive.top, less(row + 1, g.rows)), row)
+    }
+    m.at.hive.top = std.num.min(m.at.hive.top, most)
+    let top = m.at.hive.top
+    let range = if total == 0 { "Empty" } else if most == 0 { "" } else { "${top * g.columns + 1}–${std.num.min((top + g.rows) * g.columns, total)} / $total" }
+    let out = hive_header(m, width, range, g.header)
+    let left = (width - g.columns) / 2
+    let blank = ink.Styled.of(std.text.repeat(" ", width), .Text)
+    for _ in 0..(g.rows - std.num.min(g.rows, last)) / 2 { out.push(blank.clone()) }
+    for r in top..std.num.min(top + g.rows, last) {
+        let row = ink.Styled.of(std.text.repeat(" ", left), .Text)
+        let y = 4 + out.len()
+        for col in 0..g.columns {
+            let slot = r * g.columns + col
+            if slot >= total { break }
+            let index = m.at.hive.slots[slot]
+            let position = m.at.hive.positions[index]
+            if position >= 0 { cells.push(Cell { x: left + 1 + col, y, position }) }
+            let level = density(m.snapshot.entries[index].weight(m.at.hive.original))
+            let focus = cursor == .Some(slot)
+            let marked = m.at.hive.marks.contains(m.snapshot.entries[index].id)
+            if mono {
+                row.push(plain_chip(level, focus, marked, position < 0), ink.plain(.Text))
+            } else {
+                let (text, style) = chip(m.snapshot.entries[index], level, focus, marked, position < 0, (col + r) % 2 == 1)
+                row.push(text, style)
+            }
+        }
+        row.pad(width, ink.plain(.Text))
+        out.push(row)
+    }
+    while out.len() < g.header + g.rows { out.push(blank.clone()) }
+    let y = 5 + out.len()
+    out.append_move(hive_footer(m, width, y, g.legend, mono, mut targets))
+    out
+}

@@ -1,0 +1,129 @@
+/// Follows a conversation step by step for tests/wasm-queue.ts, and says after each step
+/// what waits, where, and what went to Pi.
+namespace client
+
+fn queue_world(c: std.json.Cursor) -> queue.World {
+    queue.World {
+        session: string(c, "session"), ready: yes(c, "ready"), busy: yes(c, "busy"), compacting: yes(c, "compacting"),
+        command: yes(c, "command"), images: yes(c, "images"), windows: yes(c, "windows"),
+        takes: match string(c, "takes") { "list" => .List, "prompt" => .Prompt, _ => .Nothing },
+    }
+}
+
+fn queue_wording(x: queue.Item) -> str { "${x.lane.name()} ${std.text.join(x.pictures.map({ p => p.data.clone() }), ",")} ${x.text}" }
+
+fn queue_row(x: queue.Item) -> str { "#${x.id} ${if x.foreign { "foreign " } else { "" }}${queue_wording(x)} ${x.message ?? ""}" }
+
+fn queue_input(c: std.json.Cursor) -> queue.Item {
+    let x = queue.Item.new(string(c, "text"), if string(c, "lane") == "steer" { .Steer } else { .Later })
+    let message = string(c, "message")
+    if !message.is_empty() { x.message = .Some(message) }
+    for data in strings(c, "pictures") { x.pictures.push(chat.Staged.new(data.clone(), "image/png", "")) }
+    x
+}
+
+fn queue_op(mut h: queue.Handoff, c: std.json.Cursor, w: queue.World) -> str {
+    let id = count(c, "id")
+    match string(c, "op") {
+        "event" => {
+            if ((try pi.parse(string(c, "line"))).ok() ?? .None) is .Some(f) && queue.read(f.kind, f.line) is .Some(e) { let _ = h.receive(e, w.busy) }
+            ""
+        }
+        "follow" => {
+            let texts: Vec<(u64, str)> = []
+            for s in strings(c, "typed") { texts.push(((try std.text.parse_u64(s)).ok() ?? 0, "typed $s")) }
+            h.follow(w, texts)
+            ""
+        }
+        "advance" => {
+            h.advance(w)
+            ""
+        }
+        "request" => {
+            h.request(w)
+            ""
+        }
+        "cancel" => {
+            h.cancel()
+            ""
+        }
+        "stop" => {
+            h.stop(w)
+            ""
+        }
+        "retry" => {
+            h.retry()
+            ""
+        }
+        "finish" => {
+            h.here.finish()
+            ""
+        }
+        "sent" => {
+            h.sent(string(c, "id"), queue_input(c))
+            ""
+        }
+        "begin" => {
+            let _ = h.here.begin()
+            ""
+        }
+        "undo" => {
+            h.here.undo()
+            ""
+        }
+        "commit" => {
+            let _ = h.here.commit()
+            ""
+        }
+        "abandon" => {
+            h.here.abandon()
+            ""
+        }
+        "append" => "took ${h.accept(queue_input(c)) ?? "true"}"
+        "rewrite" => "took ${h.here.rewrite(id, string(c, "text"))}"
+        "remove" => "took ${h.here.remove(id)}"
+        "shift" => "took ${h.here.shift(id, count(c, "to"))}"
+        _ => "unknown"
+    }
+}
+
+fn queue_act(a: queue.Act, mut out: Vec<str>) {
+    match a {
+        .Notice(s) => out.push("notice $s")
+        .Doubt(x) => out.push("doubt ${queue_wording(x)}")
+        .Recalled(x) => out.push("recalled ${queue_wording(x)}")
+        .Opened { sent } => out.push("opened $sent")
+        .Moved => out.push("moved")
+        .Claim(id) => out.push("claim $id")
+        .Park { session, left } => {
+            out.push("park $session")
+            for x in left { out.push("- ${x.uncertain} ${x.sent} ${queue_wording(x.item)}") }
+        }
+        .Line(s) => out.push("> $s")
+    }
+}
+
+fn check_queue(ops: Vec<str>) -> Vec<str> {
+    let h = queue.Handoff.new()
+    let all: Vec<str> = []
+    for line in ops {
+        let c = std.json.Cursor.new(line)
+        let w = queue_world((try std.json.Cursor.field(c, "world")).ok() ?? c)
+        let took = queue_op(mut h, c, w)
+        let run = match h.here.run { .Active => "active", .Finishing => "finishing", .Stopped => "stopped" }
+        let out: Vec<str> = [
+            string(c, "op"),
+            "${h.waiting(w)} ${h.moving()} ${h.holding()} ${h.queues(w)} ${h.accepts()} ${h.pi.safe()} ${h.total()} ${h.here.count()} $run",
+            "${h.awaited(w)}|${h.label(w, .Key)}|${h.label(w, .Nothing)}",
+        ]
+        if h.here.first() is .Some(x) { out.push(queue_row(x)) }
+        if h.here.open() {
+            out.push("edit ${h.here.changes()}")
+            for x in h.here.rows() { out.push(queue_row(x)) }
+        }
+        if !took.is_empty() { out.push(took) }
+        for a in std.mem.take(mut h.acts) { queue_act(a, mut out) }
+        all.push(std.text.join(out, "\n"))
+    }
+    all
+}

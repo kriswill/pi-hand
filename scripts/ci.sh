@@ -44,7 +44,7 @@ task() {
     lint)
       bash tests/lint.sh
       # A source archive has no commit hook.
-      if [[ -f .githooks/pre-commit ]]; then bun tests/pre-commit.ts; bun tests/devenv-guard.ts; fi
+      if [[ -f .githooks/pre-commit ]]; then bun tests/pre-commit.ts; bun tests/commit-modules.ts; bun tests/devenv-guard.ts; fi
       bun run lint ;;
     native) bun run tui ;;
     standalone) bun run tests/client.ts ;;
@@ -58,7 +58,7 @@ task() {
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;
     update) bash tests/installed-update.sh ;;
-    settings) bun tests/packaged-settings.ts ;;
+    settings) bun tests/packaged-settings.ts; bun tests/packaged-wasm.ts; bun tests/packaged-wasm.ts zip ;;
     package)
       : "${PI_HAND_TEST_BIN:?Install pinned stock Pi before the package task}"
       bun run check:npm ;;

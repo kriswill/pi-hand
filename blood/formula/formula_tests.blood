@@ -1,0 +1,76 @@
+/// Compared with Pi's renderer in tests/wasm-latex.ts. These say what it is for.
+namespace formula
+
+test "a formula is text on one line, or several rows by itself" {
+    assert render("E = mc^2", false) == .Some("E = mc²") && render("\\frac{a}{b+1}", false) == .Some("a/(b+1)")
+    assert render("\\frac{a}{b}", true) == .Some("a\n─\nb")
+    assert render("\\unknown{x}", false).is_none() && render("{a", false).is_none()
+}
+
+test "groups in each other end somewhere" {
+    let deep = "${std.text.repeat("{", 100_000)}x${std.text.repeat("}", 100_000)}"
+    assert render(deep, true).is_none()
+    assert render(std.text.repeat("\\sqrt", 100_000), true).is_none()
+    let _ = render(std.text.repeat("^", 20_000), false)
+}
+
+test "a formula in color is text without it" {
+    for (tex, says) in [("\\textcolor{red}{x} + y", "x + y"), ("\\color{blue} x^2", "x²"), ("\\color{red}{a}+b", "a+b"), ("\\textcolor[rgb]{1,0,0}{x}", "x"), ("\\colorbox{yellow}{x}", "x"), ("\\textcolor{#ff0000}{x}", "x")] {
+        let .Some(shown) = render(tex, false) else { return assert false }
+        assert bare(shown) == says
+    }
+    assert render("\\textcolor{red}{\\frac{a}{b}}", true) == .Some("a\n─\nb")
+    for broken in ["\\color", "\\color{red", "\\textcolor{red}", "\\color x"] { assert render(broken, false).is_none() }
+}
+
+fn parts(tex: str) -> str {
+    let out: Vec<str> = []
+    colored(render(tex, false) ?? "none", { s, color => out.push(match color { .Some(i) => "[${ink.NAMED[i]} $s]", .None => s.clone() }) })
+    std.text.join(out, "|")
+}
+
+test "a formula in a sentence says what is in color" {
+    for (tex, says) in [
+        ("\\textcolor{red}{x} + y", "[red x]| + y"), ("\\textcolor{cyan}{f_t}", "[cyan fₜ]"), ("\\textcolor{cyan}{f}_t", "[cyan f]|ₜ"), ("x^{\\textcolor{red}{2}}", "x|[red ²]"),
+        ("{\\color{blue} a b} c", "[blue a b]| c"), ("\\color{blue} a", "[blue a]"), ("\\textcolor{red}{a \\textcolor{grey}{b} c}", "[red a ]|[gray b]|[red  c]"),
+        ("\\frac{\\textcolor{red}{a}}{\\textcolor{blue}{b}}", "[red a]|/|[blue b]"), ("\\sqrt{\\textcolor{red}{x}}", "√|[red x]"), ("\\sin \\textcolor{red}{x}", "sin |[red x]"), ("\\textcolor{#123456}{x}", "x"), ("a", "a")
+    ] {
+        assert parts(tex) == says
+    }
+    // One that stands by itself is a picture, and plain where it cannot be one.
+    assert render("\\textcolor{red}{x}", true) == .Some("x")
+}
+
+test "a color ends where its formula or its part does" {
+    for (tex, says) in [
+        ("\\sqrt[\\color{red}3]{x}", "x"), ("\\begin{aligned}\\color{red}a\\\\b\\end{aligned}", "b"), ("\\hat{\\textcolor{red}{x}}", ""), ("\\not{\\textcolor{red}{=}}", "")
+    ] {
+        let last: (str, Option<u64>) = ("", .None)
+        colored("${render(tex, false) ?? "none"} after", { s, color => last = (s.clone(), color) })
+        assert last.1.is_none() && last.0.ends_with(" after") && last.0.contains(says)
+    }
+    let ended = ""
+    colored("${render("\\color{red} x", false) ?? "none"} and more", { s, color => if color.is_none() { ended = s.clone() } })
+    assert ended == " and more"
+    assert parts("\\hat{\\textcolor{red}{x}}") == "[red x\u{302}]"
+}
+
+test "columns stand straight with a color in them, and a formula by itself has no marks" {
+    for (tex, plain) in [
+        ("\\begin{pmatrix}\\textcolor{red}{a}&b\\\\cc&d\\end{pmatrix}", "\\begin{pmatrix}a&b\\\\cc&d\\end{pmatrix}")
+        ("\\begin{cases}\\textcolor{red}{a}&x>0\\\\bcd&y\\end{cases}", "\\begin{cases}a&x>0\\\\bcd&y\\end{cases}")
+    ] {
+        assert bare(render(tex, false) ?? "none") == (render(plain, false) ?? "?") && render(tex, true) == render(plain, true)
+    }
+}
+
+test "a color holds for every row of a matrix, and a function keeps its space" {
+    assert parts("\\sin\\textcolor{red}{x}") == "sin |[red x]"
+    for tex in ["\\color{red}\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", "\\textcolor{red}{\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}}"] {
+        for line in (render("$tex + 1", false) ?? "none").split("\n") {
+            let plain = ""
+            colored(line, { s, color => if color.is_none() { plain.push(s) } })
+            assert !label.any(plain, { c => c >= 'a' && c <= 'd' })
+        }
+    }
+}

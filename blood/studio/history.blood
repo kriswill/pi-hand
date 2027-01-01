@@ -1,0 +1,237 @@
+/// How the model's input grew, reading by reading. Agrees with tui/history.ts.
+namespace studio
+
+@derive(Copy, Eq)
+pub struct Sample {
+    /// Tokens with the cached ones, or None if nobody counted.
+    pub input: Option<i64>,
+    pub change: Option<i64>,
+    /// One working result near it can be opened.
+    pub link: bool,
+    pub checkpoint: bool,
+    pub edit: bool,
+}
+
+pub struct Series { pub samples: Vec<Sample>, pub checkpoint: bool, pub edit: bool }
+
+/// Readings from `start` to before `end` in one column.
+@derive(Copy, Eq)
+struct Bin { start: u64, end: u64, high: i64, low: i64, peak: u64, missing: u64, edit: bool, checkpoint: bool }
+
+fn bin_of(rows: Vec<Sample>, start: u64, end: u64) -> Bin {
+    let b = Bin { start, end, high: -1, low: std.i64.MAX, peak: start, missing: 0, edit: false, checkpoint: false }
+    for i in start..end {
+        b.edit = b.edit || rows[i].edit
+        b.checkpoint = b.checkpoint || rows[i].checkpoint
+        let .Some(n) = rows[i].input else {
+            b.missing += 1
+            continue
+        }
+        b.low = std.num.min(b.low, n)
+        if n > b.high {
+            b.high = n
+            b.peak = i
+        }
+    }
+    b
+}
+
+fn signed(n: i64) -> str { if n < 0 { "-${grouped(n.abs().to_u64())}" } else { grouped(n.to_u64()) } }
+fn span_label(start: u64, end: u64) -> str { "#${start + 1}${if end > start + 1 { "..$end" } else { "" }}" }
+fn range_of(b: Bin) -> str { if b.high < 0 { "Unknown" } else { "${signed(b.low)}..${signed(b.high)}" } }
+
+fn details_of(b: Bin, index: u64, s: Sample, narrow: bool) -> (str, str) {
+    let name = span_label(b.start, b.end)
+    if b.end > b.start + 1 {
+        let peak = if b.high < 0 { "" } else { "Peak #${b.peak + 1}" }
+        if narrow { return ("$name ${range_of(b)}", "#${index + 1}${if peak.is_empty() { "" } else { " $peak" }}  ${b.missing} missing") }
+        return ("$name   ${range_of(b)}   ${b.missing} missing", "Zoom to #${index + 1}${if peak.is_empty() { "" } else { "   $peak" }}   All ${b.end - b.start} kept")
+    }
+    let change = match s.change { .Some(n) => "${if n > 0 { "+" } else { "" }}${signed(n)} vs #$index", .None => "not compared" }
+    let input = match s.input { .Some(n) => signed(n), .None => "Unknown" }
+    (if narrow { "$name $input $change" } else { "$name   $input input   $change" }, if !s.link { "No single result to open here" } else if narrow { "Nearby result · cause unknown" } else { "One working result nearby · not proof of cause" })
+}
+
+/// One digit and zeros, at least as much as `most`.
+fn round_top(most: u64) -> u64 {
+    let step: u64 = 1
+    while step * 10 <= most { step *= 10 }
+    (most + step - 1) / step * step
+}
+
+pub struct History {
+    series: Series,
+    filter: str,
+    /// The readings on screen, and those from before each zoom.
+    span: (u64, u64),
+    stack: Vec<(u64, u64)>,
+    index: u64,
+    bins: Vec<Bin>,
+    layout: Vec<Slot>,
+    columns: u64,
+    top: u64,
+    /// The keys in the last row: from, to and name.
+    hits: Vec<(u64, u64, str)>,
+    ticks: Vec<Tick>,
+    width: u64,
+    height: u64,
+    graph_end: u64,
+}
+
+pub fn History.new(move series: Series, filter: str) -> History {
+    let n = series.samples.len()
+    let most: i64 = 1
+    for s in series.samples { most = std.num.max(most, s.input ?? 0) }
+    History {
+        series: move series, filter: filter.clone(), span: (0, n), stack: [], index: less(n, 1), bins: [], layout: [], columns: 0, top: round_top(most.to_u64()),
+        hits: [], ticks: [], width: 0, height: 0, graph_end: 0,
+    }
+}
+
+fn History.compact(h: History) -> bool { h.width < 34 || h.height < 14 }
+fn History.focus(h: History) -> Option<u64> { h.bins.find_index { b => b.start <= h.index && h.index < b.end } }
+
+fn History.step(mut h: History, key: str) {
+    if h.height < 4 || h.span.1 <= h.span.0 { return }
+    match key {
+        "home" => h.index = h.span.0
+        "end" => h.index = h.span.1 - 1
+        "left" => h.index = std.num.max(less(h.index, 1), h.span.0)
+        "right" => h.index = std.num.min(h.index + 1, h.span.1 - 1)
+        _ => {}
+    }
+}
+
+fn History.show(mut h: History, span: (u64, u64)) {
+    h.span = span
+    h.columns = 0
+    h.bins = []
+}
+
+fn History.pick(mut h: History, i: i64) { if i >= 0 && i < h.bins.len().to_i64() && h.focus() != .Some(i.to_u64()) { h.index = h.bins[i.to_u64()].peak } }
+
+/// Answers `back`, or `preview:N`, if our extension has to do something.
+fn History.key(mut h: History, key: str) -> str {
+    if key == "escape" {
+        let .Some(before) = (try h.stack.pop()).ok() else { return "back" }
+        h.show(before)
+        return ""
+    }
+    if h.compact() {
+        h.step(key)
+        return ""
+    }
+    let .Some(at) = h.focus() else { return "" }
+    match key {
+        "left" => h.pick(at.to_i64() - 1)
+        "right" => h.pick(at.to_i64() + 1)
+        "home" => h.index = h.span.0
+        "end" => h.index = h.span.1 - 1
+        "enter" => {
+            let b = h.bins[at]
+            if b.end > b.start + 1 {
+                h.stack.push(h.span)
+                h.show((b.start, b.end))
+            } else if h.series.samples[h.index].link {
+                return "preview:${h.index + 1}"
+            }
+        }
+        _ => {}
+    }
+    ""
+}
+
+fn History.mouse(mut h: History, kind: Mouse, x: u64, y: u64) -> str {
+    if kind is .Wheel(n) { return if n == 0 { "" } else { h.key(if n < 0 { "left" } else { "right" }) } }
+    if !(kind is .Click) { return "" }
+    if y + 1 == h.height {
+        let key = match h.hits.find({ t => t.0 <= x && x < t.1 }) { .Some(t) => t.2.clone(), .None => "" }
+        return h.key(key)
+    }
+    if y < 4 || y >= h.graph_end { return "" }
+    let tick = if y + 1 == h.graph_end { h.ticks.find { t => t.x <= x && x < t.end } } else { Option<Tick>.None }
+    let at: Option<u64> = match tick { .Some(t) => .Some(t.bin), .None => h.layout.find_index { s => s.left <= x && x < s.right } }
+    if at is .Some(i) { h.pick(i.to_i64()) }
+    ""
+}
+
+fn History.keys_row(mut h: History, action: str) -> ink.Styled {
+    let narrow = h.width < 44
+    let out = ink.Styled.new()
+    h.hits = []
+    for (key, text) in [("escape", if narrow { "Esc" } else { "Esc Back" }), ("enter", action.clone()), ("left", "←"), ("right", "→"), ("home", "Home"), ("end", "End")] {
+        if text.is_empty() { continue }
+        let x = out.width()
+        out.push(text, ink.plain(if key == "enter" { .Accent } else { .Text }))
+        h.hits.push((x, out.width(), key.clone()))
+        out.push(if narrow { " " } else { "  " }, ink.plain(.Text))
+    }
+    out
+}
+
+fn History.small(mut h: History, width: u64, height: u64) -> Vec<ink.Styled> {
+    h.bins = []
+    h.columns = 0
+    h.hits = []
+    if height < 4 { return [text_of("Resize to 34×14 · Esc Back").shorten(width)] }
+    let there = h.index < h.series.samples.len()
+    let input: Option<i64> = if there { h.series.samples[h.index].input } else { .None }
+    let rows: Vec<str> = ["History", if there { "#${h.index + 1}" } else { "Empty" }, match input { .Some(n) => signed(n), .None => "?" }, "←→  Esc"]
+    rows.map { r => text_of(r).shorten(width) }
+}
+
+fn note_of(b: Option<Bin>, narrow: bool) -> str {
+    let .Some(x) = b else { return "" }
+    if x.end > x.start + 1 { return if narrow { "◆ low/high · ${x.end - x.start} kept · ┃ range" } else { "◆ low/high   ┃ range, not a path" } }
+    let name = span_label(x.start, x.end)
+    if narrow && x.checkpoint && x.edit { return "Checkpoint + edit before $name" }
+    if x.checkpoint && x.edit { return "Checkpoint · Edit recorded before $name" }
+    if x.checkpoint { "Checkpoint before $name" } else if x.edit { "Edit recorded before $name" } else { "" }
+}
+
+pub fn History.render(mut h: History, width: u64, height: u64) -> Vec<ink.Styled> {
+    h.width = width
+    h.height = height
+    h.graph_end = 0
+    h.ticks = []
+    if h.compact() { return h.small(width, height) }
+    if h.columns != width - 8 {
+        h.columns = width - 8
+        let n = h.span.1 - h.span.0
+        let m = std.num.min(n, h.columns)
+        h.bins = []
+        for i in 0..m { h.bins.push(bin_of(h.series.samples, h.span.0 + i * n / m, h.span.0 + (i + 1) * n / m)) }
+        h.layout = slots_for(h.columns, m)
+    }
+    let narrow = width < 56
+    let total = h.series.samples.len()
+    let title = if h.index < total { "Retained ${span_label(h.span.0, h.span.1)}${if narrow { "/" } else { " of " }}$total" } else { "Retained" }
+    let out: Vec<ink.Styled> = [
+        text_of("History${if narrow { " " } else { "   " }}$title")
+        ink.Styled.of(if narrow { "${h.filter}  Input+cache" } else { "Input incl. cache · response # · ${h.filter}" }, .Muted)
+    ]
+    let focus = h.focus()
+    let action = ""
+    let b: Option<Bin> = match focus { .Some(i) => .Some(h.bins[i]), .None => .None }
+    if b is .Some(x) {
+        let s = h.series.samples[h.index]
+        let (value, about) = details_of(x, h.index, s, narrow)
+        out.push(ink.Styled.of(value, .Accent))
+        out.push(ink.Styled.of(about, .Muted))
+        let ticks: Vec<Tick> = []
+        out.append_move(plot(Chart { bins: h.bins.clone(), layout: h.layout.clone(), focus: focus ?? 0, top: h.top }, height - 12, width - 1, mut ticks))
+        h.ticks = move ticks
+        h.graph_end = out.len()
+        action = if x.end > x.start + 1 { "Enter Zoom" } else if s.link { "Enter Preview" } else { "" }
+    } else {
+        out.push(text_of("No retained readings"))
+    }
+    while out.len() < height - 4 { out.push(ink.Styled.new()) }
+    let next = "${if h.series.checkpoint { "C" } else { "" }}${if h.series.edit { "E" } else { "" }}"
+    let (first, second) = if narrow { ("C checkpoint  E edit  ? missing", if next.is_empty() { "Partial marks · order, not time" } else { "Next: $next · partial · not time" }) } else { ("C checkpoint   E saved edit   ? missing input", if next.is_empty() { "Marks may be incomplete · order, not time" } else { "After last reading: $next · partial marks · not time" }) }
+    out.push(ink.Styled.of(first, .Muted))
+    out.push(ink.Styled.of(second, .Muted))
+    out.push(ink.Styled.of(note_of(b, narrow), .Warning))
+    out.push(h.keys_row(action))
+    out.map { r => r.shorten(width) }
+}

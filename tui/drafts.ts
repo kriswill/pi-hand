@@ -366,14 +366,14 @@ export class Drafts {
 
   detach(arg: string) {
     const { chat } = this.client;
-    if (!arg) {
+    if (!arg || arg === "all") {
       this.pictures.show();
     } else if (
       !/^#?\d+$/.test(arg) ||
       !this.pictures.remove(Number(arg.replace("#", "")))
     ) {
       chat.note(
-        "Use /detach N with a staged image number or /detach for all.",
+        `There is no image ${arg}. Its number is above the prompt. /detach removes all.`,
         true,
       );
     }

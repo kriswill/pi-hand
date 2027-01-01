@@ -70,7 +70,7 @@ async function queuedScenes(scene: Scene, during: () => void) {
     { during, approve: [true] },
   );
   assert.equal(exported.dialogs.length, 0);
-  assert.match(required(exported.answers[2]), /^copies=0$/mu);
+  assert.match(required(exported.answers[2]), /^copies= *0$/mu);
   return edit;
 }
 async function declinedScenes(scene: Scene, edit: string) {

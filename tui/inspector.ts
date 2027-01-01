@@ -2,7 +2,7 @@ import { HistoryTrip, historyPage } from "./history-dialog.ts";
 import { hiveGrid, hiveKey, moveHive } from "./hive.ts";
 import { decodePrintableKey, parseKey } from "@earendil-works/pi-tui";
 import type { TUI, TuiMouseEvent, Component } from "@earendil-works/pi-tui";
-import { copyToClipboard } from "@earendil-works/pi-coding-agent";
+import { copyWhereSeen } from "./copy.ts";
 import { localText } from "../src/context/browser.ts";
 import { readSnapshot } from "../src/context/inspector.ts";
 import type { Snapshot } from "../src/context/inspector.ts";
@@ -244,7 +244,7 @@ export class Inspector implements Component {
       return;
     }
     if (key === "y") {
-      void copyToClipboard(original(entry))
+      void copyWhereSeen(original(entry))
         .then(
           () => {
             m.notice = "Copied original text";

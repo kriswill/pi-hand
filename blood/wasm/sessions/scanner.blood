@@ -1,0 +1,124 @@
+/// Reads one session in pieces of any size.
+namespace wasm_sessions
+
+/// A picture is one line of a saved session. A longer one is left out.
+const LINE: u64 = 268_435_456
+
+struct Scanner {
+    scan: sessions.Scan,
+    /// The start of a line whose end has not come.
+    rest: std.bytes.Bytes,
+    /// Enough after so many entries.
+    limit: u64,
+    skips: bool,
+}
+
+/// Answers whether it has seen enough.
+fn feed(mut s: Scanner, bytes: [u8]) -> bool {
+    let from: u64 = 0
+    while from < bytes.len() && !enough(s) {
+        let end = std.bytes.find_byte(bytes, from, bytes.len(), 10)
+        if s.rest.is_empty() && end < bytes.len() && !s.skips {
+            s.scan.line(bytes[from..end])
+        } else {
+            if s.rest.len() + end - from > LINE {
+                s.skips = true
+                s.rest = std.bytes.Bytes.new()
+            }
+            if !s.skips { s.rest.push_bytes(bytes[from..end]) }
+            if end < bytes.len() { finish(mut s) }
+        }
+        from = end + 1
+    }
+    enough(s)
+}
+
+fn enough(s: Scanner) -> bool { s.scan.foreign || s.scan.entries >= s.limit }
+
+fn finish(mut s: Scanner) {
+    let line = std.mem.replace(mut s.rest, std.bytes.Bytes.new())
+    if !s.skips && !line.is_empty() { s.scan.line(line.view_of()) }
+    s.skips = false
+}
+
+/// Writes as much as fits, and answers how much there is.
+fn reply(text: str, mut output: [u8]) -> u32 {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() <= output.len() { for i in 0..bytes.len() { output[i] = bytes[i] } }
+    bytes.len().to_u32()
+}
+
+@export("scan_open")
+pub fn scan_open(limit: u32) -> u64 {
+    std.hot.box_new<Scanner>(Scanner { scan: sessions.Scan.new(), rest: std.bytes.Bytes.new(), limit: if limit == 0 { std.u64.MAX } else { limit.to_u64() }, skips: false })
+}
+
+@export("scan_feed")
+pub fn scan_feed(id: u64, bytes: [u8]) -> u32 {
+    std.hot.with_box_mut<Scanner, u32>(id) { mut s => if feed(mut s, bytes) { 1 } else { 0 } }
+}
+
+/// After the last piece. `changed` is when the file was, in milliseconds. The launcher fills in
+/// the path and the stamp.
+@export("scan_facts")
+pub fn scan_facts(id: u64, changed: f64, mut output: [u8]) -> u32 {
+    let text = std.hot.with_box_mut<Scanner, str>(id) { mut s =>
+        if !enough(s) { finish(mut s) }
+        std.json.encode<sessions.Facts>(s.scan.facts("", "", changed.to_i64()))
+    }
+    reply(text, mut output)
+}
+
+@export("scan_close")
+pub fn scan_close(id: u64) { std.hot.box_drop<Scanner>(id) }
+
+@derive(std.Json)
+struct Wanted { names: Vec<str>, wanted: str }
+
+/// `file` is empty if there is none, and `why` says so. With a file it is what to say if the
+/// session in it turns out to be another one.
+@derive(std.Json)
+struct Match { file: str, id: str, why: str }
+
+/// The file that `--resume` means.
+@export("sessions_match")
+pub fn sessions_match(input: [u8], mut output: [u8]) -> u32 {
+    let .Ok(w) = try std.json.decode_bytes<Wanted>(input) else { return 0 }
+    let m = match try sessions.matching(w.names, w.wanted) {
+        .Ok(file) => Match { id: sessions.named(file) ?? "", why: sessions.NOT_HERE, file }
+        .Err(e) => Match { file: "", id: "", why: e.why }
+    }
+    reply(std.json.encode<Match>(m), mut output)
+}
+
+/// The short form of the ID `wanted`, among `names`.
+@export("sessions_short")
+pub fn sessions_short(input: [u8], mut output: [u8]) -> u32 {
+    let .Ok(w) = try std.json.decode_bytes<Wanted>(input) else { return 0 }
+    reply(sessions.short(sessions.keys(w.names), w.wanted), mut output)
+}
+
+fn facts(text: str, size: u64, limit: u64) -> sessions.Facts {
+    let s = Scanner { scan: sessions.Scan.new(), rest: std.bytes.Bytes.new(), limit, skips: false }
+    let all = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < all.len() {
+        let end = std.num.min(at + size, all.len())
+        if feed(mut s, all[at..end]) { break }
+        at = end
+    }
+    if !enough(s) { finish(mut s) }
+    s.scan.facts("", "", 7)
+}
+
+test "a session is the same in pieces of any size" {
+    let text = "{\"type\":\"session\",\"id\":\"x\",\"cwd\":\"/w\",\"timestamp\":\"2026-12-27T10:00:00.000Z\"}\n\n{\"type\":\"session_info\",\"name\":\"Ünï\"}\n{\"type\":\"message\",\"timestamp\":\"2026-12-27T11:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"last line\"}}"
+    for size in [1u64, 2, 7, 64, 10_000] {
+        let f = facts(text, size, std.u64.MAX)
+        assert f.id == "x" && f.name == "Ünï" && f.messages == 1 && f.newest == "Latest prompt: last line"
+        // Only the header.
+        let first = facts(text, size, 1)
+        assert first.id == "x" && first.messages == 0 && first.name.is_empty()
+    }
+    assert facts("not a session\n", 3, 9).foreign || facts("not a session\n", 3, 9).id.is_empty()
+}

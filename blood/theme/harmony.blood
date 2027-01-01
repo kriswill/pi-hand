@@ -1,0 +1,130 @@
+/// Colors that go with the one that the user picked. They are made in OKLCH, where equal
+/// lightness looks equal: https://bottosson.github.io/posts/oklab/
+namespace theme
+
+/// Lightness from 0 to 1, chroma from 0 to about 0.3, and the hue in degrees.
+@derive(Copy)
+struct Lch { l: f64, c: f64, h: f64 }
+
+const TURN: f64 = 360.0
+const DEGREES: f64 = 57.29577951308232
+
+fn lch(c: Rgb) -> Lch {
+    let (r, g, b) = (linear(c.r), linear(c.g), linear(c.b))
+    let x = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let y = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let z = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    let p = 1.9779984951 * x - 2.4285922050 * y + 0.4505937099 * z
+    let q = 0.0259040371 * x + 0.7827717662 * y - 0.8086757660 * z
+    let h = std.f64.atan2(q, p) * DEGREES
+    Lch { l: 0.2104542553 * x + 0.7936177850 * y - 0.0040720468 * z, c: std.f64.sqrt(p * p + q * q), h: if h < 0.0 { h + TURN } else { h } }
+}
+
+/// None if no screen can show it.
+fn byte_of(v: f64) -> Option<u8> {
+    if v < -0.0005 || v > 1.0005 { return .None }
+    let x = std.num.max(v, 0.0)
+    let s = if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+    .Some((std.num.min(s, 1.0) * 255.0 + 0.5).floor().to_u8())
+}
+
+fn exact(c: Lch) -> Option<Rgb> {
+    let (p, q) = (c.c * std.f64.cos(c.h / DEGREES), c.c * std.f64.sin(c.h / DEGREES))
+    let x = c.l + 0.3963377774 * p + 0.2158037573 * q
+    let y = c.l - 0.1055613458 * p - 0.0638541728 * q
+    let z = c.l - 0.0894841775 * p - 1.2914855480 * q
+    let (u, v, w) = (x * x * x, y * y * y, z * z * z)
+    .Some(rgb(byte_of(4.0767416621 * u - 3.3077115913 * v + 0.2309699292 * w)?, byte_of(-1.2684380046 * u + 2.6097574011 * v - 0.3413193965 * w)?, byte_of(-0.0041960863 * u - 0.7034186147 * v + 1.7076147010 * w)?))
+}
+
+/// The nearest that a screen can show: with less chroma, but as light and of the same hue.
+fn shade(c: Lch) -> Rgb {
+    for step in 0..50u64 {
+        if exact(Lch { l: c.l, c: c.c * (1.0 - step.to_f64() / 50.0), h: c.h }) is .Some(out) { return out }
+    }
+    let gray = (c.l * 255.0).to_u8()
+    rgb(gray, gray, gray)
+}
+
+/// From one hue to another, the shorter way.
+fn turn(from: f64, to: f64) -> f64 {
+    let d = to - from
+    if d > TURN / 2.0 { d - TURN } else if d < -TURN / 2.0 { d + TURN } else { d }
+}
+
+fn within(v: f64, low: f64, high: f64) -> f64 { std.num.min(std.num.max(v, low), high) }
+
+/// Where a color by its plain name stands on the wheel. Neighbors differ in lightness too: by
+/// the hue alone nobody tells lime from green. A search has spread them, so that the two most
+/// alike differ as much as they can for any highlight.
+fn wheel(light: bool) -> Vec<(str, Lch)> {
+    if light {
+        return [
+            ("red", Lch { l: 0.50, c: 0.0, h: 23.0 })
+            ("orange", Lch { l: 0.55, c: 0.0, h: 60.0 })
+            ("yellow", Lch { l: 0.52, c: 0.0, h: 102.0 })
+            ("lime", Lch { l: 0.37, c: 0.0, h: 121.0 })
+            ("green", Lch { l: 0.51, c: 0.0, h: 152.0 })
+            ("teal", Lch { l: 0.44, c: 0.0, h: 186.0 })
+            ("cyan", Lch { l: 0.54, c: 0.0, h: 215.0 })
+            ("blue", Lch { l: 0.49, c: 0.0, h: 260.0 })
+            ("violet", Lch { l: 0.37, c: 0.0, h: 280.0 })
+            ("purple", Lch { l: 0.50, c: 0.0, h: 312.0 })
+            ("magenta", Lch { l: 0.40, c: 0.0, h: 331.0 })
+            ("pink", Lch { l: 0.56, c: 0.0, h: 355.0 })
+        ]
+    }
+    [
+        ("red", Lch { l: 0.69, c: 0.0, h: 19.0 })
+        ("orange", Lch { l: 0.79, c: 0.0, h: 58.0 })
+        ("yellow", Lch { l: 0.90, c: 0.0, h: 92.0 })
+        ("lime", Lch { l: 0.81, c: 0.0, h: 124.0 })
+        ("green", Lch { l: 0.72, c: 0.0, h: 152.0 })
+        ("teal", Lch { l: 0.62, c: 0.0, h: 182.0 })
+        ("cyan", Lch { l: 0.79, c: 0.0, h: 215.0 })
+        ("blue", Lch { l: 0.71, c: 0.0, h: 256.0 })
+        ("violet", Lch { l: 0.81, c: 0.0, h: 280.0 })
+        ("purple", Lch { l: 0.62, c: 0.0, h: 314.0 })
+        ("magenta", Lch { l: 0.73, c: 0.0, h: 330.0 })
+        ("pink", Lch { l: 0.86, c: 0.0, h: 358.0 })
+    ]
+}
+
+fn off(from: f64, to: f64) -> f64 { let d = turn(from, to); std.num.max(d, -d) }
+
+/// So near, the user's own color is what the name means.
+const SAME: f64 = 18.0
+
+/// So much apart, two colors are easy to tell from each other.
+const CLEAR: f64 = 0.05
+
+fn apart(a: Lch, b: Lch) -> f64 {
+    let across = std.f64.cos(turn(a.h, b.h) / DEGREES) * a.c * b.c * 2.0
+    std.f64.sqrt((a.l - b.l) * (a.l - b.l) + std.num.max(a.c * a.c + b.c * b.c - across, 0.0))
+}
+
+/// One of the wheel, a little nearer to the user's own and about as strong.
+fn beside(c: Lch, own: Lch) -> Lch {
+    let way = if own.c > 0.03 { within(turn(c.h, own.h) * 0.25, -6.0, 6.0) } else { 0.0 }
+    Lch { l: c.l, c: 0.06 + 0.6 * within(own.c, 0.09, 0.19), h: c.h + way }
+}
+
+/// A color by its plain name, in harmony with the user's: a little nearer to its hue and about
+/// as strong. Each can be read on this ground.
+pub fn Palette.named(p: Palette, name: str) -> Option<Rgb> {
+    let own = lch(p.accent)
+    let out = match name {
+        "black" | "white" => return .Some(p.color(.Text))
+        "gray" | "grey" => shade(Lch { l: if p.light { 0.50 } else { 0.74 }, c: std.num.min(own.c, 0.015), h: own.h })
+        "brown" => shade(Lch { l: if p.light { 0.41 } else { 0.60 }, c: 0.07, h: 58.0 })
+        _ => {
+            let all = wheel(p.light)
+            let (_, c) = all.find({ x => x.0 == name })?
+            // Unless another one is too much like it then.
+            let alone = !all.any({ x => x.0 != name && (off(x.1.h, own.h) < off(c.h, own.h) || apart(lch(shade(beside(x.1, own))), own) <= CLEAR) })
+            if own.c > 0.06 && alone && off(c.h, own.h) < SAME { return .Some(p.accent) }
+            shade(beside(c, own))
+        }
+    }
+    .Some(readable(out, p.ground))
+}

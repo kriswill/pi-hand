@@ -3,12 +3,15 @@ import { merge, parseSettings } from "../src/config/schema.ts";
 import { crossings } from "../src/config/milestones.ts";
 import { opening, renderGuide } from "../src/config/guide.ts";
 import {
+  colorHint,
   composePrompt,
   driverHint,
+  formulaHint,
   projectGuide,
   protections,
   simpleHint,
 } from "../src/prompt.ts";
+import type { Formulas } from "../src/prompt.ts";
 import { instruction } from "../src/context/strategy.ts";
 import { PREAMBLE, STANDALONE_PREAMBLE } from "../src/profile.ts";
 import { required } from "./required.ts";
@@ -381,6 +384,38 @@ test("an opt-out receives no compaction or signal instructions", async () => {
       }
     }
   }
+});
+test("the model learns that formulas are shown, and sessions without that are recognized", () => {
+  const now = plain(true, ["bash"]);
+  const text = required(now.sections.preamble);
+  expect(text).toContain(String.raw`$$\int_{-\infty}^{\infty}`);
+  expect(text).toContain("$a + b = c$");
+  const old = system(text.replace(`\n${formulaHint}`, () => ""));
+  expect(old).not.toEqual(now);
+  expect(projectGuide([old, now])).toEqual([system(protections), now]);
+});
+function preamble(formulas?: Formulas) {
+  const options: Parameters<typeof composePrompt>[0] = {
+    selectedTools: ["bash"],
+  };
+  composePrompt(options, {
+    standalone: true,
+    dev: false,
+    canReload: () => false,
+    questions: true,
+    ...(formulas ? { formulas } : null),
+    context: () => undefined,
+  });
+  return required(options.customPrompt);
+}
+test("only a client that shows color in formulas gets the note about it", () => {
+  const colored = preamble("color");
+  expect(colored).toContain(colorHint);
+  expect(preamble()).toBe(colored.replace(colorHint, () => formulaHint));
+  // The other client can go on with the session, and the text is still ours.
+  const old = system(colored + "\n" + protections);
+  const now = system(preamble() + "\n" + protections);
+  expect(projectGuide([old, now])).toEqual([system(protections), now]);
 });
 test("a resumed 0.6.4 preamble is still recognized, but never written", () => {
   const former =

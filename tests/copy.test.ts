@@ -8,7 +8,7 @@ import {
 } from "@earendil-works/pi-tui";
 import type { TuiMouseEvent } from "@earendil-works/pi-tui";
 import { labeledReceipt } from "../src/intent.ts";
-import { CopyControls, copyText } from "../tui/copy.ts";
+import { CopyControls, copyText, copyWhereSeen } from "../tui/copy.ts";
 import type { Source } from "../tui/copy.ts";
 import { Conversation } from "../tui/view.ts";
 import { CommandMenu } from "../tui/commands.ts";
@@ -233,4 +233,22 @@ test("a disputed fallback rejects old clicks and suppresses an in-flight copy re
   expect(copy.hint).toBeUndefined();
   click();
   expect(writes).toEqual(["FIRST"]);
+});
+test("in herdr, Pi also sends a copy to whoever looks", async () => {
+  const seen: Array<string | undefined> = [];
+  for (const env of [
+    { HC_TERMINAL_ID: "t1" },
+    {},
+    { HC_TERMINAL_ID: "t1", PI_CLIPBOARD_OSC52: "0" },
+  ]) {
+    const vars: NodeJS.ProcessEnv = { ...env };
+    const copy = () => {
+      seen.push(vars.PI_CLIPBOARD_OSC52);
+      return Promise.reject(Error("no clipboard"));
+    };
+    // Also after a failure nothing of it stays for the programs that start later.
+    await expect(copyWhereSeen("text", vars, copy)).rejects.toThrow();
+    expect(vars).toEqual(env);
+  }
+  expect(seen).toEqual(["1", undefined, "0"]);
 });

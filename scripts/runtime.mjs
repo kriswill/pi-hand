@@ -22,12 +22,12 @@ export function runtimeFiles(root = process.cwd()) {
     "tests/fixture.ts",
     "tests/node-loopback.ts",
   ];
-  for (const directory of ["docs", "src", "tui"]) {
-    const suffix = directory === "docs" ? ".md" : ".ts";
+  const suffixes = { docs: ".md", src: ".ts", tui: ".ts", wasm: ".wasm" };
+  for (const [directory, suffix] of Object.entries(suffixes)) {
     for (const path of readdirSync(join(root, directory), {
       recursive: true,
     })) {
-      if (path.endsWith(suffix)) {
+      if (path.endsWith(suffix) || path === "hand.wasm") {
         files.push(`${directory}/${path.replaceAll("\\", "/")}`);
       }
     }
@@ -53,6 +53,10 @@ export function runtimeFiles(root = process.cwd()) {
   return files;
 }
 
+// Each runs by itself: a program, or a thread of one.
+const wasmBundles = ["client", "draw", "providers", "updates", "work"].map(
+  (name) => `tui/wasm-${name}`,
+);
 const commonBundles = ["tui/main", "tests/native-rpc"];
 const licenses = ["LICENSE.md", "THIRD_PARTY_NOTICES.md"];
 // npm installs this dependency. The Windows ZIP has no installer for it and
@@ -79,7 +83,10 @@ export function layout(target, files) {
     return { files, aliases: [], bundles: [] };
   }
   const shared = files.filter(
-    (f) => f.startsWith("src/") || f.startsWith("tests/assets/"),
+    (f) =>
+      f.startsWith("src/") ||
+      f.startsWith("tests/assets/") ||
+      f === "tui/hand.wasm",
   );
   if (target === "windows") {
     return {
@@ -87,13 +94,15 @@ export function layout(target, files) {
         ...shared,
         ...licenses,
         "package.json",
+        ...files.filter((f) => f.startsWith("wasm/")),
         "windows/locate.mjs",
+        "windows/resolve.mjs",
         "windows/start.mjs",
         "pi-hand.ps1",
         ...vendored,
       ],
       aliases: [["docs/WINDOWS.md", "README.md"]],
-      bundles: commonBundles,
+      bundles: [...commonBundles, ...wasmBundles],
     };
   }
   if (target === "npm") {
@@ -103,7 +112,7 @@ export function layout(target, files) {
         ...licenses,
         "bin/pi-hand.mjs",
         "README.md",
-        ...files.filter((f) => f.startsWith("docs/")),
+        ...files.filter((f) => f.startsWith("docs/") || f.startsWith("wasm/")),
       ],
       aliases: [],
       bundles: [
@@ -111,6 +120,7 @@ export function layout(target, files) {
         "tui/doctor",
         "tui/bun-prefix",
         "tui/bun-launcher",
+        ...wasmBundles,
       ],
     };
   }
@@ -164,11 +174,21 @@ export const archiveExtras = [
   "scripts/pack-npm.mjs",
   "scripts/runtime.mjs",
   "start.ts",
+  "blood-toolchain.json",
+  "package.lock",
+  "workspace.blood",
+  "blood/*",
+  "blood/*/*.blood",
+  "devenv.*",
+  "scripts/blood-build.ts",
+  "scripts/blood-update.ts",
   "bunfig.toml",
   "scripts/worktree.ts",
   "scripts/worktree-config.ts",
   "dev/*.ts",
   "scripts/dev-profile.ts",
+  "scripts/dev-wasm.ts",
+  "scripts/dev-builds.ts",
   "scripts/dev-windows.ts",
   "scripts/bun-bin/pi",
   "scripts/check-npm.sh",
@@ -204,6 +224,7 @@ export const archiveExtras = [
   "scripts/windows.sh",
   "scripts/check-windows.sh",
   "windows/locate.mjs",
+  "windows/resolve.mjs",
   "windows/start.mjs",
 ];
 if (import.meta.main) {

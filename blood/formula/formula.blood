@@ -1,0 +1,545 @@
+/// Reads a formula. Agrees with Pi's latex.js, so that both clients show the same. Only
+/// commands for color are more: Pi shows the source then, this leaves the color out.
+namespace formula
+
+/// Around the name of a function, and what takes back a space.
+const NAME: str = "\u{f0004}"
+const NAMED: str = "\u{f0005}"
+const BACK: str = "\u{0}"
+
+/// Groups in each other. Nobody writes more, and each takes from the stack.
+const DEEP: u64 = 60
+
+/// Nobody writes a longer one, and the widths of a matrix take time.
+const LONGEST: u64 = 16_384
+
+/// `turned` counts the colors that hold to the end of their group.
+/// `marks`: whether color shows, see `render`.
+struct Parser { turned: u64 = 0, s: str, at: u64, tall: bool, marks: bool, stacks: bool, scripts: u64, depth: u64, ok: bool }
+
+fn Parser.new(s: str, tall: bool, marks: bool, depth: u64) -> Parser { Parser { s: s.clone(), at: 0, tall, marks, stacks: true, scripts: 0, depth, ok: true } }
+
+fn Parser.done(p: Parser) -> bool { p.at >= p.s.len() }
+/// The letter at the cursor, or nothing at the end.
+fn Parser.peek(p: Parser) -> str { if p.done() { "" } else { p.s[p.at..p.at + std.text.decode_char(p.s, p.at).len].clone() } }
+
+fn is_blank(c: str) -> bool { !c.is_empty() && label.is_space(std.text.decode_char(c, 0).c) }
+fn is_latin(c: str) -> bool { c.len() == 1 && std.text.is_ascii_alpha(c.byte(0)) }
+
+fn Parser.skip_blank(mut p: Parser) { while is_blank(p.peek()) { p.at += p.peek().len() } }
+fn Parser.skip_spaces(mut p: Parser) { while p.peek() == " " || p.peek() == "\t" { p.at += 1 } }
+
+fn Parser.fail(mut p: Parser) -> str {
+    p.ok = false
+    ""
+}
+
+fn letters(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { if !marks(c) { n += 1 } }
+    n
+}
+
+fn all_letters(given: str, fits: str -> bool) -> bool {
+    let s = bare(given)
+    let at: u64 = 0
+    while at < s.len() {
+        let to = at + std.text.decode_char(s, at).len
+        if !fits(s[at..to].clone()) { return false }
+        at = to
+    }
+    !s.is_empty()
+}
+
+fn replaced(s: str, by: str -> Option<str>) -> Option<str> {
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let to = at + std.text.decode_char(s, at).len
+        out.push(if is_mark(s[at..to].clone()) { s[at..to].clone() } else { by(s[at..to].clone())? })
+        at = to
+    }
+    .Some(out)
+}
+
+/// A letter or a digit of any script.
+fn is_word(c: str) -> bool { std.text.Char.check(std.text.decode_char(c, 0).c) is .Some(x) && std.text.is_alphanumeric(x) }
+
+fn is_number(c: str) -> bool { is_word(c) && !(std.text.Char.check(std.text.decode_char(c, 0).c) is .Some(x) && std.text.is_alphabetic(x)) }
+
+// Without the spaces around = + and -.
+fn tight(s: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    let t = label.trim(s)
+    while at < t.len() {
+        let c = std.text.decode_char(t, at)
+        let part = t[at..at + c.len].clone()
+        at += c.len
+        if part == "=" || part == "+" || part == "-" {
+            out = trim_end(out)
+            out.push(part)
+            at = t.len() - label.trim_start(t[at..]).len()
+        } else {
+            out.push(part)
+        }
+    }
+    out
+}
+
+fn small(s: str, lower: bool) -> Option<str> { replaced(tight(s), { c => if lower { subscripts(c) } else { superscripts(c) } }) }
+
+fn script(s: str, lower: bool) -> str {
+    if small(s, lower) is .Some(x) { return x }
+    let t = tight(s)
+    let mark = if lower { "_" } else { "^" }
+    if letters(t) == 1 || (lower && all_letters(t, { c => is_latin(c) })) { "$mark$t" } else { "$mark($t)" }
+}
+
+fn fraction(over: str, under: str) -> str {
+    let (a, b) = (label.trim(over), label.trim(under))
+    let plain = all_letters(b, { c => c == "." || is_number(c) }) || letters(b) == 1
+    "${if all_letters(a, { c => c == "." || is_word(c) }) { a } else { "($a)" }}/${if plain { b } else { "($b)" }}"
+}
+
+fn root(s: str, sign: str) -> str {
+    let t = label.trim(s)
+    if all_letters(t, { c => c == "." || is_word(c) }) { "$sign$t" } else { "$sign($t)" }
+}
+
+/// The letter that ends there, or nothing.
+fn letter_before(s: str, end: u64) -> str {
+    let at = end
+    while at > 0 {
+        let from = std.text.char_start_before(s, at)
+        if !is_mark(s[from..at].clone()) { return s[from..at].clone() }
+        at = from
+    }
+    ""
+}
+
+/// The letter that starts there, or nothing.
+fn letter_after(s: str, from: u64) -> str {
+    let at = from
+    while at < s.len() {
+        let c = std.text.decode_char(s, at)
+        if !marks(c.c) { return s[at..at + c.len].clone() }
+        at += c.len
+    }
+    ""
+}
+
+/// A space between a function and what stands beside it.
+fn named(s: str) -> str {
+    let mid = ""
+    let at: u64 = 0
+    while (try std.text.find(s[at..], NAME)).ok() is .Some(n) {
+        mid.push(s[at..at + n])
+        let c = letter_before(s, at + n)
+        if !c.is_empty() && (c == ")" || c == "]" || c == "}" || c == SHUT || is_word(c)) { mid.push(" ") }
+        at += n + NAME.len()
+    }
+    mid.push(s[at..])
+    let out = ""
+    at = 0
+    while (try std.text.find(mid[at..], NAMED)).ok() is .Some(n) {
+        out.push(mid[at..at + n])
+        at += n + NAMED.len()
+        let c = letter_after(mid, at)
+        if !c.is_empty() && (c == "√" || c == OPEN || is_word(c)) { out.push(" ") }
+    }
+    out.push(mid[at..])
+    out
+}
+
+fn one_space(line: str) -> str {
+    let out = ""
+    let space = false
+    for i in 0..line.len() {
+        if line.byte(i) == ' ' || line.byte(i) == '\t' {
+            if !space { out.push(" ") }
+            space = true
+            continue
+        }
+        // Whole letters: a space is never part of one.
+        space = false
+        let end = i + 1
+        if line.is_char_boundary(i) {
+            while end < line.len() && !line.is_char_boundary(end) { end += 1 }
+            out.push(line[i..end])
+        }
+    }
+    label.trim(out)
+}
+
+fn normal(s: str) -> str {
+    let all = lines_of(named(s)).map { l => one_space(l) }
+    let kept: Vec<str> = []
+    for i in 0..all.len() { if !all[i].is_empty() || (i > 0 && i + 1 < all.len()) { kept.push(all[i].clone()) } }
+    label.trim(std.text.join(kept, "\n"))
+}
+
+fn mark(mut nodes: Vec<Tall>, move t: Tall) -> str {
+    nodes.push(move t)
+    "$OPEN${nodes.len() - 1}$SHUT"
+}
+
+/// The node whose mark ends the text.
+fn last_node(s: str) -> Option<u64> {
+    if !s.ends_with(SHUT) { return .None }
+    let end = s.len() - SHUT.len()
+    let start = end
+    while start > 0 && std.text.is_ascii_digit(s.byte(start - 1)) { start -= 1 }
+    if start == end || !s[..start].ends_with(OPEN) { return .None }
+    (try std.text.parse_u64(s[start..end])).ok()
+}
+
+fn Parser.sequence(mut p: Parser, mut nodes: Vec<Tall>, group: bool) -> str {
+    p.depth += 1
+    if p.depth > DEEP { return p.fail() }
+    let out = ""
+    let before = p.turned
+    while !p.done() && p.ok {
+        let c = p.peek()
+        if c == "}" {
+            p.depth -= 1
+            if !group { return p.fail() }
+            p.at += 1
+            p.turn_back(mut out, before)
+            return out
+        }
+        if c == "\\" {
+            let said = p.command(mut nodes)
+            if said == BACK {
+                out = trim_end(out)
+                if out.ends_with(NAMED) { out = out[..out.len() - NAMED.len()].clone() }
+            } else {
+                out.push(said)
+            }
+            continue
+        }
+        if is_blank(c) {
+            p.skip_blank()
+            out.push(" ")
+            continue
+        }
+        p.at += c.len()
+        match c {
+            "{" => out.push(p.sequence(mut nodes, true))
+            "^" | "_" => {
+                out = trim_end(out)
+                let said = p.scripts_from(mut nodes, c == "_")
+                if out.ends_with(NAMED) { out = "${out[..out.len() - NAMED.len()]}$said$NAMED" } else { out.push(said) }
+            }
+            "=" | "<" | ">" => out = "${trim_end(out)} $c "
+            "&" => {}
+            "~" => out.push(" ")
+            "." => if !dotted(mut nodes, last_node(out)) { out.push(c) }
+            _ => out.push(c)
+        }
+    }
+    p.depth -= 1
+    if group { p.ok = false }
+    p.turn_back(mut out, before)
+    out
+}
+
+/// The colors since then end here.
+fn Parser.turn_back(mut p: Parser, mut out: str, before: u64) {
+    while p.turned > before {
+        out.push(plain_again())
+        p.turned -= 1
+    }
+}
+
+/// A full stop after a matrix belongs to its last row.
+fn dotted(mut nodes: Vec<Tall>, at: Option<u64>) -> bool {
+    let .Some(i) = at else { return false }
+    if i >= nodes.len() { return false }
+    if nodes[i] is .Matrix { lines, baseline } {
+        let more = lines.clone()
+        let n = more.len()
+        if n > 0 { more[n - 1] = "${more[n - 1]}." }
+        let where_: u64 = baseline
+        nodes[i] = .Matrix { lines: more, baseline: where_ }
+        return true
+    }
+    false
+}
+
+fn blocks_layout(s: Option<str>) -> bool {
+    let .Some(x) = s else { return false }
+    if x.contains("/") { return true }
+    if x.contains(OPEN) || letters(x) < 2 { return false }
+    !(x.contains("*") || x.contains("∗") || label.any(x, { c => c >= 'A' && c <= 'Z' }))
+}
+
+fn Parser.scripts_from(mut p: Parser, mut nodes: Vec<Tall>, lower: bool) -> str {
+    p.scripts += 1
+    let first = p.argument(mut nodes, false)
+    p.scripts -= 1
+    let other: Option<str> = .None
+    let back = p.at
+    p.skip_blank()
+    if p.peek() == (if lower { "^" } else { "_" }) {
+        p.at += 1
+        p.scripts += 1
+        other = .Some(p.argument(mut nodes, false))
+        p.scripts -= 1
+    } else {
+        p.at = back
+    }
+    let sub: Option<str> = if lower { .Some(first.clone()) } else { other.clone() }
+    let sup: Option<str> = if lower { other.clone() } else { .Some(first.clone()) }
+    let hard = (match sub { .Some(x) => small(x, true).is_none(), .None => false }) || (match sup { .Some(x) => small(x, false).is_none(), .None => false })
+    if p.tall && !blocks_layout(sub) && !blocks_layout(sup) && (p.scripts > 0 || hard) {
+        return mark(mut nodes, .Script { lower: match sub { .Some(x) => .Some(normal(x)), .None => .None }, upper: match sup { .Some(x) => .Some(normal(x)), .None => .None } })
+    }
+    let second = match other { .Some(x) => script(x, !lower), .None => "" }
+    "${script(first, lower)}$second"
+}
+
+/// `stacks`: a fraction in it may take several rows.
+fn Parser.argument(mut p: Parser, mut nodes: Vec<Tall>, stacks: bool) -> str {
+    let before = p.stacks
+    p.stacks = before && stacks
+    p.skip_blank()
+    let c = p.peek()
+    let out = if c.is_empty() { p.fail() } else if c == "{" {
+        p.at += 1
+        p.sequence(mut nodes, true)
+    } else if c == "\\" { p.command(mut nodes) } else {
+        p.at += c.len()
+        c
+    }
+    p.stacks = before
+    out
+}
+
+fn Parser.command_name(mut p: Parser) -> str {
+    let c = p.peek()
+    if !is_latin(c) {
+        p.at += c.len()
+        return c
+    }
+    let start = p.at
+    while is_latin(p.peek()) { p.at += 1 }
+    p.s[start..p.at].clone()
+}
+
+fn Parser.command(mut p: Parser, mut nodes: Vec<Tall>) -> str {
+    p.depth += 1
+    if p.depth > DEEP { return p.fail() }
+    p.at += 1
+    if p.done() { return p.fail() }
+    let c = p.peek()
+    if c == "\n" || c == "\r" {
+        p.at += 1
+        if c == "\r" && p.peek() == "\n" { p.at += 1 }
+        p.depth -= 1
+        return " "
+    }
+    let name = p.command_name()
+    let out = if small_command(name) is .Some(x) { x } else { p.long_command(mut nodes, name) }
+    if is_font_switch_command(name) { p.skip_blank() }
+    p.depth -= 1
+    out
+}
+
+/// What takes no argument.
+fn small_command(name: str) -> Option<str> {
+    if name == "\\" { return .Some("\n") }
+    if is_spacing_command(name) { return .Some(" ") }
+    if is_negative_spacing_command(name) { return .Some(BACK) }
+    if is_font_switch_command(name) || is_ignored_command(name) { return .Some("") }
+    match name {
+        "{" | "}" | "$$" | "%" | "#" | "_" | "&" => .Some(name.clone())
+        "|" => .Some("‖")
+        _ => .None
+    }
+}
+
+fn Parser.long_command(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> str {
+    if name == "not" {
+        let value = label.trim(p.argument(mut nodes, false))
+        if negated_symbols(value) is .Some(x) { return " $x " }
+        if value.is_empty() { return p.fail() }
+        return " ${accented(value, "\u{338}")} "
+    }
+    if is_limit_operator(name) { return p.operator(mut nodes, name, true, true, true) }
+    if symbols(name) is .Some(x) {
+        if is_display_limit_symbol(name) { return p.operator(mut nodes, x, false, true, false) }
+        return if name == "cdot" || name == "times" || is_relation_command(name) { " $x " } else { x }
+    }
+    if is_named_operator(name) { return "$NAME$name$NAMED" }
+    if is_size_command(name) { return "" }
+    if name == "left" || name == "middle" || name == "right" {
+        if p.peek() == "." { p.at += 1 }
+        return ""
+    }
+    if accents(name) is .Some(x) {
+        let value = p.argument(mut nodes, true)
+        return if letters(value) == 1 { accented(value, x) } else { "$name($value)" }
+    }
+    if name == "begin" { return p.environment(mut nodes) }
+    if p.built(mut nodes, name) is .Some(x) { return x }
+    if is_plain_wrapper(name) {
+        let value = p.argument(mut nodes, true)
+        return if name.starts_with("text") || name == "mbox" { value } else { label.trim(value) }
+    }
+    p.ok = false
+    "\\$name"
+}
+
+/// What is made of its arguments.
+fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
+    .Some(match name {
+        "frac" | "dfrac" | "tfrac" => {
+            let stacked = p.tall && p.stacks && name != "tfrac"
+            let over = p.argument(mut nodes, !stacked)
+            let under = p.argument(mut nodes, !stacked)
+            if stacked { mark(mut nodes, .Fraction { over: normal(over), under: normal(under) }) } else { fraction(over, under) }
+        }
+        "sqrt" => {
+            let degree = p.degree(mut nodes)
+            let value = p.argument(mut nodes, true)
+            match degree { .None | .Some("2") => root(value, "√"), .Some("3") => root(value, "∛"), .Some("4") => root(value, "∜"), .Some(n) => "${script(n, false)}${root(value, "√")}" }
+        }
+        "boxed" | "fbox" => "[${label.trim(p.argument(mut nodes, true))}]"
+        "binom" | "dbinom" | "tbinom" => {
+            let over = p.argument(mut nodes, true)
+            "($over choose ${p.argument(mut nodes, true)})"
+        }
+        "mathbb" => replaced(p.argument(mut nodes, true), { c => .Some(blackboard(c) ?? c) }) ?? ""
+        "operatorname" => {
+            let starred = p.peek() == "*"
+            if starred { p.at += 1 }
+            let value = normal(p.argument(mut nodes, true))
+            p.operator(mut nodes, value, true, starred, true)
+        }
+        "color" => {
+            let color = p.color()
+            // It holds from there on.
+            p.skip_blank()
+            match color { .Some(i) if p.marks => {
+                p.turned += 1
+                colored_from(i)
+            }, _ => "" }
+        }
+        "textcolor" => {
+            let color = p.color()
+            let value = p.argument(mut nodes, true)
+            match color { .Some(i) if p.marks => in_color(value, i), _ => value }
+        }
+        "colorbox" => {
+            let _ = p.color()
+            p.argument(mut nodes, true)
+        }
+        "mod" | "bmod" => " mod "
+        "pmod" => " (mod ${label.trim(p.argument(mut nodes, true))})"
+        "pod" => " (${label.trim(p.argument(mut nodes, true))})"
+        "overset" | "stackrel" | "underset" => {
+            let more = p.argument(mut nodes, true)
+            "${label.trim(p.argument(mut nodes, true))}${script(more, name == "underset")}"
+        }
+        _ => return .None
+    })
+}
+
+/// The color that is named, if it is one of ours. Also goes over a model in brackets and its
+/// numbers, which are none.
+fn Parser.color(mut p: Parser) -> Option<u64> {
+    for (open, close) in [("[", "]"), ("{", "}")] {
+        p.skip_blank()
+        if p.peek() == open {
+            let .Ok(n) = try std.text.find(p.s[p.at..], close) else { break }
+            let name = p.s[p.at + 1..p.at + n].clone()
+            p.at += n + 1
+            if open == "{" { return ink.named(name) }
+        }
+    }
+    p.ok = false
+    .None
+}
+
+/// The root that is asked for, in brackets.
+fn Parser.degree(mut p: Parser, mut nodes: Vec<Tall>) -> Option<str> {
+    p.skip_spaces()
+    if p.peek() != "[" { return .None }
+    let .Ok(n) = try std.text.find(p.s[p.at + 1..], "]") else {
+        p.ok = false
+        return .None
+    }
+    let inner = p.s[p.at + 1..p.at + 1 + n].clone()
+    p.at += n + 2
+    .Some(label.trim(p.nested(mut nodes, inner, true)))
+}
+
+/// `brackets`: what stands below is written in them, on one line. `spaced`: with spaces around it.
+priv fn Parser.operator(mut p: Parser, mut nodes: Vec<Tall>, name: str, brackets: bool, limits: bool, spaced: bool) -> str {
+    let wide = limits
+    let back = p.at
+    p.skip_spaces()
+    let found = false
+    for word in ["limits", "nolimits"] {
+        let rest = p.s[p.at..].clone()
+        if !found && rest.starts_with("\\$word") && !(rest.len() > word.len() + 1 && std.text.is_ascii_alpha(rest.byte(word.len() + 1))) {
+            wide = word == "limits"
+            p.at += word.len() + 1
+            found = true
+        }
+    }
+    if !found { p.at = back }
+    let lower: Option<str> = .None
+    let upper: Option<str> = .None
+    while p.ok {
+        let from = p.at
+        p.skip_spaces()
+        let c = p.peek()
+        if c != "_" && c != "^" {
+            p.at = from
+            break
+        }
+        p.at += 1
+        let value = normal(p.argument(mut nodes, false)).replace(" ", "")
+        if c == "_" {
+            if lower.is_some() { p.ok = false }
+            lower = .Some(value)
+        } else {
+            if upper.is_some() { p.ok = false }
+            upper = .Some(value)
+        }
+    }
+    if p.tall && wide && (lower.is_some() || upper.is_some()) { return mark(mut nodes, .Operator { name: name.clone(), lower, upper }) }
+    let out = name.clone()
+    if lower is .Some(x) { out.push(if brackets { "[$x]" } else { script(x, true) }) }
+    if upper is .Some(x) { out.push(script(x, false)) }
+    if spaced { " $out " } else { out }
+}
+
+fn Parser.nested(mut p: Parser, mut nodes: Vec<Tall>, source: str, stacks: bool) -> str {
+    let inner = Parser.new(source, p.tall && stacks, p.marks, p.depth + 1)
+    let out = inner.sequence(mut nodes, false)
+    if inner.ok { return normal(out) }
+    p.ok = false
+    source.clone()
+}
+
+/// What a formula says, in one or more rows. None if there is something in it that this does
+/// not know. `tall`: it stands by itself, so a fraction may take three rows. If not, it has
+/// marks around what is in color: see `colored`.
+pub fn render(source: str, tall: bool) -> Option<str> {
+    // Letters that stand for something here would name a part of the formula, even itself.
+    if source.len() > LONGEST || label.any(source, { c => c == 0 || (c >= 0xf0000 && c <= 0xf000f) || marks(c) }) { return .None }
+    let nodes: Vec<Tall> = []
+    let p = Parser.new(source, tall, !tall, 0)
+    let text = p.sequence(mut nodes, false)
+    if !p.ok { return .None }
+    text = normal(text)
+    if nodes.is_empty() { return .Some(text.replace(KEPT, " ")) }
+    let lines = laid_out(text, nodes).lines
+    let indent = std.u64.MAX
+    for l in lines { if !label.is_blank(l) { indent = std.num.min(indent, l.len() - label.trim_start(l).len()) } }
+    let out = lines.map { l => trim_end(l[std.num.min(indent, l.len())..].clone()) }
+    .Some(trim_end(std.text.join(out, "\n")).replace(KEPT, " "))
+}

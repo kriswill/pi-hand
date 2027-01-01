@@ -1,0 +1,127 @@
+/// Edits of the context in the client. Each frame of the bar is compared with the TypeScript
+/// client's in tests/wasm-edits.ts.
+namespace client
+
+fn edit_event(mut a: App, actor: str, before: u64, after: u64) fails { pi.FrameError } {
+    let text = std.json.encode<str>("{\"actor\":\"$actor\",\"before\":$before,\"after\":$after,\"window\":100000}")
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"e\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:edit-v1\",\"statusText\":$text}")?
+}
+
+fn notified(mut a: App, text: str) fails { pi.FrameError } { feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"n\",\"method\":\"notify\",\"notifyType\":\"info\",\"message\":\"$text\"}")? }
+
+/// Pi says how full it is, as after the last reply.
+fn filled(mut a: App, percent: str) fails { pi.FrameError } {
+    // A message that says nothing on screen.
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"custom\",\"content\":\"\"}}")?
+    a.chat.outbox.clear()
+    a.chat.sample()
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    a.chat.outbox.clear()
+    reply(mut a, id, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":$percent}}")?
+}
+
+fn answers_with(mut a: App, total: u64) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")?
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"usage\":{\"input\":$total,\"output\":1},\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]}}")?
+}
+
+fn moving() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.motion = true
+    a.now = 1_000_000_000
+    let _ = seen_at(mut a, 100, 24)
+    move a
+}
+
+test "the bar of an edit plays above the prompt, and leaves a line" {
+    let a = moving()?
+    filled(mut a, "72")?
+    edit_event(mut a, "model", 72000, 39000)?
+    notified(mut a, "Model context saved: tidy · /hand context undo")?
+    a.now += 500_000_000
+    let seen = seen_at(mut a, 100, 24)
+    assert seen.contains("The model is editing its own context") && seen.contains("━ 72%") || seen.contains("─ 72%")
+    // Its bar stands for the meter, and the line waits.
+    assert !seen.contains("The model edited") && seen.contains("├─ Model context saved: tidy")
+    assert next_beat(a) == a.now + FRAME
+    a.beat_at = next_beat(a)
+    a.now = a.beat_at
+    assert update(mut a, .Alarm) is .Redraw && a.beating && a.playing.is_some()
+    a.now = 1_000_000_000 + stage.DURATION
+    assert update(mut a, .Alarm) is .Redraw && !a.beating && a.playing.is_none()
+    let after = seen_at(mut a, 100, 24)
+    assert after.contains("├─ ◆ The model edited its own context · ~72.0K → ~39.0K message tokens") && after.contains("Model context saved: tidy")
+    assert next_beat(a) == 0 && after.contains("39%")
+}
+
+test "an edit shows without motion, in a small window and when it is small" {
+    let a = moving()?
+    a.motion = false
+    edit_event(mut a, "operator", 72000, 39000)?
+    assert a.playing.is_none() && seen_at(mut a, 100, 24).contains(" ◆ You edited the context · ~72.0K → ~39.0K message tokens")
+    a.motion = true
+    edit_event(mut a, "model", 39000, 38900)?
+    assert a.playing.is_none()
+    let _ = seen_at(mut a, 100, 12)
+    edit_event(mut a, "model", 38900, 9000)?
+    assert a.playing.is_none() && seen_at(mut a, 100, 24).contains("~38.9K → ~9000")
+    // It stops when the window becomes too small for it.
+    edit_event(mut a, "model", 9000, 1000)?
+    assert a.playing.is_some()
+    assert seen_at(mut a, 100, 12).contains("~9000 → ~1000") && a.playing.is_none()
+}
+
+test "a question, another edit and a stop end the bar" {
+    let a = moving()?
+    edit_event(mut a, "model", 72000, 39000)?
+    edit_event(mut a, "model", 39000, 20000)?
+    let seen = seen_at(mut a, 100, 24)
+    assert seen.contains("~72.0K → ~39.0K") && !seen.contains("~39.0K → ~20.0K")
+    asks_sure(mut a)?
+    assert a.playing.is_none()
+    // What comes while it is open does not play later.
+    edit_event(mut a, "model", 20000, 9000)?
+    let _ = seen_at(mut a, 100, 24)
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = update(mut a, .Alarm)
+    assert a.playing.is_none()
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    edit_event(mut a, "model", 9000, 1000)?
+    assert a.playing.is_some()
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    assert a.playing.is_none()
+}
+
+test "the meter follows an edit at once, and Pi's own count from the next reply on" {
+    let a = moving()?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    filled(mut a, "72")?
+    edit_event(mut a, "model", 72000, 39000)?
+    assert a.chat.fullness() == .Some(39.0)
+    // Pi still counts from the last reply.
+    filled(mut a, "73")?
+    assert a.chat.fullness() == .Some(40.0)
+    answers_with(mut a, 40000)?
+    // An edit after that reply is not in it.
+    edit_event(mut a, "model", 39000, 29000)?
+    filled(mut a, "41")?
+    assert a.chat.fullness() == .Some(31.0)
+    // A restored result fills it again, and a failed reply counts nothing.
+    edit_event(mut a, "operator", 29000, 34000)?
+    feed(mut a, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")?
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"error\",\"usage\":{\"input\":9},\"content\":[]}}")?
+    filled(mut a, "41")?
+    assert a.chat.fullness() == .Some(36.0)
+    feed(mut a, "{\"type\":\"compaction_start\",\"reason\":\"threshold\"}")?
+    feed(mut a, "{\"type\":\"compaction_end\",\"reason\":\"threshold\",\"aborted\":false}")?
+    filled(mut a, "12")?
+    assert a.chat.fullness() == .Some(12.0)
+}
+
+test "a saved edit without a measure still says how to undo it" {
+    let a = moving()?
+    notified(mut a, "Model context saved: a")?
+    notified(mut a, "Model context saved: b")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("├─ Model context saved: a") && seen.contains("├─ Model context saved: b") && !seen.contains("◆")
+}

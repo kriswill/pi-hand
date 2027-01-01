@@ -1,0 +1,273 @@
+/// Agrees with CommandMenu in tui/commands.ts.
+namespace menu
+
+pub struct Item {
+    pub name: str,
+    pub description: str,
+    /// Other words that find it, in lower case: its own, and its models'. Often empty.
+    pub aliases: str,
+    pub models: str,
+    /// The colour that the item stands for.
+    pub swatch: Option<u32>,
+}
+
+pub fn Item.new(name: str, description: str) -> Item { Item { name: name.clone(), description: description.clone(), aliases: "", models: "", swatch: .None } }
+
+@derive(Copy, Eq)
+pub enum Mode {
+    Closed,
+    /// Commands for the "/" that is typed.
+    Commands,
+    /// Files for the "@" that is typed.
+    Files,
+    /// A list to pick from. The prompt holds its filter.
+    Choice,
+    /// The same with sessions.
+    Sessions,
+    /// A few things to do with what was clicked. The prompt stays as it is.
+    Popup,
+}
+
+pub struct Menu {
+    pub mode: Mode,
+    pub commands: Vec<Item>,
+    pub title: str,
+    pub sessions: Vec<sessions.Saved>,
+    priv items: Vec<Item>,
+    /// Indexes of what matches, best first.
+    priv shown: Vec<u64>,
+    priv index: u64,
+    priv moved: bool,
+    priv start: Option<u64>,
+}
+
+@derive(Eq)
+pub enum Answer {
+    /// Not a key for the list.
+    None,
+    Done,
+    /// Closed by the user. A filter goes with its list.
+    Dismissed,
+    /// Put this text in the prompt.
+    Text(str),
+    /// Run this command.
+    Run(str),
+    /// The user took this item: its index in what was offered.
+    Took(u64),
+}
+
+@derive(Copy, Eq)
+pub enum Key { Up, Down, Enter, Tab, Escape }
+
+pub fn Menu.new() -> Menu {
+    Menu { mode: .Closed, commands: [], title: "", sessions: [], items: [], shown: [], index: 0, moved: false, start: .None }
+}
+
+pub fn Menu.choosing(m: Menu) -> bool { m.mode == .Choice || m.mode == .Sessions }
+pub fn Menu.active(m: Menu) -> bool { m.mode != .Closed }
+
+pub fn Menu.close(mut m: Menu) {
+    m.mode = .Closed
+    m.shown.clear()
+    m.items.clear()
+    m.sessions.clear()
+    m.index = 0
+    m.moved = false
+    m.start = .None
+}
+
+fn rank(item: Item, typed: str) -> Option<u64> {
+    let name = item.name.lower()
+    if name == typed { return .Some(0) }
+    if name.starts_with(typed) { return .Some(1) }
+    if name.contains(typed) { return .Some(2) }
+    if item.aliases.is_empty() && item.models.is_empty() { return .None }
+    let own = "$name ${item.aliases}"
+    let terms = label.words(typed)
+    if !terms.any({ t => !own.contains(t) }) { return .Some(3) }
+    if !terms.any({ t => !own.contains(t) && !item.models.contains(t) }) { return .Some(4) }
+    .None
+}
+
+/// Agrees with tui/filter.ts.
+fn filter(items: Vec<Item>, text: str) -> Vec<u64> {
+    let typed = text.lower()
+    let ranks = items.map { i => rank(i, typed) }
+    let out: Vec<u64> = []
+    for tier in 0..5u64 {
+        for i in 0..items.len() { if ranks[i] == .Some(tier) { out.push(i) } }
+    }
+    out
+}
+
+/// The prompt has a new text.
+pub fn Menu.change(mut m: Menu, text: str) {
+    m.moved = false
+    m.index = 0
+    match m.mode {
+        .Choice => m.shown = filter(m.items, text)
+        .Sessions => {
+            // These keep their order, and "fork 1" is one thing to look for.
+            let typed = label.plain(text.trim())
+            m.shown.clear()
+            for i in 0..m.sessions.len() { if label.plain(m.sessions[i].search()).contains(typed) { m.shown.push(i) } }
+            if text.is_empty() { m.index = m.start ?? 0 }
+        }
+        _ => {
+            let command = text.starts_with("/") && !text[1..].contains("/") && !label.any(text, { c => label.is_space(c) })
+            m.shown = if command { filter(m.commands, text[1..]) } else { [] }
+            m.mode = if m.shown.is_empty() { .Closed } else { .Commands }
+        }
+    }
+}
+
+/// Without items the title says why.
+pub fn Menu.choose(mut m: Menu, title: str, move items: Vec<Item>) {
+    m.close()
+    m.mode = .Choice
+    m.title = title.clone()
+    m.items = move items
+    m.change("")
+}
+
+/// Typing goes on in the prompt and closes it.
+pub fn Menu.pop_up(mut m: Menu, title: str, move items: Vec<Item>) {
+    m.close()
+    m.mode = .Popup
+    m.title = title.clone()
+    for i in 0..items.len() { m.shown.push(i) }
+    m.items = move items
+}
+
+/// Starts at the one used last that is not open now.
+pub fn Menu.browse(mut m: Menu, title: str, move all: Vec<sessions.Saved>) {
+    m.close()
+    m.mode = .Sessions
+    m.title = title.clone()
+    let best: Option<u64> = .None
+    for i in 0..all.len() {
+        if all[i].current { continue }
+        if best is .Some(b) && all[b].at >= all[i].at { continue }
+        best = .Some(i)
+    }
+    m.start = best
+    m.sessions = move all
+    m.change("")
+}
+
+/// Shows files. For the same text, stays on the row that the user moved to, or that a
+/// waiting key is for, and answers whether that row is still there.
+pub fn Menu.offer(mut m: Menu, paths: Vec<str>, waiting: bool) -> bool {
+    if m.choosing() { return true }
+    let kept: Option<str> = if (m.moved || waiting) && m.mode == .Files && m.index < m.shown.len() { .Some(m.items[m.shown[m.index]].name.clone()) } else { .None }
+    if m.mode == .Files || !paths.is_empty() { m.close() }
+    if paths.is_empty() { return kept.is_none() }
+    m.mode = .Files
+    m.items = paths.map { p => Item.new(p, if p.ends_with("/") { "folder" } else { "" }) }
+    for i in 0..paths.len() { m.shown.push(i) }
+    let .Some(name) = kept else { return true }
+    let .Some(i) = paths.find_index({ p => p == name }) else { return false }
+    m.index = i
+    m.moved = true
+    true
+}
+
+/// What the filter leaves, best first.
+pub fn Menu.names(m: Menu) -> Vec<str> { m.shown.map { i => m.items[i].name.clone() } }
+
+/// Whether this is still a row to take.
+pub fn Menu.has(m: Menu, i: u64) -> bool { i < m.items.len() }
+
+pub fn Menu.path(m: Menu, i: u64) -> str { m.items[i].name.clone() }
+
+pub fn Menu.press(mut m: Menu, key: Key, text: str) -> Answer {
+    if m.mode == .Closed { return .None }
+    if key == .Escape {
+        let filter = m.choosing()
+        m.close()
+        return if filter { .Dismissed } else { .Done }
+    }
+    let n = m.shown.len()
+    if key == .Up || key == .Down {
+        if n > 0 { m.index = (m.index + if key == .Up { n - 1 } else { 1 }) % n }
+        m.moved = true
+        return .Done
+    }
+    if n == 0 { return .Done }
+    let i = m.shown[m.index]
+    match m.mode {
+        .Files | .Popup => .Took(i)
+        .Choice => if key == .Tab { .Text(m.items[i].name.clone()) } else { .Took(i) }
+        .Sessions => if key == .Tab { .Text(m.sessions[i].search()) } else { .Took(i) }
+        _ => {
+            let name = m.commands[i].name.clone()
+            let unsure = !m.moved && text != "/$name" && name != "help"
+            m.close()
+            if key == .Tab || unsure { .Text("/$name ") } else { .Run("/$name") }
+        }
+    }
+}
+
+/// One line of the list. `item` is what a click on it takes.
+pub struct Row { pub bright: str, pub faint: str, pub selected: bool, pub item: Option<u64>, pub swatch: Option<u32> = .None }
+
+fn note(text: str) -> Row { Row { bright: "", faint: text.clone(), selected: false, item: .None } }
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+pub fn Menu.rows(m: Menu, width: u64, height: u64) -> Vec<Row> {
+    if m.mode == .Closed { return [] }
+    let limit = std.num.max(less(height, 7), 1)
+    let out: Vec<Row> = []
+    let titled = m.choosing() || m.mode == .Popup
+    if titled { out.push(Row { bright: " ${m.title}", faint: "", selected: false, item: .None }) }
+    let detail: Vec<str> = if m.mode == .Sessions && m.index < m.shown.len() { sessions.detail(m.sessions[m.shown[m.index]], less(width, 1)) } else { [] }
+    let count = std.num.clamp(less(limit, out.len() + 1 + detail.len()), 1, 8)
+    let first = std.num.min(less(m.index, count / 2), less(m.shown.len(), count))
+    let end = std.num.min(first + count, m.shown.len())
+    let names: Vec<str> = []
+    if m.mode != .Sessions {
+        for i in first..end {
+            let item = if m.mode == .Commands { m.commands[m.shown[i]].clone() } else { m.items[m.shown[i]].clone() }
+            names.push(match m.mode {
+                .Files => label.cut_path(item.name, less(width, if item.description.is_empty() { 5 } else { 11 }))
+                .Commands => "/${item.name}"
+                _ => item.name.clone()
+            })
+        }
+    }
+    let widest: u64 = 0
+    for n in names { widest = std.num.max(widest, label.width(n)) }
+    let pad = std.num.min(width / 2, widest + 3)
+    let listed = m.shown.map { i => if m.mode == .Sessions { m.sessions[i].clone() } else { sessions.Saved.none() } }
+    let digits: u64 = 0
+    for s in m.sessions { digits = std.num.max(digits, s.short.len()) }
+    for i in first..end {
+        let at = m.shown[i]
+        let (bright, faint) = if m.mode == .Sessions {
+            sessions.row(m.sessions[at], listed, digits, less(width, 3))
+        } else {
+            let name = names[i - first].clone()
+            let gap = std.text.repeat(" ", std.num.max(less(pad, label.width(name)), 2))
+            ("$name$gap", if m.mode == .Commands { m.commands[at].description.clone() } else { m.items[at].description.clone() })
+        }
+        let selected = i == m.index
+        out.push(Row { bright: if selected { " ❯ $bright" } else { "   $bright" }, faint, selected, item: .Some(at), swatch: if m.mode == .Choice { m.items[at].swatch } else { .None } })
+    }
+    for d in detail { out.push(note(" $d")) }
+    if m.shown.is_empty() {
+        // While a list loads, or without one, the title says so.
+        let none = m.mode == .Choice && m.items.is_empty()
+        out.push(note(if none { " Esc to cancel" } else { " No matches · Esc to cancel" }))
+    } else if m.shown.len() > count {
+        out.push(note("   ${m.index + 1} of ${m.shown.len()} · ↑↓ for more"))
+    } else if titled {
+        out.push(note(" ↑↓ move · enter ${if m.start.is_some() { "open" } else { "select" }} · esc cancel"))
+    }
+    out.truncate(limit)
+    for r in mut out {
+        r.bright = label.cut(r.bright, width)
+        r.faint = label.cut(r.faint, less(width, label.width(r.bright) + if r.swatch.is_some() { 3 } else { 0 }))
+    }
+    out
+}

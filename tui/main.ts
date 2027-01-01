@@ -31,6 +31,7 @@ import { repeatAnswer } from "../src/config/trusted.ts";
 import { askTrust } from "./trust-dialog.ts";
 import { readBoot } from "./restart.ts";
 import { prepare } from "../src/config/launch.ts";
+import { launchWasm, wasmFlag } from "./wasm-launch.ts";
 
 const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
 // A profile chosen for this launch may be missing from the next one.
@@ -233,7 +234,9 @@ async function confirmIsolation(error: HandFlagConflict) {
 const lostDraft =
   "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
 const boot = readBoot();
-const args = process.argv.slice(2);
+const given = process.argv.slice(2);
+const wasm = given.includes(wasmFlag);
+const args = given.filter((arg) => arg !== wasmFlag);
 if (args.length === 1 && args[0] === "--version") {
   console.log(`pi-hand ${pkg.version}`);
 } else if (args.length === 1 && args[0] === "--doctor") {
@@ -259,7 +262,7 @@ if (args.length === 1 && args[0] === "--version") {
 } else {
   const chosen = await settle();
   if (chosen && process.stdin.isTTY && process.stdout.isTTY) {
-    await interactive(chosen.pin);
+    await (wasm ? preview(chosen.pin) : interactive(chosen.pin));
   } else if (chosen) {
     console.error("pi-hand requires an interactive terminal.");
     process.exitCode = 1;
@@ -281,6 +284,14 @@ async function settle() {
     );
     process.exitCode = 1;
     return undefined;
+  }
+}
+async function preview(pin?: string) {
+  try {
+    await launchWasm(args, pin);
+  } catch (error) {
+    console.error(clean(String(error)));
+    process.exitCode = 1;
   }
 }
 async function interactive(pin?: string) {

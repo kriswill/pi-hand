@@ -1,0 +1,15 @@
+/// Text goes in and comes out, a line for each question.
+namespace wasm_check
+
+@export("check_lists")
+pub fn check_lists(input: [u8], mut output: [u8]) -> u32 { reply(client.check_lists(std.text.from_utf8_lossy(input)), mut output) }
+
+@export("check_frames")
+pub fn check_frames(input: [u8], mut output: [u8]) -> u32 { reply(client.check_frames(std.text.from_utf8_lossy(input)), mut output) }
+
+/// If the answer is longer than `output`, it is not written: ask again with that much room.
+fn reply(text: str, mut output: [u8]) -> u32 {
+    let bytes = std.bytes.of_str(text)
+    if bytes.len() <= output.len() { for i in 0..bytes.len() { output[i] = bytes[i] } }
+    bytes.len().to_u32()
+}

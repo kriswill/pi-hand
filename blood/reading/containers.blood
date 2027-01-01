@@ -1,0 +1,180 @@
+/// What a line of Markdown stands in: quotes and items of lists, in the order in which CommonMark
+/// goes through them. Only for copies. The screen follows Pi's reader instead.
+namespace reading
+
+/// `Item`: the columns before its text, from where the item itself may start.
+@derive(Copy, Eq)
+enum Holds { Quote, Item(u64) }
+
+/// What is left of a line, with its white space as spaces, and the column where that starts.
+struct Rest { text: str, column: u64 }
+
+fn Rest.of(s: str, column: u64) -> Rest {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && (s.byte(at) == ' ' || s.byte(at) == '\t') {
+        n += if s.byte(at) == ' ' { 1 } else { 4 - (column + n) % 4 }
+        at += 1
+    }
+    Rest { text: "${std.text.repeat(" ", n)}${s[at..]}", column }
+}
+
+fn Rest.lead(r: Rest) -> u64 {
+    let n: u64 = 0
+    while n < r.text.len() && r.text.byte(n) == ' ' { n += 1 }
+    n
+}
+
+/// Over spaces and marks, which take one column each.
+fn Rest.skip(r: Rest, n: u64) -> Rest { Rest.of(r.text[n..], r.column + n) }
+
+/// What stands in it, or None if the line does not go on with it.
+fn Rest.inside(r: Rest, h: Holds) -> Option<Rest> {
+    let n = r.lead()
+    match h {
+        .Quote => {
+            if n > 3 || n == r.text.len() || r.text.byte(n) != '>' { return .None }
+            let after = r.skip(n + 1)
+            .Some(if after.text.starts_with(" ") { after.skip(1) } else { after })
+        }
+        .Item(width) => if n == r.text.len() { .Some(r.skip(std.num.min(n, width))) } else if n >= width { .Some(r.skip(width)) } else { .None }
+    }
+}
+
+/// The item that starts there, what is left after its mark, and whether it may do so in the middle of a paragraph: `2.` there is
+/// only a number.
+fn Rest.item(r: Rest) -> Option<(Holds, bool, Rest)> {
+    let n = r.lead()
+    let to = n
+    while to < r.text.len() && to < n + 9 && std.text.is_ascii_digit(r.text.byte(to)) { to += 1 }
+    if to == r.text.len() { return .None }
+    let c = r.text.byte(to)
+    if !(if to > n { c == '.' || c == ')' } else { c == '-' || c == '*' || c == '+' }) { return .None }
+    if to + 1 < r.text.len() && r.text.byte(to + 1) != ' ' && r.text.byte(to + 1) != '\t' { return .None }
+    let after = r.skip(to + 1)
+    let gap = after.lead()
+    let empty = gap == after.text.len()
+    // More than four are the start of code in it.
+    let space = if empty || gap > 4 { 1 } else { gap }
+    .Some((.Item(to + 1 + space), !empty && (to == n || r.text[n..to] == "1"), after.skip(std.num.min(space, gap))))
+}
+
+/// `* * *` and the like: a line across, and no list.
+fn is_across(line: str) -> bool {
+    let t = line.replace(" ", "")
+    t.len() >= 3 && (t.byte(0) == '*' || t.byte(0) == '-' || t.byte(0) == '_') && label.trim_marks(t, t[..1].clone()).is_empty()
+}
+
+/// The line below a paragraph that makes it a heading. One dash is enough.
+fn is_underline(text: str) -> bool {
+    let t = std.text.trim_end(text)
+    label.trim_marks(t, "-").is_empty() || label.trim_marks(t, "=").is_empty()
+}
+
+/// Such a line, and not one across.
+fn makes_heading(text: str) -> bool { !label.is_blank(text) && is_underline(text) && !is_across(text) }
+
+fn is_heading(text: str) -> bool {
+    let n: u64 = 0
+    while n < text.len() && text.byte(n) == '#' { n += 1 }
+    n > 0 && n < 7 && (n == text.len() || text.byte(n) == ' ')
+}
+
+/// What a line needs to stand in all of these.
+fn before_text(holds: Vec<Holds>) -> str {
+    let out = ""
+    for h in holds { out.push(match h { .Quote => "> ", .Item(width) => std.text.repeat(" ", width) }) }
+    out
+}
+
+/// What is left of a line in all of these, and whether it leaves one of them.
+fn inside_all(line: str, holds: Vec<Holds>) -> (Rest, bool) {
+    let r = Rest.of(line, 0)
+    for h in holds { if r.inside(h) is .Some(x) { r = x } else { return (r, true) } }
+    (r, false)
+}
+
+/// The same words, without what starts a list, a quote or the like.
+fn literal(text: str) -> str {
+    let n: u64 = 0
+    while n < text.len() && std.text.is_ascii_digit(text.byte(n)) { n += 1 }
+    "${text[..n]}\\${text[n..]}"
+}
+
+/// The line after a formula that becomes a block. It may have gone on with the paragraph of the
+/// formula, and then needs its place and its meaning without that. None if it cannot have them.
+fn after_block(line: str, holds: Vec<Holds>) -> Option<str> {
+    let (r, left) = inside_all(line, holds)
+    let n = r.lead()
+    if n == r.text.len() { return .Some(line.clone()) }
+    let text = r.text[n..].clone()
+    let fence = opens_fence(text) || is_tag("$text ", 0, "<pre")
+    let starts = is_across(text) || text.starts_with(">") || is_heading(text)
+    let item = r.item()
+    if n >= 4 {
+        if fence { return .None }
+        return .Some("${before_text(holds)}${if starts || item.is_some() || is_underline(text) { literal(text) } else { text }}")
+    }
+    if starts || fence { return .Some(line.clone()) }
+    // It made a heading of the formula, and is only a sign now.
+    if is_underline(text) && !left { return .Some("${before_text(holds)}${literal(text)}") }
+    if item is .Some(x) { return .Some(if left || x.1 { line.clone() } else { "${line[..line.len() - text.len()]}${literal(text)}" }) }
+    .Some(if left { "${before_text(holds)}$text" } else { line.clone() })
+}
+
+/// The formula by itself that starts there: how many lines it takes, and what it says if it can
+/// stand in a block. None if it has no end in its paragraph.
+fn formula_inside(lines: Vec<str>, i: u64, holds: Vec<Holds>, first: str) -> Option<(u64, Option<str>)> {
+    let close = if first.starts_with("$$$$") { "$$$$" } else { "\\]" }
+    let body = ""
+    let blank = false
+    for n in 0..std.num.min(lines.len() - i, TALLEST) {
+        let line = first[2..].clone()
+        if n > 0 {
+            let (r, left) = inside_all(lines[i + n], holds)
+            line = r.text.clone()
+            let text = label.trim_start(line)
+            let empty = text.is_empty()
+            if opens_fence(label.trim_start(text.replace(">", ""))) || is_heading(text) || is_across(text) || (line.contains("|") && is_delimiter_row(line)) { return .None }
+            // From the edge it goes on with a line, and with nothing else.
+            if left && (empty || blank || text.starts_with(">") || r.item().is_some()) { return .None }
+            if blank && r.lead() >= 4 { return .None }
+            // A blank line stands only next to its marks. Two dollars end with their paragraph, since
+            // these can also be the end of another formula.
+            if empty && close == "$$$$" { return .None }
+            if blank && !empty && !label.is_blank(body) && !text.starts_with(close) { return .None }
+            blank = empty
+            body.push("\n")
+        }
+        if close == "$$$$" && is_prose(line) { return .None }
+        if closing(line, close, 0) is .Some(end) {
+            body.push(line[..end])
+            let tex = label.trim(body).clone()
+            if tex.is_empty() { return .None }
+            let after = label.trim(line[end + 2..]).clone()
+            // The end of a sentence may be a part of it.
+            if after.len() == 1 && ".,;:!?".contains(after) { tex.push(after) } else if !after.is_empty() { return .Some((n + 1, .None)) }
+            return .Some((n + 1, .Some(tex)))
+        }
+        // Two dollars also stand in a sentence.
+        if n == 0 && close == "$$$$" && !label.is_blank(line) && !like_math(line) { return .None }
+        body.push(line)
+    }
+    .None
+}
+
+/// Three words in a row, as no formula has them outside of a command.
+fn is_prose(s: str) -> bool {
+    if s.contains("\\") { return false }
+    let run: u64 = 0
+    for w in s.split(" ") {
+        let word = w.clone()
+        for sign in ["(", ")", ",", ".", ":", ";", "?", "!", "*"] { word = word.replace(sign, "") }
+        run = if (word.len() > 1 || word == "a") && !label.any(word, { c => c > 127 || !std.text.is_ascii_alpha(c.to_u8()) }) { run + 1 } else { 0 }
+        if run == 3 { return true }
+    }
+    false
+}
+
+/// More lines than that no formula has.
+const TALLEST: u64 = 200

@@ -1,0 +1,193 @@
+/// Must agree with tui/at-files.ts and tui/at-list.ts: tests/wasm-lists.ts compares
+/// them.
+namespace files
+
+/// Paths relative to the project. Folders end with "/", on Windows too.
+@derive(Eq)
+pub struct Name { pub path: str, pub key: str }
+
+/// In the order of `ordered`. `nested` are the repositories inside this one.
+@derive(Eq)
+pub struct Listing { pub names: Vec<Name>, pub nested: Vec<str> }
+
+pub fn Listing.empty() -> Listing { Listing { names: [], nested: [] } }
+
+/// As JavaScript counts: a character outside the basic plane is two.
+fn units(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+
+struct Sized { units: u64, path: str }
+
+/// Shortest first, then by the alphabet, each one once.
+pub fn ordered(paths: Vec<str>) -> Vec<Name> {
+    let sized = Vec.with_capacity<Sized>(paths.len())
+    for path in paths { sized.push(Sized { units: units(path), path: path.clone() }) }
+    sized.sort_by { a, b => if a.units == b.units { a.path.cmp(b.path) } else { a.units.cmp(b.units) } }
+    let out = Vec.with_capacity<Name>(sized.len())
+    for s in sized {
+        if out.is_empty() || out[out.len() - 1].path != s.path { out.push(Name { path: s.path.clone(), key: label.plain(s.path) }) }
+    }
+    out
+}
+
+/// The folder that holds `path`, or 0 for the project itself.
+fn parent(path: str) -> u64 {
+    let end: u64 = 0
+    if path.len() > 1 { for i in 0..(path.len() - 1) { if path.byte(i) == '/' { end = i + 1 } } }
+    end
+}
+
+/// Shells and Pi's tools would read a project folder "~" as the home folder.
+pub fn listed(paths: Vec<str>, nested: Vec<str>) -> Listing {
+    Listing { names: ordered(paths.filter { p => p != "~" && !p.starts_with("~/") }), nested: nested.clone() }
+}
+
+const LIMIT: u64 = 30
+
+fn letters_in_order(key: str, typed: str) -> bool {
+    let at: u64 = 0
+    for c in typed.chars() {
+        let one = ""
+        one.push_scalar(c)
+        match try key.find_from(one, at) {
+            .Ok(i) => at = i + one.len()
+            .Err(_) => return false
+        }
+    }
+    true
+}
+
+/// How well a path matches: its start, its name's start, inside the name, inside the
+/// path, then the letters in order.
+fn tier(key: str, typed: str) -> Option<u64> {
+    if key.starts_with(typed) { return .Some(0) }
+    let name = key[parent(key)..]
+    if name.starts_with(typed) { return .Some(1) }
+    if name.contains(typed) { return .Some(2) }
+    if key.contains(typed) { return .Some(3) }
+    if letters_in_order(key, typed) { .Some(4) } else { .None }
+}
+
+/// The best matches for `rest` in the folder `base`. A folder is a border: after "src/"
+/// only what is in it matches.
+pub fn find(names: Vec<Name>, base: str, rest: str) -> Vec<str> {
+    let wanted = label.plain(base)
+    let folder: Option<u64> = .None
+    if !base.is_empty() {
+        for i in 0..names.len() {
+            if names[i].path == base { folder = .Some(i); break }
+            if folder.is_none() && names[i].key == wanted { folder = .Some(i) }
+        }
+    }
+    let (inside, path, key) = match folder {
+        .Some(i) => (true, names[i].path.clone(), names[i].key.clone())
+        .None => (false, "", "")
+    }
+    // An unknown folder is only text to look for.
+    let typed = label.plain(if inside || base.is_empty() { rest } else { "$base$rest" })
+    let tiers: Vec<Vec<str>> = [[], [], [], [], []]
+    for n in names {
+        if inside && (n.path.len() == path.len() || !n.path.starts_with(path)) { continue }
+        if tier(n.key[std.num.min(key.len(), n.key.len())..], typed) is .Some(t) {
+            if tiers[t].len() < LIMIT { tiers[t].push(n.path.clone()) }
+            if t == 0 && tiers[0].len() == LIMIT { break }
+        }
+    }
+    let out: Vec<str> = []
+    for t in tiers { for p in t { if out.len() < LIMIT { out.push(p.clone()) } } }
+    out
+}
+
+/// Where to look for what was typed. With `dir`, that one folder is read: it is outside
+/// the project, or in a repository inside it.
+pub struct Place { pub typed: str, pub base: str, pub dir: Option<str> }
+
+fn drive(s: str) -> bool { s.len() > 2 && std.text.is_ascii_alpha(s.byte(0)) && s[1..].starts_with(":/") }
+
+fn climbs(base: str) -> bool {
+    for part in base.split("/") {
+        if part == ".." { return true }
+        if part.is_empty() { return false }
+    }
+    false
+}
+
+pub fn place(raw: str, cwd: str, home: str, nested: Vec<str>, windows: bool) -> Place {
+    let typed = if windows { raw.replace("\\", "/") } else { raw.clone() }
+    let start: u64 = 0
+    while typed[start..].starts_with("./") { start += 2 }
+    // "./~" is a file in the project.
+    if start > 0 && (typed[start..] == "~" || typed[start..].starts_with("~/")) { start -= 2 }
+    typed = typed[start..].clone()
+    let end: u64 = 0
+    for i in 0..typed.len() { if typed.byte(i) == '/' { end = i + 1 } }
+    let base = typed[..end].clone()
+    let at_home = base.starts_with("~/")
+    let rooted = if at_home { base[1..].clone() } else { base.clone() }
+    let outside = (rooted.starts_with("/") && !rooted.starts_with("//")) || climbs(base) || (windows && drive(base)) || nested.any({ n => label.plain(base).starts_with(label.plain(n)) })
+    let flavor: std.path.PathFlavor = if windows { .Windows } else { .Posix }
+    let (root, inside) = if at_home { (home.clone(), base[2..].clone()) } else { (cwd.clone(), base.clone()) }
+    Place { typed, base, dir: if outside { .Some(std.path.normalize_in(flavor, std.path.join_in(flavor, root, inside))) } else { .None } }
+}
+
+/// `before` is the draft up to the `@`, `typed` what follows up to the cursor.
+@derive(Eq)
+pub struct Token { pub before: str, pub quote: bool, pub typed: str }
+
+fn opens(c: u32) -> bool {
+    label.is_space(c) || c == '"' || c == '\'' || c == '`' || c == '<' || label.is_opening(c) || label.any("，。、；：！？", { x => x == c })
+}
+
+fn unbroken(s: str, quoted: bool) -> bool {
+    for c in s.chars() { if c == '"' || (if quoted { c == '\n' } else { label.is_space(c) }) { return false } }
+    true
+}
+
+/// The `@` that the cursor is in. An `@` inside a word, as in an address, is not one.
+pub fn token(text: str) -> Option<Token> {
+    let at: u64 = 0
+    // The start of the text is the start of a word.
+    let before: std.text.Char = 0x20
+    while at < text.len() {
+        let next = std.text.decode_char(text, at)
+        if next.c == '@' && opens(before) {
+            let rest = text[at + 1..]
+            let quote = rest.starts_with("\"")
+            let typed = if quote { rest[1..] } else { rest }
+            if unbroken(typed, quote) { return .Some(Token { before: text[..at].clone(), quote, typed: typed.clone() }) }
+        }
+        before = next.c
+        at += next.len
+    }
+    .None
+}
+
+/// The user opened a quote right before the `@`, and closes it.
+pub fn in_quotes(before: str) -> bool { before.ends_with("\"") || before.ends_with("'") }
+
+/// The folder taken last: its `@` is gone, but the user can go on in it or above it, as
+/// if typed after the `@`.
+pub fn go_on(text: str, before: str, quote: bool) -> Option<Token> {
+    let start = if quote { "$before\"" } else { before.clone() }
+    if !text.starts_with(start) { return .None }
+    let typed = text[start.len()..]
+    let open = in_quotes(before)
+    if !typed.contains("/") && !typed.contains("\\") { return .None }
+    for c in typed.chars() {
+        let ends = c == '"' || (if quote { false } else if open { c == '\'' || c == '\n' } else { label.is_space(c) })
+        if ends { return .None }
+    }
+    .Some(Token { before: before.clone(), quote, typed: typed.clone() })
+}
+
+/// Pi's rules: a path must not read as "!" or "/command". Here any absolute path that
+/// starts the prompt would.
+pub fn path_text(path: str, t: Token) -> str {
+    let text = if path.starts_with("!") { "./$path" } else { path.clone() }
+    let command = text.starts_with("/") && (label.is_blank(t.before) || (text.len() > 1 && !text[1..].contains("/")))
+    let special = command || label.any(text, { c => label.is_space(c) || label.is_punctuation(c) })
+    if (t.quote || special) && !in_quotes(t.before) { "\"$text\"" } else { text }
+}

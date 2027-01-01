@@ -1,0 +1,72 @@
+/// Live reload of the client itself, for `bun start --wasm`. scripts/dev-wasm.ts
+/// watches the sources, builds, and starts the next client. It says so on file 3, and
+/// hears on the error output what to go on with.
+namespace client
+
+/// The parent's lines on the error output start with it. Everything else there is for the
+/// user.
+const MARK: str = "\x1epi-hand "
+
+/// So long after the last key, the user is not in the middle of a word.
+const PAUSE: u64 = 700_000_000
+/// Now and then, look whether the user has paused.
+const EAR: u64 = 200_000_000
+
+/// What the parent says: the draft from before, that a build is ready, or that it failed.
+fn heed(mut a: App, line: str) {
+    let c = std.json.Cursor.new(line)
+    match string(c, "type") {
+        "draft" => if a.editor.is_empty() { set_prompt(mut a, string(c, "text")) }
+        "note" => tell(mut a, string(c, "text"))
+        "failed" => {
+            a.reload = .None
+            fault(mut a, "Build failed. This client goes on. Fix the code and save again.\n${string(c, "text")}")
+        }
+        "ready" => a.reload = .Some(string(c, "text"))
+        _ => {}
+    }
+}
+
+/// What a reload waits for, or None if it can start now.
+fn reload_waits(a: App) -> Option<str> {
+    if a.chat.asked.is_some() { return .Some("answer the question") }
+    if !a.chat.staged.is_empty() { return .Some("/detach the images") }
+    if keeps_file(a) { return .Some("/discard of the checkpoint") }
+    if a.offered.is_some() || a.loading > 0 || a.pasting.is_some() { return .Some("finish the paste") }
+    if a.menu.active() { return .Some("close the list") }
+    if !a.chat.held.is_empty() { return .Some("/recover the held draft") }
+    if a.ended.is_none() {
+        if a.chat.shell.is_some() { return .Some("the shell") }
+        if a.chat.busy() { return .Some("the run") }
+        if a.queue.total() > 0 { return .Some("the waiting prompts") }
+        if !a.chat.ready && !a.chat.failed { return .Some("the session") }
+    }
+    if a.queue.pending() { return .Some("the waiting prompts") }
+    if a.now < a.touched + PAUSE { return .Some("a pause in typing") }
+    .None
+}
+
+/// After every change: ends the client if the next one is ready and nothing would be lost.
+pub fn reload_now(mut a: App, next: tui.Action) -> tui.Action {
+    if next == .Quit || a.reload.is_none() || reload_waits(a).is_some() { return next }
+    a.leaving = .Reload
+    .Quit
+}
+
+/// What the last change has to say to the parent, a line each.
+pub fn for_parent(mut a: App) -> Vec<str> {
+    if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }
+    if !a.trust.is_empty() && !a.told_trust && a.dev { a.for_parent.push("{\"trust\":${std.json.encode<str>(a.trust)}}") }
+    std.mem.take(mut a.for_parent).map { line => "$MARK$line" }
+}
+
+/// When to look again whether the user has paused, or 0.
+pub fn reload_at(a: App) -> u64 { if a.reload.is_some() { a.now + EAR } else { 0 } }
+
+/// For the parent: the session and the draft to go on with. A session without a message
+/// has no file yet, so there is nothing to open again.
+fn handover(a: App) -> str {
+    let empty = a.chat.silent()
+    let file = if empty { "" } else { a.chat.place.file.clone() }
+    "$MARK{\"type\":\"again\",\"known\":${!a.chat.place.id.is_empty()},\"file\":${std.json.encode<str>(file)},\"draft\":${std.json.encode<str>(a.editor.text())}}"
+}

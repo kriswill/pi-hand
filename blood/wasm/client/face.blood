@@ -1,0 +1,249 @@
+/// One client between two calls. The launcher feeds it with keys, with what Pi says and with
+/// the time, and does what it asks for. The layout of a message is in `Said` and `Heard`.
+namespace wasm_client
+
+pub struct Face {
+    app: client.App,
+    rt: tui.Runtime<client.Msg>,
+    lines: pi.Lines,
+    /// For the launcher: a kind, a length and that many bytes, again and again.
+    out: std.bytes.Bytes,
+    /// Where Pi saves this project's sessions.
+    sessions_at: str,
+    /// What the launcher still works on, by number.
+    asked: std.Map<u64, client.Ask>,
+    next: u64,
+    /// The terminal's real size. Another viewer of it may tell of its own.
+    cols: u16,
+    rows: u16,
+    wake: u64,
+    over: bool,
+    /// Pi has said what cannot be read. Nothing after that counts.
+    broken: bool,
+}
+
+/// What a launcher gets. SCREEN and PI are bytes as they are, the others JSON.
+@derive(Copy)
+enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving, Modes, Stop, Parent }
+
+fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8, .Modes => 9, .Stop => 10, .Parent => 11 } }
+
+fn say(mut f: Face, what: Said, bytes: [u8]) {
+    if bytes.is_empty() { return }
+    f.out.push_byte(tag(what))
+    f.out.push_u32_le(bytes.len().to_u32())
+    f.out.push_bytes(bytes)
+}
+
+/// Bytes for the terminal. The encoder goes down a row with a line feed. Node and Bun leave the
+/// terminal so that it also goes to the first column then.
+fn show(mut f: Face, bytes: [u8]) {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 64)
+    let from: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] != '\n' { continue }
+        out.push_bytes(bytes[from..i])
+        out.push_str("\x1b[B")
+        from = i + 1
+    }
+    out.push_bytes(bytes[from..])
+    say(mut f, .Screen, out.view_of())
+}
+
+fn say_text(mut f: Face, what: Said, text: str) { say(mut f, what, std.bytes.of_str(text)) }
+
+/// What the client's last change left to do.
+fn settle(mut f: Face) {
+    if !f.over { client.want_pictures(mut f.app) }
+    for ask in std.mem.take(mut f.app.asks) {
+        if client.refused(mut f.app, ask) { continue }
+        f.next += 1
+        let id = f.next
+        match client.wanted(ask) {
+            .Some(request) => say_text(mut f, .Draw, request)
+            .None => {
+                say_text(mut f, .Ask, "{\"id\":$id,\"ask\":${client.request(f.app, ask, f.sessions_at)}}")
+                f.asked.insert(id, ask.clone())
+            }
+        }
+    }
+    for id in f.asked.keys() {
+        if (try f.asked.get(id)).ok() is .Some(ask) && client.given_up(f.app, ask) {
+            let _ = f.asked.remove(id)
+            say_text(mut f, .Ask, "{\"id\":$id,\"ask\":{\"type\":\"stop\"}}")
+        }
+    }
+    if f.over { client.forget_pictures(mut f.app) } else if !f.app.places_late() { client.place_pictures(mut f.app) }
+    if !f.over { f.app.chat.sample() }
+    for line in std.mem.take(mut f.app.chat.outbox) { say_text(mut f, .Pi, "$line\n") }
+    for line in client.for_parent(mut f.app) { say_text(mut f, .Parent, "$line\n") }
+    client.tell_terminal(mut f.app, f.over)
+    write_now(mut f)
+    if !f.app.trust.is_empty() && !f.app.told_trust {
+        f.app.told_trust = true
+        let trust = f.app.trust.clone()
+        say_text(mut f, .Trust, trust)
+    }
+    f.wake = client.next_wake(mut f.app)
+    let look = client.reload_at(f.app)
+    if look != 0 && (f.wake == 0 || look < f.wake) { f.wake = look }
+    if f.over { say_text(mut f, .Leaving, client.farewell(f.app)) }
+}
+
+fn write_now(mut f: Face) {
+    let bytes = std.mem.replace(mut f.app.for_terminal, std.bytes.Bytes.new())
+    show(mut f, bytes.view_of())
+}
+
+fn after(mut f: Face, action: tui.Action) {
+    let next = client.reload_now(mut f.app, action)
+    if next == .Quit { f.over = true }
+    settle(mut f)
+    if next == .Redraw { f.rt.mark_dirty() }
+}
+
+fn tell(mut f: Face, move msg: client.Msg) {
+    if f.over { return }
+    let next = client.update(mut f.app, move msg)
+    after(mut f, next)
+}
+
+/// Draws what has changed.
+fn paint(mut f: Face) {
+    // The terminal belongs to the shell again.
+    if f.over { return }
+    modes(mut f)
+    if !f.rt.is_dirty() { return }
+    let _ = f.rt.render(f.app.now) { mut v => client.draw(mut f.app, mut v) }
+    let wakes = client.frame_drawn(mut f.app)
+    if f.app.places_late() { write_now(mut f) }
+    let frame = std.mem.replace(mut f.rt.out, std.bytes.Bytes.new())
+    show(mut f, frame.view_of())
+    if client.ask_gates(mut f.app) {
+        write_now(mut f)
+        wakes = true
+    }
+    if wakes || f.rt.is_dirty() { f.wake = std.num.max(f.app.now, 1) }
+}
+
+/// What the terminal has answered that it can do, as `terminal.Host.apply` switches it on.
+fn modes(mut f: Face) {
+    let want = f.rt.modes.want & (255u8 ^ f.rt.modes.preexisting)
+    f.rt.modes.want = 0
+    if want == 0 { return }
+    let on = std.bytes.Bytes.new()
+    if want & 1 != 0 { on.push_str("\x1b[>${f.rt.modes.kitty}u\x1b[?u") }
+    if want & 2 != 0 { on.push_str("\x1b[?1016h\x1b[?1016$$p") }
+    if want & 4 != 0 { on.push_str("\x1b[?2031h") }
+    if want & 8 != 0 { on.push_str("\x1b]11;?\x1b\\") }
+    if want & 16 != 0 { on.push_str("\x1b[?2027h") }
+    f.rt.modes.on |= want & 23
+    f.rt.modes.tried |= want & 23
+    say(mut f, .Modes, on.view_of())
+}
+
+fn typed(mut f: Face, bytes: [u8]) {
+    let events: Vec<terminal.Event> = []
+    f.rt.step_bytes(bytes, f.app.now, mut events)
+    for ev in events {
+        // A click means what is on the screen by now.
+        if f.rt.is_dirty() { paint(mut f) }
+        let hit = f.rt.route_event(ev)
+        if ev is .Resize { cols, rows, .. } && f.cols != 0 && (cols != f.cols.to_u32() || rows != f.rows.to_u32()) {
+            f.rt.resize(f.cols, f.rows)
+            f.rt.mark_dirty()
+            continue
+        }
+        if hit is .Some(at) {
+            if f.rt.msg_at(at) is .Some(msg) { tell(mut f, move msg) }
+        } else {
+            let next = client.on_event(mut f.app, ev, f.rt.rx.view_of())
+            after(mut f, next)
+        }
+        if f.over { return }
+    }
+}
+
+fn fault(mut f: Face, why: str) {
+    f.broken = true
+    say_text(mut f, .Fault, why)
+}
+
+/// Bytes of Pi's output.
+fn heard(mut f: Face, bytes: [u8]) {
+    if f.broken { return }
+    let .Ok(records) = try f.lines.feed(bytes) else { return fault(mut f, "Pi sent text that is not UTF-8") }
+    for line in records {
+        match try pi.parse(line) {
+            .Ok(.Some(r)) => tell(mut f, .Record { kind: r.kind.clone(), line: r.line.clone() })
+            .Ok(.None) => {}
+            .Err(_) => return fault(mut f, "Pi sent a malformed record")
+        }
+    }
+}
+
+fn sized(mut f: Face, bytes: [u8]) {
+    if bytes.len() < 4 { return }
+    f.cols = std.bytes.load_u16_le(bytes, 0)
+    f.rows = std.bytes.load_u16_le(bytes, 2)
+    f.rt.resize(f.cols, f.rows)
+    f.rt.mark_dirty()
+}
+
+fn answered(mut f: Face, text: str) {
+    let .Some(d) = client.done_in(text) else { return }
+    let .Some(ask) = f.asked.remove(d.id) else { return }
+    client.done(mut f.app, ask, d)
+    after(mut f, .Redraw)
+}
+
+/// Kinds of what a launcher sends.
+const KEYS: u32 = 1
+const OUTPUT: u32 = 2
+const ENDED: u32 = 3
+const SIZE: u32 = 4
+const TICK: u32 = 5
+const DONE: u32 = 6
+const DRAWN: u32 = 7
+const RESUMED: u32 = 8
+const PARENT: u32 = 9
+
+fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
+    if f.over { return }
+    f.app.now = now
+    // An Escape by itself, once nothing has followed it in time. Before anything else: on a busy
+    // computer the next key can be here before TICK, and would make it Alt and that key.
+    if f.rt.keys.deadline != 0 && now >= f.rt.keys.deadline { typed(mut f, []) }
+    // It can have been the goodbye. The key after it must not answer what was asked then.
+    if f.over { return }
+    if kind == KEYS { typed(mut f, bytes) }
+    if kind == OUTPUT { heard(mut f, bytes) }
+    if kind == ENDED { tell(mut f, .Ended { reason: std.text.from_utf8_lossy(bytes) }) }
+    if kind == SIZE { sized(mut f, bytes) }
+    if kind == TICK {
+        if f.wake != 0 && now >= f.wake {
+            f.wake = 0
+            tell(mut f, .Alarm)
+        }
+    }
+    if kind == DONE { answered(mut f, std.text.from_utf8_lossy(bytes)) }
+    if kind == DRAWN && client.drawn_from(std.text.from_utf8_lossy(bytes)) is .Some(msg) { tell(mut f, move msg) }
+    if kind == PARENT { tell(mut f, .Parent { line: std.text.from_utf8_lossy(bytes) }) }
+    if kind == RESUMED {
+        // All of them went off with the stop, and the launcher has asked the terminal again.
+        f.rt.modes.want = 0
+        f.rt.modes.on = 0
+        f.rt.modes.preexisting = 0
+        f.rt.modes.tried = 0
+        f.rt.modes.pixels_ok = false
+        tell(mut f, .Resumed)
+    }
+    paint(mut f)
+    // After the frame, which belongs to the screen that goes.
+    if std.mem.replace(mut f.app.stops, false) && !f.over { say_text(mut f, .Stop, "{}") }
+    // The launcher writes it before anything else happens.
+    f.app.unwritten = false
+}
+
+/// When to send TICK, or 0.
+fn due(f: Face) -> u64 { f.rt.keys.wait_deadline(f.wake) }

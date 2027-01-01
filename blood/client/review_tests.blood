@@ -1,0 +1,222 @@
+/// What a review of questions, pictures and shell commands found.
+namespace client
+
+fn q_two(text: str) -> str { "\"title\":\"pi-hand:question-v1\",\"timeout\":60000,\"options\":[\"t\",\"{\\\"text\\\":\\\"$text\\\",\\\"choices\\\":[\\\"Stacked\\\",\\\"Split\\\"]}\"]" }
+fn withdraw(mut a: App) fails { pi.FrameError } { feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"s\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:question-v1\",\"statusText\":\"t\"}")? }
+
+test "withdrawn question then confirm starts at No" {
+    let a = ready()?
+    a.now = 1_000_000_000
+    asks(mut a, "select", q_two("Which?"))?
+    let _ = seen_at(mut a, 70, 20)
+    seen_by_user(mut a)
+    let _ = tap(mut a, '2')
+    withdraw(mut a)?
+    assert a.chat.asked.is_none()
+    confirm(mut a, "Delete everything", 0)?
+    let _ = seen_at(mut a, 60, 20)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert !a.chat.outbox[0].contains("\"confirmed\":true")
+}
+
+test "words for a question that is over do not go to the next" {
+    let a = ready()?
+    a.now = 1_000_000_000
+    asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"timeout\":60000,\"options\":[\"t\",\"{\\\"text\\\":\\\"Why?\\\"}\"]")?
+    let _ = seen_at(mut a, 70, 20)
+    type_in(mut a, "old words")
+    withdraw(mut a)?
+    asks(mut a, "input", "\"title\":\"Branch name?\"")?
+    assert !seen_at(mut a, 60, 20).contains("old words")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox.is_empty()
+}
+test "old alarm drops an unlimited question unanswered" {
+    let a = ready()?
+    a.now = 1_000_000_000
+    asks(mut a, "select", q_two("Which?"))?
+    let _ = seen_at(mut a, 70, 20)
+    withdraw(mut a)?
+    confirm(mut a, "Delete everything", 0)?
+    a.now += 61_000_000_000
+    let _ = update(mut a, .Alarm)
+    assert a.chat.asked.is_some() || !a.chat.outbox.is_empty()
+}
+
+test "cancelled load" {
+    let a = ready()?
+    from_clipboard(mut a)
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert a.loading == 0
+    set_prompt(mut a, "/image x.png")
+    assert !enter(mut a)
+    let _ = update(mut a, .Loaded { id: 1, look: false, owner: "s", found: .Ok(dot("clipboard")) })
+    let _ = update(mut a, .Loaded { id: 2, look: false, owner: "s", found: .Ok(dot("x.png")) })
+    assert a.chat.staged.len() == 1 && a.chat.staged[0].name == "x.png"
+}
+
+test "list open when the session is switched keeps pictures there" {
+    let a = ready()?
+    stage(mut a, dot("x.png"))
+    set_prompt(mut a, "/theme")
+    assert !enter(mut a) && a.menu.choosing()
+    a.chat.start()
+    let id = string(std.json.Cursor.new(a.chat.outbox[a.chat.outbox.len() - 1]), "id")
+    reply(mut a, id, "get_state", "{\"sessionId\":\"other\",\"model\":{\"id\":\"m\",\"provider\":\"p\",\"input\":[\"image\"]}}")?
+    assert a.chat.staged.is_empty() && a.chat.held.len() == 1
+}
+
+test "pictures of a handled prompt do not come back with another" {
+    let a = ready()?
+    a.chat.sees = true
+    stage(mut a, dot("x.png"))
+    set_prompt(mut a, "first")
+    let _ = enter(mut a)
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    reply(mut a, id, "prompt", "{\"disposition\":\"handled\"}")?
+    a.chat.ready = true
+    a.chat.outbox.clear()
+    set_prompt(mut a, "second")
+    let _ = enter(mut a)
+    assert !a.chat.outbox[0].contains("images")
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"prompt\",\"success\":false,\"error\":\"no\"}")?
+    assert a.chat.staged.is_empty()
+}
+
+fn last_row(mut a: App, w: u16, h: u16) -> str {
+    let t = tui.TestApp.new<Msg>(w, h)
+    t.draw { mut v => draw(mut a, mut v) }
+    t.draw { mut v => draw(mut a, mut v) }
+    t.row(h.to_u64() - 1).clone()
+}
+fn pic(mut a: App, w: u16, h: u16) {
+    // a thumbnail that is ready
+    a.width = w
+    a.height = h
+    a.pictures.push(Drawn { key: thumb_key(a) ?? 0, room: thumb_room(a), columns: 10, rows: 6, w: 100, h: 100, png: "AAAA", cells: [] })
+    a.canvas = Canvas { kitty: true, ..a.canvas }
+}
+
+test "offered path with a staged picture" {
+    let a = ready()?
+    for i in 0..40u64 { say(mut a, "assistant", "reply $i")? }
+    stage(mut a, dot("x.png"))
+    a.offered = .Some(Offered { path: "/a b.png", raw: "/a b.png", look: false })
+    let _ = seen_at(mut a, 80, 24)
+    assert last_row(mut a, 80, 24).contains("Nothing is opened")
+}
+
+test "offered path and a model question" {
+    let five = "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Which?\\\",\\\"choices\\\":[\\\"A1\\\",\\\"B2\\\",\\\"C3\\\",\\\"D4\\\",\\\"E5\\\"]}\"]"
+    for h in [24u16, 14, 12, 11, 10] {
+        let a = ready()?
+        for i in 0..40u64 { say(mut a, "assistant", "reply $i")? }
+        a.offered = .Some(Offered { path: "/a b.png", raw: "/a b.png", look: false })
+        asks(mut a, "select", five)?
+        let seen = seen_at(mut a, 80, h)
+        // All of it can be read, or it takes no answer.
+        assert if a.readable { seen.contains("E5") && seen.contains("number to choose") } else { seen.contains("Resize for feedback") }
+    }
+    let a = ready()?
+    a.offered = .Some(Offered { path: "/a b.png", raw: "/a b.png", look: false })
+    asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Which?\\\",\\\"choices\\\":[\\\"A1\\\",\\\"B2\\\",\\\"C3\\\",\\\"D4\\\",\\\"E5\\\"]}\"]")?
+    assert last_row(mut a, 80, 24).contains("The model waits")
+}
+
+test "thumbnail over the model question" {
+    let a = ready()?
+    stage(mut a, dot("x.png"))
+    pic(mut a, 80, 24)
+    let _ = seen_at(mut a, 80, 24)
+    asks(mut a, "select", q_two("Which?"))?
+    let s = spots(a)
+    assert s.is_empty()
+}
+
+test "list and thumbnail in a small window" {
+    let bad = ""
+    for h in 8..40u16 {
+        for lines in [1u64, 3, 8, 12] {
+        let a = ready()?
+        for i in 0..40u64 { say(mut a, "assistant", "reply $i")? }
+        stage(mut a, dot("x.png"))
+        pic(mut a, 80, h)
+        // the draft is several lines, and then a file list
+        a.editor.set_text(std.text.repeat("x\n", lines - 1))
+        if lines == 1 { a.editor.set_text("/")
+        a.menu.change("/") } else { a.menu.choose("t", items10().map { i => menu.Item.new("i$i", "") }) }
+        if !last_row(mut a, 80, h).contains("context") { bad.push(" $h/$lines") }
+        }
+    }
+    assert bad.is_empty()
+}
+
+test "choices are sent back as the model wrote them" {
+    let a = ready()?
+    asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Combien?\\\",\\\"choices\\\":[\\\"3\\u00a0000\\\",\\\"a  b\\\"]}\"]")?
+    let _ = seen_at(mut a, 80, 24)
+    seen_by_user(mut a)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox[0].contains("3\u{a0}000")
+}
+
+test "private stays private after a refresh" {
+    let a = ready()?
+    a.chat.run("date", "date", "Bash", true)
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    reply(mut a, id, "bash", "{\"output\":\"same\\n\",\"exitCode\":1,\"cancelled\":false,\"truncated\":false}")?
+    a.chat.outbox.clear()
+    a.chat.run("date", "date", "Bash", false)
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    reply(mut a, id, "bash", "{\"output\":\"same\\n\",\"exitCode\":0,\"cancelled\":false,\"truncated\":false}")?
+    a.chat.start()
+    let n = string(std.json.Cursor.new(a.chat.outbox[a.chat.outbox.len() - 1]), "id")
+    reply(mut a, n, "get_state", "{\"sessionId\":\"s\",\"model\":{\"id\":\"m\",\"provider\":\"p\"}}")?
+    for l in a.chat.outbox { if l.contains("get_messages") { n = string(std.json.Cursor.new(l), "id") } }
+    reply(mut a, n, "get_messages", "{\"messages\":[{\"role\":\"bashExecution\",\"command\":\"date\",\"output\":\"same\\n\",\"exitCode\":1,\"cancelled\":false,\"truncated\":false,\"excludeFromContext\":true},{\"role\":\"bashExecution\",\"command\":\"date\",\"output\":\"same\\n\",\"exitCode\":0,\"cancelled\":false,\"truncated\":false}]}")?
+    let kinds: Vec<bool> = []
+    for e in a.chat.entries { if e is .Ran { ran } { kinds.push(ran.private) } }
+    assert kinds == [true, false]
+}
+
+test "the hint goes when the shell ends" {
+    let a = ready()?
+    a.chat.run("sleep 1", "sleep 1", "Bash", false)
+    set_prompt(mut a, "hi")
+    let _ = enter(mut a)
+    reply(mut a, "hand-4", "bash", "{\"output\":\"\",\"exitCode\":0,\"cancelled\":false,\"truncated\":false}")?
+    assert a.chat.hint.is_empty()
+}
+test "the hint goes when the picture is there" {
+    let a = ready()?
+    load(mut a, "x.png", false)
+    set_prompt(mut a, "hi")
+    let _ = enter(mut a)
+    let _ = update(mut a, .Loaded { id: 1, look: false, owner: "s", found: .Ok(dot("x.png")) })
+    assert a.chat.hint.is_empty()
+}
+
+test "preview does not stop signing in" {
+    let a = ready()?
+    assert empty_session(a)
+    let _ = update(mut a, .Loaded { id: 1, look: true, owner: "x", found: .Ok(dot("x.png")) })
+    a.loading = 1
+    let _ = update(mut a, .Loaded { id: 1, look: true, owner: "s", found: .Ok(dot("x.png")) })
+    assert empty_session(a)
+}
+
+test "a refused prompt while a list is open" {
+    let a = ready()?
+    set_prompt(mut a, "my long draft")
+    let _ = enter(mut a)
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    set_prompt(mut a, "/theme")
+    let _ = enter(mut a)
+    assert a.menu.choosing()
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"prompt\",\"success\":false,\"error\":\"no\"}")?
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert a.editor.text() == "my long draft" || a.chat.held.len() == 1
+}
+
+fn items10() -> Vec<u64> { [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] }

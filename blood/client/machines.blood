@@ -1,0 +1,130 @@
+/// A picture for the clipboard of another computer. herdr takes text from a copy to whoever
+/// looks, but no picture, and does not say who looks. It can run a program on the computers
+/// that it knows, so the user says which.
+namespace client
+
+/// A picture that waits for that, and the button that it is from.
+struct Sending { copied: Copied, ask: Ask }
+
+/// The list of computers on the screen: the picture that it is for, and what each row means.
+struct Desks { sending: Sending, targets: Vec<str> }
+
+/// Runs there, with the PNG as its input and its size as what follows. Whoever offers something to a Linux desktop has to
+/// stay, and herdr ends all that a command has started. The service manager keeps it.
+const HOLD: str = "f=$$(mktemp \"$${XDG_RUNTIME_DIR:-/tmp}/pi-hand-XXXXXX\") || exit 1\ntrap 'rm -f \"$$f\"' EXIT\ntrap 'exit 1' HUP INT TERM\ncat > \"$$f\" && [ $$(wc -c < \"$$f\") -eq \"$$1\" ] || exit 1\nif [ \"$$(uname)\" = Darwin ]; then\n  osascript -e \"set the clipboard to (read (POSIX file \\\"$$f\\\") as «class PNGf»)\"\n  exit\nfi\nif [ -n \"$$WAYLAND_DISPLAY\" ] && c=$$(command -v wl-copy); then e=WAYLAND_DISPLAY; c=\"'$$c' --foreground --type image/png\"\nelif [ -n \"$$DISPLAY\" ] && c=$$(command -v xclip); then e=DISPLAY; c=\"'$$c' -quiet -selection clipboard -t image/png -i\"\nelse exit 3; fi\ncommand -v systemd-run > /dev/null || exit 4\nu=$$(basename \"$$f\")\nsystemd-run --user --quiet --collect --unit=\"$$u\" -E \"$$e\" sh -c \"$$c < \\\"\\$$1\\\"; rm -f \\\"\\$$1\\\"\" sh \"$$f\" || exit 5\ntrap - EXIT\nsleep 0.4\nsystemctl --user is-active --quiet \"$$u\""
+
+/// Runs there too, and changes nothing. Says `open` if herdr's app is, `yes` if there is only a
+/// clipboard, and `no` if there is none that we can reach. A Mac has one only for programs of
+/// the user's own login, and a count of its changes shows that without reading it.
+const PROBE: str = "if [ \"$$(uname)\" = Darwin ]; then\n  case \"$$(osascript -l JavaScript -e 'ObjC.import(\"AppKit\"); $$.NSPasteboard.generalPasteboard.changeCount' 2> /dev/null)\" in ''|*[!0-9]*) echo no; exit;; esac\nelif ! { { [ -n \"$$WAYLAND_DISPLAY\" ] && command -v wl-copy; } || { [ -n \"$$DISPLAY\" ] && command -v xclip; }; } > /dev/null || ! command -v systemd-run > /dev/null; then echo no; exit; fi\nif ps -u \"$$(id -u)\" -o comm= | grep -qE '(^|/)(Herdr|herdr-app)$$'; then echo open; else echo yes; fi"
+
+/// How long a computer may take to answer, in milliseconds.
+const PROBE_WAIT: u64 = 1500
+
+@derive(std.Json)
+struct Machine { name: str, state: str }
+@derive(std.Json)
+struct Machines { machines: Vec<Machine> }
+
+/// The computers in the answer of `hc machine ls` that can be reached now.
+pub fn machine_names(answer: str) -> Vec<str> {
+    let .Ok(all) = try std.json.decode<Machines>(answer) else { return [] }
+    let out: Vec<str> = []
+    for m in all.machines { if m.state == "connected" && !m.name.is_empty() && !m.name.starts_with("-") && !label.any(m.name, { c => c <= 32 || c > 126 }) { out.push(m.name.clone()) } }
+    out
+}
+
+/// Copies a picture. In herdr, first asks where to.
+fn copy_picture_out(mut a: App, c: Copied, ask: Ask) {
+    if a.menu.mode == .Popup { leave_list(mut a) }
+    let s = Sending { copied: c.clone(), ask: ask.clone() }
+    if a.herdr.is_empty() { return send_picture(mut a, s, "") }
+    a.sending = .Some(move s)
+    a.asks.push(.ListMachines)
+}
+
+/// `to` is empty for the computer that runs this.
+fn send_picture(mut a: App, s: Sending, to: str) {
+    let of = Copied { to: to.clone(), ..s.copied.clone() }
+    a.asks.push(match s.ask {
+        .CopyMaths { tex, form, .. } => .CopyMaths { tex: tex.clone(), form, to: to.clone(), of }
+        .CopyImage { data, .. } => .CopyImage { data: data.clone(), to: to.clone(), of }
+        _ => return
+    })
+}
+
+/// The answer of `hc machine ls`. Now each is asked, and this one too if it has a clipboard.
+fn ask_machines(mut a: App, names: Vec<str>) {
+    if a.sending.is_none() { return }
+    if names.is_empty() {
+        if std.mem.replace(mut a.sending, .None) is .Some(s) { send_picture(mut a, s, "") }
+        return
+    }
+    let all: Vec<str> = if a.copies_pictures { [""] } else { [] }
+    all.append_cloned(names)
+    a.asks.push(.AskMachines { names: all })
+}
+
+/// Where a computer comes in the list. Someone may look from it if herdr's app is open there.
+/// This one does not come later because nobody could say.
+fn rank(name: str, said: str) -> u64 {
+    match said {
+        "open" => 0
+        "yes" => 1
+        _ => if !name.is_empty() { 2 } else if said.is_empty() { 0 } else { 1 }
+    }
+}
+
+fn about_machine(name: str, said: str) -> str {
+    let app = match said { "open" => "Herdr is open", "yes" => "Herdr is not open", _ => if name.is_empty() { "" } else { "did not answer" } }
+    if !name.is_empty() { app } else if app.is_empty() { "where pi-hand runs" } else { "where pi-hand runs · $app" }
+}
+
+/// The list comes a while after the click. An Enter just then was meant for the prompt.
+const UNEXPECTED: u64 = 500_000_000
+
+/// Leaves out what cannot take a picture. Among equals, the one used last comes first, and
+/// then this one.
+fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
+    let .Some(s) = std.mem.replace(mut a.sending, .None) else { return }
+    let last = a.sent_before.clone()
+    let all: Vec<(str, str)> = []
+    for wanted in 0..3 {
+        for again in [true, false] {
+            for i in 0..names.len() {
+                let answer = if i < said.len() { said[i].clone() } else { "" }
+                if answer == "no" && !names[i].is_empty() { continue }
+                if rank(names[i], answer) == wanted && (last == .Some(names[i].clone())) == again { all.push((names[i].clone(), answer)) }
+            }
+        }
+    }
+    // Then it says that there is no clipboard.
+    if all.is_empty() { return send_picture(mut a, s, "") }
+    if all.len() == 1 && all[0].0.is_empty() { return send_picture(mut a, s, "") }
+    // Without a choice it goes nowhere: it is the user who says whose clipboard it replaces.
+    if !can_pop_up(a) {
+        a.chat.hint = "Not copied: something else has opened. Copy it again."
+        return
+    }
+    let items = all.map { x => menu.Item.new(if x.0.is_empty() { "this computer" } else { x.0.clone() }, about_machine(x.0, x.1)) }
+    a.menu.pop_up("Copy the picture to the clipboard of", move items)
+    a.formula = .None
+    a.machines = .Some(Desks { sending: move s, targets: all.map { x => x.0.clone() } })
+    a.gate.shut(UNEXPECTED, a.now)
+    a.finder.closed = true
+    close_unseen(mut a, a.width, a.height)
+}
+
+fn too_soon(a: App) -> bool { a.machines.is_some() && !a.gate.opens(a.now) }
+
+/// A choice in one of the two popups.
+fn popped(mut a: App, i: u64) {
+    // Also a click can have been meant for what was there before.
+    if too_soon(a) { return }
+    let .Some(o) = std.mem.replace(mut a.machines, .None) else { return copy_formula(mut a, i) }
+    leave_list(mut a)
+    if i >= o.targets.len() { return }
+    let to = o.targets[i].clone()
+    a.sent_before = .Some(to.clone())
+    send_picture(mut a, o.sending, to)
+}

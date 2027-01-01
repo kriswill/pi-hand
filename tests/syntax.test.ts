@@ -108,25 +108,22 @@ test.skipIf(monochrome)(
 test("operator prefixes keep their meaning, output is plain and explicit non-Bash selectors stay opaque", () => {
   theme(false);
   const chat = new Conversation(() => {});
+  chat.toggle();
   for (const source of [bash, "pwsh: Write-Host 'value'"]) {
-    shellResult(
-      chat,
-      {
-        command: source,
-        output: "result",
-        exitCode: 0,
-        cancelled: false,
-        truncated: false,
-        excludeFromContext: true,
-      },
-      "history",
-    );
+    shellResult(chat, {
+      command: source,
+      output: "result",
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+      excludeFromContext: true,
+    });
   }
   const rows = chat.render(90).join("\n");
   expect(plain(rows)).toContain("!! " + bash);
-  expect(rows).toContain(shellInk("!! "));
+  expect(rows).toContain(paint("success", "!! "));
   expect(rows).toContain(shellInk("pwsh: Write-Host 'value'"));
-  expect(plain(rows)).toContain("     " + "─".repeat(24) + "\n     result");
+  expect(plain(rows)).toMatch(/\n │ {2}result/u);
   expect(rows).toContain(paint("muted", "result"));
   if (!monochrome) {
     expect(rows).toContain(required(highlightCode(bash, "bash")[0]));
@@ -198,9 +195,9 @@ test("semicolon breaks align one command chain above a single output block", () 
     truncated: false,
     excludeFromContext: true,
   };
-  shellResult(chat, original, "live");
+  shellResult(chat, original);
   expect(chat.render(90).map(plain).join("\n")).toContain(
-    "!! bun run lint:strict;\n   bun run test 2>&1 | tail -8;\n   git diff --check;",
+    " ╭─ !! bun run lint:strict;\n │     bun run test 2>&1 | tail -8;\n │     git diff --check;",
   );
   expect(original.command).toBe(source);
 });
@@ -266,20 +263,16 @@ test("existing and inserted command breaks align after both tool and private pre
     " │    echo c",
   ]);
   for (const selector of ["", "bash: "]) {
-    shellResult(
-      chat,
-      {
-        command: selector + source,
-        output: "ok",
-        exitCode: 0,
-        cancelled: false,
-        truncated: false,
-        excludeFromContext: true,
-      },
-      "history",
-    );
+    shellResult(chat, {
+      command: selector + source,
+      output: "ok",
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+      excludeFromContext: true,
+    });
     expect(chat.render(80).map(plain).join("\n")).toContain(
-      `!! ${selector}echo a;\n   echo b;\n   echo c`,
+      ` ╭─ !! ${selector}echo a;\n │     echo b;\n │     echo c`,
     );
   }
 });

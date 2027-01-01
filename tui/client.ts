@@ -14,13 +14,11 @@ import type {
   RpcSessionState,
   RpcResponse,
 } from "@earendil-works/pi-coding-agent";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { root } from "./layout.ts";
-import { followUpKey, installed } from "./platform.ts";
+import { followUpKey } from "./platform.ts";
 import type { FollowUpKey } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { updates } from "./update.ts";
+import { packaged } from "./update-notes.ts";
 import { activityClock, demoRate } from "./activity.ts";
 import { editStage } from "./edit-stage.ts";
 import { CopyControls } from "./copy.ts";
@@ -127,7 +125,6 @@ function createClient(
   const session = new Session();
   const { terminal, ui, redraw } = screen(theme);
   const update = updates(pkg.version, scripted, process.env);
-  const packaged = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const clock = activityClock(redraw);
   const edit = editStage(redraw, scripted ? demoRate : 1);
   const chat = new Conversation(redraw, scripted, simpleMode(config));

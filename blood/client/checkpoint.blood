@@ -1,0 +1,14 @@
+/// The one file that `--workspace` keeps a checkpoint of. tui/checkpoint.ts does the rest: the
+/// launcher asks it.
+namespace client
+
+/// It belongs to the session that it was made in.
+fn keeps_file(a: App) -> bool { !a.chat.place.id.is_empty() && a.kept_for == a.chat.place.id }
+
+/// Pi trusts this folder, and works in it with our Bash.
+fn may_restore(a: App, root: str) -> bool {
+    a.workspace && !root.is_empty() && !a.chat.place.id.is_empty() && a.chat.grant == .Some((a.chat.place.id.clone(), root.clone()))
+}
+
+const NOT_ALLOWED: str = "Requires --workspace and trusted pi-hand Bash."
+const BUSY: str = "Wait for the run to finish first."

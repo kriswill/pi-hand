@@ -1,0 +1,173 @@
+/// From the list to the history and back. Only the page that was asked for can go on; our
+/// extension can refuse each step, and then says why. Agrees with tui/history-dialog.ts.
+namespace studio
+
+@derive(Eq, Copy)
+enum Awaits { History, Chart, Working, Resume }
+
+pub struct Page {
+    history: History,
+    /// A working result, read only. Empty while the chart shows.
+    text: str,
+    offset: i64,
+    limit: i64,
+    width: u64,
+    height: u64,
+    shown: bool,
+    sent: bool,
+}
+
+pub struct Trip { token: str, awaits: Awaits, pub page: Option<Page> }
+
+fn Trip.new() -> Trip { Trip { token: "", awaits: .History, page: .None } }
+
+/// One step of it, not a new list.
+pub fn is_page(options: Vec<str>) -> bool { options.len() == 1 && string(std.json.Cursor.new(options[0]), "page").is_some() }
+
+fn whole(c: std.json.Cursor) -> Option<i64> {
+    let n = (try std.json.Cursor.as_f64(c)).ok()?
+    if n.floor() == n && n.abs() <= SAFE { .Some(n.to_i64()) } else { .None }
+}
+
+/// None if it is no number, and None in it for null.
+fn maybe_whole(c: std.json.Cursor, key: str) -> Option<Option<i64>> {
+    let v = (try std.json.Cursor.get_field(c, key)).ok() ?? .None
+    let x = v?
+    if (try std.json.Cursor.kind(x)).ok() is .Some(.Null) { return .Some(.None) }
+    .Some(.Some(whole(x)?))
+}
+
+fn series(c: std.json.Cursor) -> Option<Series> {
+    let all = field(c, "samples")?
+    let samples: Vec<Sample> = []
+    let i: i64 = 0
+    while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(x) {
+        i += 1
+        let link = maybe_whole(x, "link")?
+        if link is .Some(n) && n != i { return .None }
+        samples.push(Sample { input: maybe_whole(x, "input")?, change: maybe_whole(x, "change")?, link: link.is_some(), checkpoint: flag(x, "checkpoint"), edit: flag(x, "edit") })
+    }
+    let next = field(c, "pending")?
+    .Some(Series { samples, checkpoint: flag(next, "checkpoint"), edit: flag(next, "edit") })
+}
+
+fn working_page(c: std.json.Cursor) -> Option<str> {
+    let title = string(c, "title")?
+    let text = string(c, "working")?
+    let (first, last) = (maybe_whole(c, "original")?, maybe_whole(c, "tokens")?)
+    let before = first?
+    let now = last?
+    let size = if before == now { "~$now tokens" } else { "Original ~$before · working now ~$now" }
+    .Some("History / Working now · read only\n${local(title).replace("\n", " ")}\n${if flag(c, "summary") { "Summary" } else { "Original" }} · $size\n${if flag(c, "protected") { "Protected from edits · not a past request" } else { "Not a past request" }}\n\n${local(text)}")
+}
+
+@derive(Copy)
+pub enum Step {
+    /// This page is not for the trip.
+    Lost,
+    /// A chart or a result is on screen.
+    Paged,
+    /// The list goes on, with a reason if a step was refused.
+    Listed,
+}
+
+fn Trip.open(mut t: Trip, mut m: Model, packet: str) -> Step {
+    let c = std.json.Cursor.new(packet)
+    let page = string(c, "page") ?? ""
+    let token = string(c, "token") ?? ""
+    if token.is_empty() { return .Lost }
+    if page == "resume" {
+        let reason = string(c, "reason")
+        if token != m.snapshot.token || (reason.is_none() && t.awaits != .Resume) { return .Lost }
+        if reason is .Some(why) { m.notice = local(why).replace("\n", " ") }
+        return .Listed
+    }
+    let expected = match t.awaits { .History => "history", .Chart => "chart", .Working => "working", .Resume => "resume" }
+    if page != expected { return .Lost }
+    if page == "history" {
+        if (string(c, "parent") ?? "") != m.snapshot.token { return .Lost }
+        let .Some(raw) = field(c, "series") else { return .Lost }
+        let .Some(found) = series(raw) else { return .Lost }
+        t.token = token.clone()
+        t.page = .Some(Page { history: History.new(found, "${m.tab()}${if m.at.query.is_empty() { "" } else { " · search" }}"), text: "", offset: 0, limit: 0, width: 0, height: 0, shown: false, sent: false })
+    }
+    if token != t.token { return .Lost }
+    let .Some(p) = std.mem.replace(mut t.page, .None) else { return .Lost }
+    let text = ""
+    if page == "working" {
+        let .Some(raw) = field(c, "preview") else { return .Lost }
+        let .Some(words) = working_page(raw) else { return .Lost }
+        text = words
+    }
+    t.page = .Some(Page { text, offset: 0, limit: 0, width: 0, height: 0, shown: false, sent: false, ..p })
+    .Paged
+}
+
+/// The answer for our extension, or empty.
+fn Trip.answer(mut t: Trip, action: str) -> str {
+    if action.is_empty() { return "" }
+    let reading = match t.page { .Some(p) => !p.text.is_empty(), .None => false }
+    let back = action == "back"
+    t.awaits = if !back { .Working } else if reading { .Chart } else { .Resume }
+    if back { "back:${t.token}" } else { "preview:${t.token}:${action["preview:".len()..]}" }
+}
+
+pub fn Page.render(mut p: Page, width: u64, height: u64) -> Vec<ink.Styled> {
+    p.shown = p.text.is_empty() || (width >= 34 && height >= 14)
+    p.width = if p.shown { width } else { 0 }
+    p.height = height
+    if p.text.is_empty() { return p.history.render(width, height) }
+    if !p.shown { return [text_of("Resize to 34×14 · Esc Back").shorten(width)] }
+    let rows = text_of(p.text).wrap(width)
+    p.limit = std.num.max(rows.len().to_i64() - height.to_i64() + 1, 0)
+    p.scroll(0)
+    let from = p.offset.to_u64()
+    let out = rows[from..std.num.min(from + height - 1, rows.len())].to_vec()
+    while out.len() < height - 1 { out.push(ink.Styled.new()) }
+    out.push(text_of("Esc Back  PgUp/PgDn  Home/End").shorten(width))
+    out
+}
+
+fn Page.scroll(mut p: Page, delta: i64) { p.offset = std.num.max(std.num.min(p.offset + delta, p.limit), 0) }
+
+fn Page.done(mut p: Page, action: str) -> str {
+    p.shown = false
+    if !action.is_empty() { p.sent = true }
+    action.clone()
+}
+
+fn Page.escape(mut p: Page) -> str {
+    if p.sent { return "" }
+    let action = if p.text.is_empty() { p.history.key("escape") } else { "back" }
+    p.done(action)
+}
+
+fn Page.key(mut p: Page, key: str) -> str {
+    if p.sent || p.width == 0 { return "" }
+    if !p.text.is_empty() {
+        if scroll_delta(key, p.height.to_i64() - 1) is .Some(n) {
+            p.scroll(n)
+            p.shown = false
+        }
+        return ""
+    }
+    if key == "left" || key == "right" || key == "home" || key == "end" || (p.shown && key == "enter") {
+        let action = p.history.key(key)
+        return p.done(action)
+    }
+    ""
+}
+
+fn Page.mouse(mut p: Page, kind: Mouse, x: u64, y: u64) -> str {
+    if !(kind is .Click | .Wheel(_)) || p.sent || !p.shown || p.width == 0 { return "" }
+    if p.text.is_empty() {
+        let action = p.history.mouse(kind, x, y)
+        return p.done(action)
+    }
+    if kind is .Wheel(n) {
+        p.scroll(n)
+        p.shown = false
+        return ""
+    }
+    if x < 8 && y + 1 == p.height { p.escape() } else { "" }
+}

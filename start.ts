@@ -24,8 +24,13 @@ Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
+  const wasm = took("--wasm");
   const chosen = await configured();
-  if (chosen) {
+  // Today's client plays its own demo below.
+  const demo = wasm && chosen?.args.includes("--demo");
+  if (chosen && wasm && (demo || !isLocal(chosen.args))) {
+    await startWasm(chosen.args, chosen.pin);
+  } else if (chosen) {
     const { args, pin } = chosen;
     if (pin) {
       args.push(pinFlag, pin);
@@ -35,6 +40,46 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
       ? import("./scripts/dev-windows.ts")
       : import("./tui/main.ts"));
   }
+}
+/** Whether this option of ours was there. Nobody after us knows it. */
+function took(flag: string) {
+  const { argv } = process;
+  const found = argv.includes(flag);
+  argv.splice(0, argv.length, ...argv.filter((arg) => arg !== flag));
+  return found;
+}
+// These answer and end, without a client.
+function isLocal(args: Array<string>) {
+  const [first, ...more] = args;
+  if (args.includes("--help")) {
+    return true;
+  }
+  return (
+    !more.length &&
+    ["--version", "--doctor", "--setup", "--update", "--demo"].includes(
+      first ?? "",
+    )
+  );
+}
+async function startWasm(args: Array<string>, pin?: string) {
+  const { launchWasm } = await import("./tui/wasm-launch.ts");
+  try {
+    // The demo needs none, and Windows has no live reload yet.
+    if (process.platform !== "win32" && !args.includes("--demo")) {
+      return await reloading(args, pin);
+    }
+    await launchWasm(args, pin);
+  } catch (error) {
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exitCode = 1;
+  }
+}
+async function reloading(args: Array<string>, pin?: string) {
+  const { develop } = await import("./scripts/dev-wasm.ts");
+  const { trustQuestion } = await import("./tui/trust.ts");
+  await develop(args, { pin, ask: trustQuestion(args) });
 }
 async function configured() {
   const { prepare } = await import("./src/config/launch.ts");

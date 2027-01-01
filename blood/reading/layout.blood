@@ -1,0 +1,253 @@
+/// Rows of a reply. Agrees with Markdown in pi-tui, and with tui/sections.ts and
+/// tui/view-reply.ts: tests/wasm-reading.ts compares the two.
+namespace reading
+
+/// What the text around a block looks like, and whether it is in a list.
+@derive(Copy)
+struct Place { quoted: bool, item: bool, maths: bool }
+
+fn heading(s: ink.Style, level: u64) -> ink.Style { ink.Style { ink: if s.ink == .Text { .Heading } else { s.ink }, bold: true, underline: s.underline || level == 1, ..s } }
+
+fn quoted(s: ink.Style) -> ink.Style { ink.Style { ink: if s.ink == .Text { .Quote } else { s.ink }, italic: true, ..s } }
+
+/// Whether a blank row comes between two blocks.
+fn apart(before: Node, after: Kid, place: Place) -> bool {
+    if place.item {
+        // There only the source decides, and these take the blank line with them.
+        return after.gap && before is .Para { .. } | .List { .. } | .Quote { .. }
+    }
+    match before {
+        .Raw { .. } => false
+        .List { .. } => after.gap
+        .Para { .. } => after.gap || !(after.node is .List { .. })
+        _ => true
+    }
+}
+
+fn blocks(all: [Kid], width: u64, place: Place) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    for i in 0..all.len() {
+        if i > 0 && apart(all[i - 1].node, all[i], place) { out.push(ink.Styled.new()) }
+        out.append_move(block(all[i].node, width, place))
+    }
+    move out
+}
+
+fn block(node: Node, width: u64, place: Place) -> Vec<ink.Styled> {
+    match node {
+        .Heading { level, text } => {
+            let line = ink.Styled.new()
+            line.append(text)
+            line.restyle({ s => heading(s, level) }).wrap(width)
+        }
+        .Para { text } => text.wrap(width)
+        .Formula { shown } => {
+            // Several rows cannot wrap. Then it is as it was written.
+            let fits = shown.rows is .Some(rows) && !rows.any({ l => label.width(l) > width })
+            let out = if fits && shown.rows is .Some(rows) { rows.map { l => ink.Styled.of(l, .Text) } } else { ink.Styled.of(label.trim(shown.raw), .Text).wrap(width) }
+            if !place.maths || shown.tex.is_empty() || shown.tex.len() > DRAWN { return out }
+            // Only the first row says all of it: a long one has many.
+            out[0] = found(out[0], "$FORMULA${shown.tex}")
+            out.push(found(ink.Styled.new(), FORMULA_END))
+            out
+        }
+        .Rule => [muted(std.text.repeat("─", std.num.min(width, 80)))]
+        .Raw { text } => {
+            let shown = without_comments(text)
+            if shown.is_empty() { [] } else { ink.Styled.of(shown, .Text).wrap(width) }
+        }
+        .Code { info, text } => {
+            // The fence would be here.
+            let out: Vec<ink.Styled> = [ink.Styled.new()]
+            out.append_move(code_rows(text, info, width))
+            out.push(ink.Styled.new())
+            move out
+        }
+        .Table { raw, head, body } => grid(raw, head, body, width)
+        .List { start, loose, items } => list(start, loose, items, 0, width, place)
+        .Quote { kids } => {
+            if width < 3 { return blocks(kids, width, place) }
+            let rows = blocks(kids, width - 2, Place { quoted: true, item: false, maths: place.maths })
+            while !rows.is_empty() && rows[rows.len() - 1].is_empty() { rows.truncate(rows.len() - 1) }
+            rows.map { r =>
+                let line = ink.Styled.of("│ ", .Muted)
+                line.append(r.restyle({ s => quoted(s) }))
+                move line
+            }
+        }
+    }
+}
+
+/// A longer formula than this never fits as a picture.
+const DRAWN: u64 = 4000
+
+/// A row that links to a formula, also an empty one.
+fn found(row: ink.Styled, url: str) -> ink.Styled {
+    let out = ink.Styled.new()
+    out.push_link(if row.is_empty() { " " } else { row.text() }, ink.plain(.Text), url)
+    out
+}
+
+fn code_rows(text: str, info: str, width: u64) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    for line in code(text, info) {
+        let row = ink.Styled.of("  ", .Text)
+        row.append(line)
+        out.append_move(row.wrap(width))
+    }
+    move out
+}
+
+fn list(start: Option<u64>, loose: bool, items: Vec<Entry>, depth: u64, width: u64, place: Place) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    let indent = std.text.repeat("    ", depth)
+    let within = Place { item: true, ..place }
+    for i in 0..items.len() {
+        let bullet = match start { .Some(n) => "${n + i}. ", .None => "- " }
+        let mark = "$bullet${items[i].task}"
+        let room = std.num.max(less(width, indent.len() + mark.len()), 1)
+        let first = ink.Styled.of(indent, .Text)
+        first.push(mark, ink.plain(.Accent))
+        let later = ink.Styled.of(std.text.repeat(" ", indent.len() + mark.len()), .Text)
+        let started = false
+        for k in 0..items[i].kids.len() {
+            if k > 0 && apart(items[i].kids[k - 1].node, items[i].kids[k], within) { out.push(later.clone()) }
+            if items[i].kids[k].node is .List { start: from, loose: wide, items: inner } {
+                out.append_move(list(from, wide, inner, depth + 1, width, place))
+                started = true
+                continue
+            }
+            for r in block(items[i].kids[k].node, room, within) {
+                let line = if started { later.clone() } else { first.clone() }
+                line.append(r)
+                out.push(line)
+                started = true
+            }
+        }
+        if !started { out.push(first) }
+        if loose && i + 1 < items.len() { out.push(ink.Styled.new()) }
+    }
+    move out
+}
+
+/// HTML is shown as it is, without its comments.
+fn without_comments(html: str) -> str {
+    let out = ""
+    let rest = html.clone()
+    while rest.contains("<!--") {
+        let at = std.text.find(rest, "<!--") ?? 0
+        out.push(rest[..at])
+        let after = rest[at + 4..].clone()
+        // One that is still being written stays hidden.
+        let end = std.text.find(after, "-->") ?? after.len()
+        rest = if end < after.len() { after[end + 3..].clone() } else { "" }
+    }
+    out.push(rest)
+    label.trim(out)
+}
+
+/// A reply in parts: its text, and each code block and table by itself, so that each
+/// can be folded and copied. `whole` is what copying all of it gives, or empty.
+pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str, clicks: bool, maths: bool) -> Vec<Sheet> {
+    let clean = label.clean(text.replace("\t", "    "))
+    let out: Vec<Sheet> = []
+    let room = std.num.max(less(width, HANG), 1)
+    if too_deep(clean) {
+        // Nobody can read that as Markdown, and each level takes from the stack.
+        let sheet = beside(ink.Styled.of(clean, .Text).wrap(room))
+        if !whole.is_empty() { sheet.sources.push(Source { kind: .Markdown, value: whole.clone(), row: 0 }) }
+        return [sheet]
+    }
+    let all = parse(if live { without_half_fence(clean) } else { clean }, clicks)
+    let from: u64 = 0
+    while from < all.len() {
+        let to = from + 1
+        let sheet = Sheet.new()
+        let rows: Vec<ink.Styled> = []
+        match all[from].node {
+            .Code { info, text: body } => {
+                rows = code_rows(body, info, room)
+                sheet.sources.push(Source { kind: .Code, value: body.clone(), row: 0 })
+                sheet.folds = body.split("\n").len() > 10
+                let shut = !open(out.len())
+                if sheet.folds && shut && rows.len() > 8 {
+                    let more = rows.len() - 8
+                    rows.truncate(8)
+                    rows.push(muted("… $more more lines · click to expand").shorten(room))
+                }
+            }
+            .Table { raw, .. } => {
+                rows = block(all[from].node, room, Place { quoted: false, item: false, maths })
+                sheet.sources.push(Source { kind: .Table, value: raw.clone(), row: 0 })
+            }
+            _ => {
+                while to < all.len() && !(all[to].node is .Code { .. } | .Table { .. }) { to += 1 }
+                rows = blocks(all[from..to], room, Place { quoted: false, item: false, maths })
+            }
+        }
+        if out.is_empty() && !whole.is_empty() { sheet.sources.push(Source { kind: .Markdown, value: whole.clone(), row: 0 }) }
+        sheet.rows = hang(rows)
+        out.push(move sheet)
+        from = to
+    }
+    move out
+}
+
+/// More quotes and lists in each other than this are shown as they are written.
+const DEEP: u64 = 100
+
+/// Whether one line opens too many of them. Over several lines each needs more
+/// indentation than the last, so only a huge text could go deep.
+fn too_deep(s: str) -> bool {
+    let at: u64 = 0
+    while at < s.len() {
+        let start = at
+        let n: u64 = 0
+        while at < s.len() && s.byte(at) != '\n' {
+            let c = s.byte(at)
+            let from = at
+            if c == ' ' || c == '\t' {
+                at += 1
+                continue
+            }
+            while at < s.len() && std.text.is_ascii_digit(s.byte(at)) { at += 1 }
+            if at == s.len() { break }
+            let quote = at == from && c == '>'
+            let bullet = if at > from { s.byte(at) == '.' || s.byte(at) == ')' } else { c == '-' || c == '*' || c == '+' }
+            // A bullet needs a space after it. A row of dashes has none.
+            let ends = at + 1 == s.len() || s.byte(at + 1) == ' ' || s.byte(at + 1) == '\t' || s.byte(at + 1) == '\n'
+            if !quote && !(bullet && ends) { break }
+            n += 1
+            at += 1
+        }
+        let to = at
+        while to < s.len() && s.byte(to) != '\n' { to += 1 }
+        if n > DEEP && !only_marks(s[start..to]) { return true }
+        at = to
+        at += 1
+    }
+    false
+}
+
+/// `- - -` is a line across, however long.
+fn only_marks(line: str) -> bool {
+    let row = line.replace(" ", "").replace("\t", "")
+    row == std.text.repeat("-", row.len()) || row == std.text.repeat("*", row.len())
+}
+
+/// While a reply is written, the first characters of a closing fence are not code.
+fn without_half_fence(s: str) -> str {
+    let start = line_start(s, s.len())
+    let last = s[start..].clone()
+    if start > 0 && (last == "`" || last == "``" || last == "~" || last == "~~") { s[..start - 1].clone() } else { s.clone() }
+}
+
+/// All of a text at that width, without the line that belongs to a conversation.
+pub fn markdown(text: str, width: u64, clicks: bool) -> Vec<ink.Styled> {
+    let maths = false
+    let clean = label.clean(text.replace("\t", "    "))
+    let room = std.num.max(width, 1)
+    if too_deep(clean) { return ink.Styled.of(clean, .Text).wrap(room) }
+    let all = parse(clean, clicks)
+    blocks(all[..], room, Place { quoted: false, item: false, maths })
+}

@@ -1,0 +1,134 @@
+/// Keys, the mouse and pasted text as bytes. Ghostty decides which, by what the program has
+/// asked for: the same key is not the same bytes in every mode.
+namespace blootty
+
+const SHIFT: u16 = 1
+const CTRL: u16 = 2
+const ALT: u16 = 4
+const SUPER: u16 = 8
+
+/// Numbers of ghostty/vt/key/event.h, which counts from 0.
+const DIGIT_0: i32 = 6
+const LETTER_A: i32 = 20
+const F1: i32 = 121
+
+@derive(std.Eq)
+struct Key { code: i32, mods: u16, text: str, plain: u32 }
+
+fn named(name: str) -> Option<i32> {
+    let names: Vec<(str, i32)> = [("backspace", 53), ("enter", 58), ("space", 63), ("tab", 64), ("delete", 68), ("end", 69), ("home", 71), ("insert", 72), ("pagedown", 73), ("pageup", 74), ("down", 75), ("left", 76), ("right", 77), ("up", 78), ("escape", 120), ("esc", 120)]
+    for (known, code) in names { if known == name { return .Some(code) } }
+    if name.len() > 1 && name.starts_with("f") {
+        let n: Option<u64> = (try std.text.parse_u64(name[1..])).ok()
+        if n is .Some(n) && n >= 1 && n <= 24 { return .Some(F1 + n.to_i32() - 1) }
+    }
+    .None
+}
+
+/// A character as on a US keyboard.
+fn typed(c: u32, mods: u16) -> Key {
+    let text = std.text.from_scalar(c)
+    if c >= 'a' && c <= 'z' { return Key { code: LETTER_A + (c - 'a').to_i32(), mods, text: if mods & SHIFT != 0 { std.text.from_scalar(c - 32) } else { text }, plain: c } }
+    if c >= 'A' && c <= 'Z' { return Key { code: LETTER_A + (c - 'A').to_i32(), mods: mods | SHIFT, text, plain: c + 32 } }
+    if c >= '0' && c <= '9' { return Key { code: DIGIT_0 + (c - '0').to_i32(), mods, text, plain: c } }
+    if c == ' ' { return Key { code: 63, mods, text, plain: c } }
+    let signs: Vec<(u32, i32)> = [(96, 1), (92, 2), (91, 3), (93, 4), (44, 5), (61, 16), (45, 46), (46, 47), (39, 48), (59, 49), (47, 50)]
+    for (sign, code) in signs { if sign == c { return Key { code, mods, text, plain: c } } }
+    Key { code: 0, mods, text, plain: c }
+}
+
+/// `Enter`, `ctrl+c`, `alt+shift+Up`, `F7` or a single character.
+fn key_of(name: str) -> Option<Key> {
+    let rest = name.clone()
+    let mods: u16 = 0
+    loop {
+        let .Ok(at) = try std.text.find(rest, "+") else { break }
+        if at == 0 { break }
+        match rest[..at].lower() {
+            "shift" => mods |= SHIFT
+            "ctrl" => mods |= CTRL
+            "alt" => mods |= ALT
+            "super" | "cmd" => mods |= SUPER
+            _ => return .None
+        }
+        rest = rest[at + 1..].clone()
+    }
+    if named(rest.lower()) is .Some(code) { return .Some(Key { code, mods, text: if code == 63 { " " } else { "" }, plain: if code == 63 { 32 } else { 0 } }) }
+    let all: Vec<std.text.Char> = []
+    for c in rest.chars() { all.push(c) }
+    if all.len() != 1 { return .None }
+    .Some(typed(all[0], mods))
+}
+
+pub fn Screen.key(s: Screen, name: str) -> Option<Vec<u8>> needs { Ghostty } { match key_of(name) { .Some(k) => .Some(s.pressed(k)), .None => .None } }
+
+/// As if it were typed. A new line is the Enter key.
+pub fn Screen.text(s: Screen, text: str) -> Vec<u8> needs { Ghostty } {
+    let out: Vec<u8> = []
+    for c in text.chars() { out.append_cloned(s.pressed(if c == 10 || c == 13 { Key { code: 58, mods: 0, text: "", plain: 0 } } else { typed(c, 0) })) }
+    out
+}
+
+/// The press, and what follows it if the program wants to know when a key is let go.
+fn Screen.pressed(s: Screen, k: Key) -> Vec<u8> needs { Ghostty } {
+    let out: Vec<u8> = []
+    let (encoder, event): (u64, u64) = (0, 0)
+    if Ghostty.key_encoder(0, mut encoder) != 0 { return out }
+    defer Ghostty.key_encoder_free(encoder)
+    if Ghostty.key(0, mut event) != 0 { return out }
+    defer Ghostty.key_free(event)
+    Ghostty.key_encoder_follow(encoder, s.t)
+    // On a Mac, Option would only write other letters.
+    let both: i32 = 1
+    Ghostty.key_encoder_option(encoder, 6, mut both)
+    Ghostty.key_code(event, k.code)
+    Ghostty.key_mods(event, k.mods)
+    Ghostty.key_plain(event, k.plain)
+    let text = std.bytes.of_str(k.text)
+    for action in [1i32, 0] {
+        Ghostty.key_action(event, action)
+        Ghostty.key_text(event, text[..if action == 1 { text.len() } else { 0 }])
+        Ghostty.key_consumed(event, if k.text.is_empty() { 0 } else { k.mods & SHIFT })
+        let room: [u8; 128] = [0u8; 128]
+        let n: u64 = 0
+        if Ghostty.key_encode(encoder, event, mut room[..], mut n) == 0 { for i in 0..n { out.push(room[i]) } }
+    }
+    out
+}
+
+/// Pasted, with the marks around it if the program takes them.
+pub fn Screen.pasted(s: Screen, text: str) -> Vec<u8> needs { Ghostty } {
+    let from = std.bytes.of_str(text)
+    let out: Vec<u8> = std.Vec.filled(from.len() + 32, 0u8)
+    let n: u64 = 0
+    if Ghostty.paste(mut from[..], s.mode(2004), mut out[..], mut n) != 0 { return [] }
+    out.truncate(n)
+    out
+}
+
+@derive(std.Eq, Copy)
+pub enum Mouse { Press, Release, Move }
+
+/// Buttons are `left`, `right`, `middle`, and `up` and `down` for the wheel. Nothing if the
+/// program does not listen to the mouse. From column and row 0.
+pub fn Screen.mouse(s: Screen, what: Mouse, button: str, col: u16, row: u16) -> Option<Vec<u8>> needs { Ghostty } {
+    let number: i32 = match button { "" => 0, "left" => 1, "right" => 2, "middle" => 3, "up" => 4, "down" => 5, _ => return .None }
+    let out: Vec<u8> = []
+    let (encoder, event): (u64, u64) = (0, 0)
+    if Ghostty.mouse_encoder(0, mut encoder) != 0 { return .None }
+    defer Ghostty.mouse_encoder_free(encoder)
+    if Ghostty.mouse(0, mut event) != 0 { return .None }
+    defer Ghostty.mouse_free(event)
+    Ghostty.mouse_encoder_follow(encoder, s.t)
+    Ghostty.mouse_encoder_size(encoder, 2, MouseSize { screen_w: s.cols.to_u32() * s.cell_w.to_u32(), screen_h: s.rows.to_u32() * s.cell_h.to_u32(), cell_w: s.cell_w.to_u32(), cell_h: s.cell_h.to_u32() })
+    let held = what != .Release && number > 0
+    Ghostty.mouse_encoder_held(encoder, 3, mut held)
+    Ghostty.mouse_action(event, match what { .Press => 0, .Release => 1, .Move => 2 })
+    if number > 0 { Ghostty.mouse_button(event, number) }
+    // The middle of the cell.
+    Ghostty.mouse_at(event, Point { x: (col.to_f32() + 0.5) * s.cell_w.to_f32(), y: (row.to_f32() + 0.5) * s.cell_h.to_f32() })
+    let room: [u8; 128] = [0u8; 128]
+    let n: u64 = 0
+    if Ghostty.mouse_encode(encoder, event, mut room[..], mut n) == 0 { for i in 0..n { out.push(room[i]) } }
+    .Some(out)
+}

@@ -1,0 +1,170 @@
+/// Tool calls and what came back. Agrees with tui/view-tools.ts.
+namespace reading
+
+@derive(Eq)
+pub struct Call {
+    pub name: str,
+    /// What was run, or the arguments as JSON.
+    pub command: str,
+    /// The command is the user's to copy, not our spelling of the arguments.
+    pub raw: bool,
+    pub label: str,
+    /// None while it runs.
+    pub output: Option<str>,
+    pub failed: bool,
+    /// What copying the output gives: without the status that our own Bash adds.
+    pub printed: str,
+    /// Shown by what it is for, as in every session without --hand-pictx.
+    pub intent: bool,
+    /// Never one of several that ran.
+    pub alone: bool,
+    /// It ended, though its output may still be on its way.
+    pub done: bool,
+    pub status: str,
+    pub interrupted: bool,
+    /// What the model wrote it is for, or empty.
+    pub description: str,
+}
+
+pub fn Call.new(name: str, command: str, raw: bool, label: str) -> Call {
+    Call { name: name.clone(), command: command.clone(), raw, label: label.clone(), output: .None, failed: false, printed: "", intent: false, alone: name != "bash", done: false, status: "", interrupted: false, description: "" }
+}
+
+/// Rows of a failure that are always on screen.
+const PREVIEW: u64 = 6
+
+/// ` · 1.2s`, as our own commands end their status.
+fn is_status(s: str) -> bool {
+    let at = std.text.rfind(s, " · ") ?? 0
+    if at == 0 || s.contains("\n") || !s.ends_with("s") { return false }
+    let time = s[at + " · ".len()..s.len() - 1].clone()
+    let dot = std.text.find(time, ".") ?? 0
+    dot > 0 && dot + 1 < time.len() && !label.any("${time[..dot]}${time[dot + 1..]}", { c => c < '0' || c > '9' })
+}
+
+/// The last line that reports a failure: where it starts.
+fn diagnostic(body: str) -> Option<u64> {
+    let found: Option<u64> = .None
+    let at: u64 = 0
+    for line in body.split("\n") {
+        let s = std.text.trim_start(line).upper()
+        for w in ["FAILED", "FAIL", "ERROR", "FATAL"] {
+            if s.starts_with(w) && !(s.len() > w.len() && (std.text.is_ascii_alnum(s.byte(w.len())) || s.byte(w.len()) == '_')) { found = .Some(at) }
+        }
+        at += line.len() + 1
+    }
+    found
+}
+
+fn tail(body: str, width: u64, first: Vec<ink.Styled>) -> Vec<ink.Styled> {
+    let out = first.clone()
+    let room = less(PREVIEW, first.len())
+    if diagnostic(body) is .Some(at) {
+        let rest = body[at..].clone()
+        let all = muted(rest).wrap(width)
+        if all.len() > room {
+            // Its first rows, and the last ones of all.
+            let line = rest[..std.text.find(rest, "\n") ?? rest.len()].clone()
+            let detail = muted(line).wrap(width)
+            detail.truncate(std.num.min(2, less(room, 1)))
+            let more = less(room, detail.len())
+            out.append_move(detail)
+            for i in (all.len() - more)..all.len() { out.push(all[i].clone()) }
+            return move out
+        }
+    }
+    let all = muted(body).wrap(width)
+    for i in less(all.len(), room)..all.len() { out.push(all[i].clone()) }
+    move out
+}
+
+/// Why it failed, in a few rows. None if the output does not say so by itself.
+fn reason(output: str, width: u64, bash: bool) -> Option<Vec<ink.Styled>> {
+    if bash {
+        let split = (try std.text.rfind(output, "\n\n")).ok()
+        let status = match split { .Some(at) => output[at + 2..].clone(), .None => output.clone() }
+        if is_status(status) {
+            let first = muted(status).wrap(width)
+            first.truncate(3)
+            return .Some(match split { .Some(at) => tail(std.text.trim_end(output[..at]), width, first), .None => first })
+        }
+    }
+    if output.starts_with("Validation failed for tool ") || output.starts_with("Invalid arguments for tool ") {
+        let out = muted(output[..std.text.find(output, "\n\nReceived arguments:") ?? output.len()]).wrap(width)
+        out.truncate(PREVIEW)
+        return .Some(move out)
+    }
+    .None
+}
+
+fn flat(s: str) -> str { std.text.join(label.words(s), " ") }
+
+/// Whether its command is in colour. A question that Bash refused is not code.
+fn inked(c: Call) -> bool { (c.name == "bash" && !c.alone) || c.name == "python" }
+
+fn command_rows(c: Call, room: u64, open: bool) -> Vec<ink.Styled> {
+    let bash = c.name == "bash"
+    let prefix = if bash { "$ " } else { "${c.name} " }
+    let command = label.clean(c.command)
+    if !open { return [ink.Styled.of(flat("$prefix$command"), .Accent).shorten(room)] }
+    if !inked(c) { return ink.Styled.of("$prefix$command", .Accent).wrap(room) }
+    let source = if bash && command.len() <= LIMIT { shell_layout(command) } else { command }
+    let rows = if bash { shell(source) } else { code(source, "python") }
+    let all = ink.Styled.of(prefix, .Accent)
+    for i in 0..rows.len() {
+        if i > 0 { all.push(if rows[i].is_empty() { "\n" } else { "\n${std.text.repeat(" ", prefix.len())}" }, ink.plain(.Text)) }
+        all.append(rows[i])
+    }
+    all.wrap(room)
+}
+
+/// What the user was asked, and what they said.
+fn question(c: Call, room: u64) -> Sheet {
+    let out = Sheet.new()
+    let .Some(output) = c.output else { return move out }
+    let rows = ink.Styled.of(c.label, .Accent).wrap(room)
+    let said = label.clean(output)
+    if said.starts_with("User answer: ") { said = "You: ${said["User answer: ".len()..]}" }
+    rows.append_move(ink.Styled.of(said, if c.failed { .Error } else { .Text }).wrap(room))
+    out.rows = hang(rows)
+    move out
+}
+
+/// Calls that ran one after another, folded to one row. A failure shows more.
+pub fn calls(all: Vec<Call>, width: u64, open: bool) -> Sheet {
+    let room = std.num.max(less(width, HANG), 1)
+    if all[0].intent { return intent(all[0], width, open) }
+    if all[0].name == "question" { return question(all[0], room) }
+    if all[0].status == "Ambiguous ID" { return disputed(all[0], width, open) }
+    let out = Sheet.new()
+    out.folds = true
+    let failed = all.filter({ c => c.failed }).len()
+    let title = if all.len() == 1 { all[0].label.clone() } else { "Ran ${all.len()} shell commands" }
+    if all.find({ c => c.output.is_none() }) is .Some(c) { title = c.label.clone() }
+    let first = muted(flat(title))
+    if failed > 0 {
+        first.push(" · ", ink.plain(.Muted))
+        first.push("$failed failed", ink.plain(.Error))
+    }
+    let rows: Vec<ink.Styled> = [first.shorten(room)]
+    for c in all {
+        if !open && !c.failed { continue }
+        let output = label.clean(c.output ?? "Running…")
+        let why: Option<Vec<ink.Styled>> = if open { .None } else { reason(output, room, c.name == "bash") }
+        let short = why.is_some()
+        if why is .Some(w) { rows.append_cloned(w) }
+        // One more for the rail.
+        if open && c.raw && !c.command.is_empty() { out.sources.push(Source { kind: .Command, value: c.command.clone(), row: rows.len() + 1 }) }
+        rows.append_move(command_rows(c, room, open))
+        let body: Vec<ink.Styled> = if short { [] } else { muted(output).wrap(room) }
+        if open {
+            if c.output.is_some() && !output.is_empty() && inked(c) { rows.push(ink.Styled.of(std.text.repeat("─", std.num.min(24, room)), .Dim)) }
+            if !c.printed.is_empty() { out.sources.push(Source { kind: .Output, value: c.printed.clone(), row: rows.len() + 1 }) }
+        } else if short || body.len() > PREVIEW {
+            rows.push(ink.Styled.of("… click for full output", .Text).shorten(room))
+        }
+        for i in (if open { 0 } else { less(body.len(), PREVIEW) })..body.len() { rows.push(body[i].clone()) }
+    }
+    out.rows = hang(rows)
+    move out
+}

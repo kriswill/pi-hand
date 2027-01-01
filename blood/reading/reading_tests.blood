@@ -1,0 +1,53 @@
+namespace reading
+
+test "a line of a paragraph keeps the spaces before it" {
+    for (text, shown) in [("a\n 12 pass\n    x", ["a", " 12 pass", "    x"]), ("- a\n   b\n c", ["- a", "   b", "   c"]), ("> a\n>   b\n> c", ["│ a", "│   b", "│ c"])] {
+        let rows = markdown(text, 40, false).map { r => r.text() }
+        assert rows == shown.to_vec()
+    }
+}
+
+test "an odd reply is shown, whatever is in it" {
+    for text in ["It uses arr[0] here.\n\n#\n\n---\n\nThe end", "See [docs]\n1. ```sh\n---\nlast", "> [!NOTE]\n#\n---\nend", "$$$$\n\\frac{\u{f0000}0\u{f0001}}{2}\n$$$$", "$$$$\n\u{0}\n$$$$", "\u{100000} $$x$$"] {
+        for width in [1u64, 7, 80] { assert !reply(text, width, { _ => true }, false, text, true, true).is_empty() }
+    }
+}
+
+test "a formula does not make the rest of a long reply slow" {
+    let long = "\\[ x \\]\n\n${std.text.repeat("Some words here.\n\n", 20_000)}"
+    assert without_displays(long).1.len() == 1
+    assert without_displays(std.text.repeat("$$$$ a\n\n", 20_000)).1.is_empty()
+}
+
+test "icons of a font are text, not colors" {
+    let x = Inline.new(false, [])
+    x.text("An icon \u{f0012} and \u{f0010} end")
+    assert x.out == ink.Styled.of("An icon \u{f0012} and \u{f0010} end", .Text)
+}
+
+test "a formula in what is code shows as it was written" {
+    for src in ["text\n    ```\n    1. $$$$\nw\n$$$$\n", "\\[\nq\n\\]\n        - $$$$\nw\n$$$$\n", "\\[ y \\]\n    1. \\[\nq\n\\]\n1.   "] {
+        let shown = ""
+        for sheet in reply(src, 80, { _ => true }, false, src, false, false) { for r in sheet.rows { shown.push("${r.text()}\n") } }
+        assert !has_stand_in(shown) && shown.contains("w") == src.contains("w")
+    }
+}
+
+test "a formula in an item needs no indentation, and one before a list that has just begun stays" {
+    for src in ["- $$$$\nw\n$$$$\n", "1. \\[\nw\n\\]\n", "$$$$\nw\n$$$$\n- ", "\\[\nw\n\\]\n-   \n", "\\[\nw\n\\]\nwhere y\n---\n"] {
+        assert without_displays(src).1.len() == 1
+        let shown = ""
+        for sheet in reply(src, 80, { _ => true }, false, src, false, false) { for r in sheet.rows { shown.push("${r.text()}\n") } }
+        assert shown.contains("w") && !shown.contains("$$") && !shown.contains("[")
+    }
+    // Code in an item, and a list of its own.
+    assert without_displays("-     $$$$\nw\n$$$$\n").1.is_empty() && without_displays("- \\[\n- b\n\\]").1.len() < 2
+}
+
+test "formulas on the screen next to other signs" {
+    for (src, shown) in [("For i<n, \\(a_i\\) grows, and for i>n it falls.", "aᵢ"), ("\\[ x_1 \\]\n\\[\ny_1\n\\]\n---\nnext", "y₁"), ("> \\[\n> x_1\n> \\]\n> ---\n> more", "x₁"), ("- top\n  - **A**: $$$$\n    x_1\n    $$$$\n  - **B**: $$$$\n    y_1\n    $$$$", "B:")] {
+        let all = ""
+        for sheet in reply(src, 80, { _ => true }, false, src, false, false) { for r in sheet.rows { all.push("${r.text()}\n") } }
+        assert "$src ${all.contains(shown)}" == "$src true"
+    }
+}

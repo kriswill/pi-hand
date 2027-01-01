@@ -410,6 +410,7 @@ function configurePrompt(profile: Profile) {
       dev: profile.dev,
       canReload: () => canReload(ctx),
       questions: questions(profile, ctx),
+      formulas: pi.getFlag("hand-color") === true ? "color" : "plain",
       extra: profile.extra?.enabled(ctx) ? profile.extra.hint : undefined,
       context: () => promptHints(profile, ctx),
     });

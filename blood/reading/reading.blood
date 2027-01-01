@@ -1,0 +1,53 @@
+namespace reading
+
+/// What a copy button puts on the clipboard.
+@derive(Copy, Eq)
+pub enum Kind { Markdown, Code, Table, Command, Output, Image, Latex, Formula }
+
+pub fn Kind.name(k: Kind) -> str {
+    match k { .Markdown => "Markdown", .Code => "Code", .Table => "Table", .Command => "Command", .Output => "Output", .Image => "Image", .Latex => "LaTeX", .Formula => "Formula" }
+}
+
+@derive(Eq)
+pub struct Source { pub kind: Kind, pub value: str, pub row: u64 }
+
+/// Rows that belong together: a click folds or opens all of them.
+@derive(Eq)
+pub struct Sheet {
+    pub rows: Vec<ink.Styled>,
+    pub sources: Vec<Source>,
+    pub folds: bool,
+    /// The rows of the user's own words lie on a panel.
+    pub panel: bool,
+}
+
+pub fn Sheet.new() -> Sheet { Sheet { rows: [], sources: [], folds: false, panel: false } }
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+fn muted(s: str) -> ink.Styled { ink.Styled.of(s, .Muted) }
+
+/// ` │` beside everything that belongs to one answer.
+pub fn rail() -> ink.Styled { ink.Styled.of(" │", .Dim) }
+fn branch(row: ink.Styled) -> ink.Styled { behind(" ├─ ", row) }
+fn inside(row: ink.Styled) -> ink.Styled { behind(" │  ", row) }
+fn behind(mark: str, row: ink.Styled) -> ink.Styled {
+    let out = ink.Styled.of(mark, .Dim)
+    out.append(row)
+    move out
+}
+
+/// The rail, and rows hanging from it.
+fn hang(rows: Vec<ink.Styled>) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = [rail()]
+    for i in 0..rows.len() { out.push(if i == 0 { branch(rows[i]) } else { inside(rows[i]) }) }
+    move out
+}
+/// A sheet of rows that hang from the rail.
+pub fn beside(rows: Vec<ink.Styled>) -> Sheet {
+    let out = Sheet.new()
+    out.rows = hang(rows)
+    move out
+}
+/// How far `hang` moves its rows to the right.
+const HANG: u64 = 4

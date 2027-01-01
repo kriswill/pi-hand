@@ -1,0 +1,244 @@
+/// The history in units: rows that are laid out, folded and measured together. Only what
+/// changed is laid out again.
+namespace client
+
+pub struct Unit {
+    /// The entries it shows, and which part of the first one.
+    from: u64,
+    to: u64,
+    part: u64,
+    sheet: reading.Sheet,
+    /// The picture to paint over its rows.
+    picture: Option<u64>,
+    maths: Vec<Maths>,
+}
+
+/// Folds that the user changed, against what holds for all.
+@derive(Eq)
+struct Folds { all: bool, other: Vec<(u64, u64)> }
+
+fn Folds.new() -> Folds { Folds { all: false, other: [] } }
+fn Folds.open(f: Folds, from: u64, part: u64) -> bool { f.all != f.other.contains((from, part)) }
+fn Folds.toggle(mut f: Folds, from: u64, part: u64) {
+    match f.other.find_index({ x => x == (from, part) }) {
+        .Some(_) => f.other = f.other.filter { x => x != (from, part) }
+        .None => f.other.push((from, part))
+    }
+}
+
+const TITLE: str = "preview"
+const BANNER: str = "  π   pi-hand"
+
+/// Laid out like the header of today's client. draw_row paints the name.
+fn title(scripted: bool) -> reading.Sheet {
+    let row = ink.Styled.of(BANNER, .Accent)
+    row.push("   ·   ${if scripted { "local demo" } else { TITLE }}", ink.plain(.Muted))
+    let out = reading.Sheet.new()
+    out.rows = [ink.Styled.new(), row]
+    out
+}
+
+/// Below it, where Pi works.
+fn header(a: App) -> reading.Sheet {
+    let out = title(a.scripted)
+    out.rows[1] = out.rows[1].shorten(a.width.to_u64())
+    out.rows.push(ink.Styled.of("      ${label.one_line(a.cwd)}", .Text).shorten(a.width.to_u64()))
+    out.rows.push(ink.Styled.new())
+    out
+}
+
+/// Commands of our Bash that ran one after another are one unit.
+fn is_shell(e: chat.Entry) -> bool { e is .Tool { call, .. } && call.name == "bash" && !call.intent && !call.alone }
+
+fn calls_at(a: App, from: u64) -> Vec<reading.Call> {
+    let out: Vec<reading.Call> = []
+    for i in from..a.chat.entries.len() {
+        if a.chat.entries[i] is .Tool { call, .. } {
+            if i > from && !(is_shell(a.chat.entries[from]) && is_shell(a.chat.entries[i])) { break }
+            out.push(call.clone())
+        } else {
+            break
+        }
+    }
+    out
+}
+
+/// Room for the copy button beside an open command.
+fn beside(width: u64) -> u64 { if width >= 16 { width - 3 } else { width } }
+
+fn add(mut a: App, from: u64, to: u64, part: u64, move sheet: reading.Sheet, picture: Option<u64>) {
+    let _ = a.list.push(sheet.rows.len().to_i64())
+    a.units.push(Unit { from, to, part, sheet: move sheet, picture, maths: [] })
+}
+
+fn add_reply(mut a: App, from: u64, to: u64, text: str, whole: str, live: bool) {
+    let width = a.width.to_u64()
+    let folds = a.folds.clone()
+    let part: u64 = 0
+    for sheet in reading.reply(text, width, { part => folds.open(from, part) }, live, whole, a.clicks, a.maths) {
+        let (own, maths): (reading.Sheet, Vec<Maths>) = if a.maths { with_maths(mut a, sheet) } else { (sheet.clone(), []) }
+        add(mut a, from, to, part, move own, .None)
+        a.units[a.units.len() - 1].maths = move maths
+        part += 1
+    }
+}
+
+/// Adds the units of the entry at `i`, and answers where the next one starts.
+fn add_entry(mut a: App, i: u64) -> u64 {
+    let width = a.width.to_u64()
+    let open = a.folds.open(i, 0)
+    let entry = a.chat.entries[i].clone()
+    match entry {
+        .You { text } => add(mut a, i, i + 1, 0, reading.you(text, width, open), .None)
+        .Reply { text, whole } => add_reply(mut a, i, i + 1, text, whole, false)
+        .Note { text, error, times } => {
+            let sheet = reading.note(text, error, times, width)
+            // What is above has ended, and this does not belong to it.
+            if i > 0 && a.chat.entries[i - 1] is .Finished { .. } | .Ran { .. } {
+                let rows: Vec<ink.Styled> = [ink.Styled.new()]
+                rows.append_cloned(sheet.rows)
+                sheet.rows = move rows
+            }
+            add(mut a, i, i + 1, 0, move sheet, .None)
+        }
+        .Finished { outcome, took } => {
+            let (mark, color, said): (str, ink.Ink, str) = match outcome {
+                .Completed => ("✓", .Success, "Worked for")
+                .Failed => ("✗", .Error, "Failed after")
+                .Interrupted => ("■", .Warning, "Interrupted after")
+                .Truncated => ("✗", .Error, "Reply cut short after")
+            }
+            add(mut a, i, i + 1, 0, reading.finished(mark, color, said, took, width), .None)
+        }
+        .Tool { .. } => {
+            let calls = calls_at(a, i)
+            let to = i + calls.len()
+            add(mut a, i, to, 0, reading.calls(calls, if open { beside(width) } else { width }, open), .None)
+            return to
+        }
+        .Alert { text } => add(mut a, i, i + 1, 0, reading.alert(text, width), .None)
+        .Sheet { command, rows } => add(mut a, i, i + 1, 0, reading.overview(command, rows, width), .None)
+        .Edited { number, edit, said } => {
+            let sheet = edit_sheet(a, number, edit, said)
+            add(mut a, i, i + 1, 0, sheet, .None)
+        }
+        .Ran { ran } => add(mut a, i, i + 1, 0, reading.ran(ran, beside(width), open), .None)
+        .Picture { key, .. } => {
+            let (sheet, picture) = picture_unit(a, key)
+            add(mut a, i, i + 1, 0, sheet, picture)
+        }
+    }
+    i + 1
+}
+
+/// The unfinished reply has become an entry. What the user opened in it stays open, and
+/// whoever reads it stays there.
+fn land(mut a: App) {
+    let .Some(at) = a.live_at else { return }
+    // Notes may have come before it.
+    while at < a.chat.entries.len() && !(a.chat.entries[at] is .Reply { .. }) { at += 1 }
+    let landed = at < a.chat.entries.len()
+    if !landed && !a.chat.partial.is_empty() { return }
+    a.live_at = .None
+    let kept: Vec<(u64, u64)> = []
+    for f in a.folds.other { if f.0 != LIVE { kept.push(f) } else if landed { kept.push((at, f.1)) } }
+    a.folds.other = move kept
+    if landed { a.landed = .Some(at) }
+}
+
+/// Brings the units up to date with the conversation.
+fn lay_out(mut a: App, width: u16) {
+    land(mut a)
+    // The unfinished reply is laid out for every word. Not also for all else that happens.
+    let live = Live { text: chat.key_of(a.chat.partial), at: a.chat.partial_at, folds: a.folds.clone(), pictures: a.pictures_at }
+    let same = !a.chat.partial.is_empty() && a.live_laid is .Some(was) && was == live
+    if same && width == a.width && a.chat.changed == a.chat.entries.len() && a.shown_entries == a.chat.entries.len() && a.units.any({ u => u.live() }) { return }
+    a.live_laid = if a.chat.partial.is_empty() { .None } else { .Some(move live) }
+    if width != a.width { a.chat.changed = 0 }
+    a.width = width
+    if a.chat.entries.len() < a.shown_entries { a.folds.other = a.folds.other.filter { f => f.0 < a.chat.changed } }
+    a.shown_entries = a.chat.entries.len()
+    // The unfinished reply is always new, and a command can join the unit before it.
+    let keep = a.units.find_index({ u => u.live() }) ?? a.units.len()
+    while keep > 1 {
+        let u = a.units[keep - 1].from
+        let shell = u < a.chat.entries.len() && is_shell(a.chat.entries[u])
+        if a.units[keep - 1].to <= a.chat.changed && !a.units[keep - 1].live() && !(shell && a.units[keep - 1].to >= a.chat.changed) { break }
+        keep -= 1
+    }
+    if a.chat.changed == 0 || keep == 0 {
+        a.units.clear()
+        a.list.truncate(0)
+        add(mut a, 0, 0, 0, header(a), .None)
+    } else {
+        // All parts of an entry go together.
+        while keep > 1 && keep < a.units.len() && a.units[keep - 1].from == a.units[keep].from && a.units[keep].from < a.units[keep].to { keep -= 1 }
+        a.units.truncate(keep)
+        a.list.truncate(keep)
+    }
+    let i = a.units[a.units.len() - 1].to
+    let live = !a.chat.partial.is_empty()
+    let at = std.num.max(std.num.min(a.chat.partial_at, a.chat.entries.len()), i)
+    while i < a.chat.entries.len() {
+        if live && i == at { add_live(mut a, at) }
+        i = add_entry(mut a, i)
+    }
+    if live && at == i { add_live(mut a, at) }
+    a.chat.changed = i
+}
+
+fn add_live(mut a: App, at: u64) {
+    a.live_at = .Some(at)
+    let text = a.chat.partial.clone()
+    add_reply(mut a, LIVE, LIVE, text, "", true)
+}
+
+/// What the unfinished reply looked like when it was laid out.
+@derive(Eq)
+struct Live { text: u64, at: u64, folds: Folds, pictures: u64 }
+
+/// The place of the unfinished reply, which is no entry yet.
+const LIVE: u64 = 4_294_967_295
+fn Unit.live(u: Unit) -> bool { u.from == LIVE }
+
+/// Lays the unit out again, and what comes after it.
+fn redo(mut a: App, from: u64) { a.chat.changed = std.num.min(a.chat.changed, from) }
+
+fn toggle(mut a: App, unit: u64) {
+    if unit >= a.units.len() || !a.units[unit].sheet.folds { return }
+    let from = a.units[unit].from
+    a.folds.toggle(from, a.units[unit].part)
+    if from != LIVE { redo(mut a, from) }
+}
+
+fn toggle_all(mut a: App) {
+    a.folds = Folds { all: !a.folds.all, other: [] }
+    a.chat.changed = 0
+}
+
+/// The first row on screen: the unit it is in, and how far down.
+@derive(Copy)
+struct Reading { from: u64, part: u64, row: i64 }
+
+fn top_of(a: App) -> Option<Reading> {
+    let shown = a.list.visible_range(a.rows, 0)
+    if shown.first >= a.units.len() { return .None }
+    let u = a.units[shown.first]
+    .Some(Reading { from: u.from, part: u.part, row: shown.offset_y - a.list.top(shown.first) })
+}
+
+/// Goes on where the user was reading, though rows above may have come or gone.
+fn return_to(mut a: App, move r: Reading) {
+    if r.from == LIVE && a.landed is .Some(at) { r.from = at }
+    let i = a.units.len()
+    while i > 0 {
+        i -= 1
+        let u = (a.units[i].from, a.units[i].part, a.units[i].sheet.rows.len().to_i64())
+        // A folded reply can have fewer parts.
+        if u.0 < r.from || (u.0 == r.from && u.1 <= r.part) {
+            let y = a.list.top(i) + std.num.clamp(r.row, 0, std.num.max(u.2 - 1, 0))
+            a.list.scroll_to(y, a.rows)
+            return
+        }
+    }
+}

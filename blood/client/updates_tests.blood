@@ -1,0 +1,29 @@
+/// A newer release. Compared with tui/update.ts by hand: it is one line.
+namespace client
+
+test "a newer release has a line below the status while nothing goes on" {
+    let a = ready()?
+    run(mut a, "/update")
+    assert a.asks == [.CheckUpdates { asked: true }] && a.editor.is_empty()
+    let _ = update(mut a, .Updates { asked: true, said: .Some("{\"available\":\"1.2.3-rc.4\",\"notes\":[\"one\",\"two\"]}\n") })
+    let seen = seen_at(mut a, 80, 20)
+    assert seen.contains("  ↑ pi-hand 1.2.3-rc.4 available · /update") && seen.contains("one") && seen.contains("two")
+    assert seen_at(mut a, 30, 20).contains("↑ /update 1.2.3-rc.4")
+    assert !seen_at(mut a, 80, 11).contains("available")
+    // The meter is a row higher then.
+    let _ = seen_at(mut a, 80, 20)
+    a.chat.usage = .Some(5.0)
+    assert on_meter(a, 70, 18) && !on_meter(a, 70, 19)
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    assert !seen_at(mut a, 80, 20).contains("available")
+}
+
+test "nobody is told what they did not ask for, and nothing odd is shown" {
+    let a = ready()?
+    let _ = update(mut a, .Updates { asked: false, said: .None })
+    assert a.chat.entries.is_empty() && a.newer.is_empty()
+    let _ = update(mut a, .Updates { asked: false, said: .Some("{\"available\":\"1.0\\u001b[31m\",\"notes\":[]}") })
+    assert a.newer.is_empty()
+    let _ = update(mut a, .Updates { asked: true, said: .None })
+    assert a.chat.entries == [.Note { text: "Could not check for updates.", error: true }]
+}

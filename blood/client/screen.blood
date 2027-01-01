@@ -1,0 +1,285 @@
+/// What the conversation looks like. Everything from Pi is untrusted text.
+namespace client
+
+fn painted(c: theme.Rgb) -> ui.tokens.PackedColor { ui.tokens.PackedColor.rgb(c.r, c.g, c.b) }
+
+fn styled(a: App, s: ink.Style) -> tui.Style {
+    if s.button != .None {
+        // Without colors the chosen one is reversed, and the others are underlined.
+        if a.mono { return tui.Style { reverse: s.button == .Chosen, underline: s.button == .Plain } }
+        let (front, ground) = a.palette.button(s.button == .Chosen)
+        return tui.Style { foreground: painted(front), background: painted(ground), bold: s.button == .Chosen }
+    }
+    if s.color_name() is .Some(name) && !a.mono && a.palette.named(name) is .Some(c) {
+        return tui.Style { foreground: painted(c), bold: s.bold, italic: s.italic, underline: s.underline, strike: s.strike }
+    }
+    if s.tile > 0 && s.color_name().is_none() && !a.mono {
+        let (front, ground) = a.palette.tile(s.tile)
+        return tui.Style { foreground: painted(front), background: match ground { .Some(c) => painted(c), .None => ui.tokens.PackedColor.default() } }
+    }
+    // Without colours, what stands back is dim.
+    let dim = a.mono && (s.ink == .Dim || s.ink == .Faint || s.ink == .Muted)
+    let bold = s.bold || (a.mono && (s.ink == .Error || s.ink == .Heading))
+    // The usual text keeps the terminal's own colour unless the user chose a theme.
+    let usual = a.mono || (s.ink == .Text && a.look.mode == .System)
+    tui.Style { foreground: if usual { ui.tokens.PackedColor.default() } else { painted(a.palette.color(s.ink)) }, bold, dim, italic: s.italic, underline: s.underline, strike: s.strike }
+}
+
+/// The name of the program, as today's client has it.
+fn wordmark(a: App, mut v: tui.View<Msg>) {
+    let shine: Option<f64> = if a.motion && a.chat.working() { .Some(elapsed(a)) } else { .None }
+    v.span("π", if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.faded(a.palette.light, a.look.accent, 0.0)) } })
+    v.span("   ", tui.Style {})
+    for i in 0..theme.NAME.len() {
+        v.span(theme.NAME[i..i + 1], if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.letter(a.palette.light, a.look.accent, i, shine)) } })
+    }
+}
+
+/// A blank that is written. The encoder skips cells that stay empty, and when herdr draws a
+/// terminal again it gives those the background of the cell before. So one of these has to stand
+/// between a colored cell and the empty rest of its row.
+const STOP: str = "\u{a0}"
+
+/// So many empty cells are skipped, not written.
+const SKIPPED: u64 = 3
+
+fn has_ground(s: ink.Style) -> bool { s.button != .None || s.tile >= 8 }
+
+fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
+    let method = v.width_method
+    let colored = false
+    row.links { s, style, url =>
+        let text = as_planned(terminal.sanitize(s), method)
+        if colored && !has_ground(style) && text.starts_with(std.text.repeat(" ", SKIPPED)) { text = "$STOP${text[1..]}" }
+        colored = has_ground(style)
+        v.link_span(text, if url.starts_with("\u{1}") { "" } else { url }, styled(a, style))
+    }
+    if colored { v.span(STOP, tui.Style {}) }
+}
+
+/// One row of a unit, with its copy buttons on the right.
+fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
+    // Copy the row, not the unit: it can have thousands.
+    let row = a.units[unit].sheet.rows[at].clone()
+    let picture = a.units[unit].picture
+    let folds = a.units[unit].sheet.folds
+    let sources = a.units[unit].sheet.sources.len()
+    let ground = if a.units[unit].sheet.panel && !(at == 0 && row.is_empty()) && !a.mono { painted(a.palette.panel) } else { ui.tokens.PackedColor.default() }
+    v.row_keyed("$unit:$at", tui.Box { width: .Fill, background: ground }) { mut v =>
+        v.row(tui.Box { width: .Fill }) { mut v =>
+            if picture is .Some(p) && at > 0 {
+                picture_row(a, mut v, p, at - 1, false)
+            } else {
+                v.rich(.{ width: .Fill }) { mut v =>
+                    if unit == 0 && at == 1 && row.text().starts_with(BANNER) {
+                        v.span("  ", tui.Style {})
+                        wordmark(a, mut v)
+                        v.span(row.text()[BANNER.len()..], styled(a, ink.plain(.Muted)))
+                    } else {
+                        spans(a, mut v, row)
+                    }
+                }
+            }
+            if folds { v.on_click(.Fold { unit }) }
+        }
+        let used = row.width()
+        let buttons: Vec<u64> = []
+        for i in 0..sources { if a.units[unit].sheet.sources[i].row == at { buttons.push(i) } }
+        for i in buttons {
+            let name = match a.units[unit].sheet.sources[i].kind { .Markdown => "md ", .Code => "code ", .Table => "table ", .Latex => "latex ", .Formula => "copy ", .Image => "image ", _ => "" }
+            used += name.len() + 2
+            if used >= a.width.to_u64() { break }
+            let mine = a.copied is .Some(c) && c.unit == unit && c.source == i
+            v.row(tui.Box {}) { mut v =>
+                v.rich(.{}) { mut v =>
+                    v.span(name, styled(a, ink.plain(.Dim)))
+                    v.span(if mine { if a.copy_ok { "✓ " } else { "× " } } else { "⧉ " }, styled(a, ink.plain(if mine { if a.copy_ok { .Success } else { .Error } } else { .Muted })))
+                }
+                v.on_click(.CopyUnit { unit, source: i })
+            }
+        }
+    }
+}
+
+fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64, alone: bool) {
+    v.rich(.{ width: .Fill }) { mut v =>
+        v.span(if alone { "    " } else if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
+        picture_cells(a, mut v, picture, line)
+        if !a.pictures[picture].cells.is_empty() { v.span(STOP, tui.Style {}) }
+    }
+}
+
+/// Two pixels to a cell. A terminal that takes pictures draws over blank cells.
+fn picture_cells(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
+    if a.pictures[picture].cells.is_empty() { return }
+    let at: u64 = line * a.pictures[picture].columns
+    let end = at + a.pictures[picture].columns
+    while at < end {
+        let n: u64 = 1
+        while at + n < end && a.pictures[picture].cells[at + n] == a.pictures[picture].cells[at] { n += 1 }
+        v.span(std.text.repeat("▀", n), tui.Style { foreground: ui.tokens.PackedColor.hex(a.pictures[picture].cells[at].0), background: ui.tokens.PackedColor.hex(a.pictures[picture].cells[at].1) })
+        at += n
+    }
+}
+
+/// The terminal keeps its own background and text. Blood would paint both.
+pub fn own_colors(light: bool, depth: std.sys.ColorDepth) -> tui.Theme {
+    let t = tui.Theme.from(if light { .Light } else { .Dark }, depth)
+    t.base = ui.tokens.PackedColor.default()
+    t.text = tui.InkPen {}
+    t
+}
+
+pub fn draw(mut a: App, mut v: tui.View<Msg>) {
+    a.recolor()
+    let light = a.palette.light
+    if a.mono || a.look.mode == .System {
+        let depth = v.color_depth()
+        return v.with_theme(own_colors(light, depth)) { mut v => draw_all(mut a, mut v) }
+    }
+    let ground = painted(a.palette.background)
+    let depth = v.color_depth()
+    v.with_theme(tui.Theme.from(if light { .Light } else { .Dark }, depth)) { mut v =>
+        v.col(tui.Box { width: .Fill, height: .Fill, background: ground }) { mut v => draw_all(mut a, mut v) }
+    }
+}
+
+/// The rows between the history and the status: the prompt, or the model's question.
+fn editor_rows(a: App, height: u16) -> u64 {
+    if beside_chat(a) { return if panel_fits(a, a.width, height) { panel_height(a, a.width).to_u64() } else { 1 } }
+    if a.offered.is_some() { return if offer_fits(a, a.width, height) { offer_rows(a, a.width.to_u64()).len() } else { 1 } }
+    std.num.max(rows_up_to(a.editor, prompt_room(a, a.width), most_rows(height)), 1)
+}
+
+/// Lays out the history for a window, and decides what of it is on screen.
+fn arrange(mut a: App, width: u16, height: u16) -> Rows {
+    // What the terminal showed may be gone or elsewhere now.
+    if a.width != 0 && (width != a.width || height != a.height) { a.resized = true }
+    a.height = height
+    if width.to_u64() < stage.NARROW || height.to_u64() < stage.SHORT { end_playing(mut a) }
+    let following = a.list.is_following_tail() || a.width == 0
+    let rows = share_rows(mut a, width, height)
+    let reading: Option<Reading> = if following { .None } else { top_of(a) }
+    a.landed = .None
+    a.rows = rows.history.to_i64()
+    lay_out(mut a, width)
+    if following { a.list.set_follow_tail(true, a.rows) }
+    if reading is .Some(r) { return_to(mut a, r) }
+    move rows
+}
+
+/// What the list of the waiting prompts takes above the prompt.
+fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
+    if beside_chat(a) || !a.waiting.open { return 0 }
+    compose_list(mut a, width, height).len() + field_height(a, width, height)
+}
+
+/// What comes and goes around the prompt, whatever stands in its place. Everything that asks how
+/// much room is left asks this.
+fn passing_rows(a: App, width: u16, height: u16) -> u64 { working_rows(a, height) + edit_rows(a) + (if beside_chat(a) || a.waiting.open { 0 } else { badge_rows(a) }) + notice_rows(a, height) + newer_rows(a, width, height) }
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+fn draw_all(mut a: App, mut v: tui.View<Msg>) {
+    close_unseen(mut a, v.width(), v.height())
+    if in_studio(a) || lingers(a) { return draw_studio(mut a, mut v) }
+    if a.chat.asked is .Some(q) && q.kind == .Drafting { return draw_drafting(a, mut v) }
+    if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
+    let r = arrange(mut a, v.width(), v.height())
+    let (editor, working) = (r.editor, r.working)
+    a.thumb_at = if r.staged > 1 { r.history + r.above() + r.notice } else { 0 }
+    a.noticed = r.notice > 0
+    a.plays = r.edits > 0
+    // The working line follows the last row of a short conversation.
+    let content = if working > 0 { std.num.min(a.rows, a.list.total_rows()) } else { a.rows }
+    let shown = a.list.visible_range(a.rows, 0)
+    v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
+        v.col(tui.Box { width: .Fill, height: .Fixed(content.to_u16()), clip: true }) { mut v =>
+            for i in shown.first..shown.end {
+                let top = a.list.top(i)
+                let from = std.num.max(shown.offset_y - top, 0).to_u64()
+                let to = std.num.min(shown.offset_y + a.rows - top, a.units[i].sheet.rows.len().to_i64())
+                for at in from..std.num.max(to, 0).to_u64() { draw_row(a, mut v, i, at) }
+            }
+        }
+        draw_working(a, mut v, working)
+        if content < a.rows { v.col(tui.Box { width: .Fill, height: .Fixed((a.rows - content).to_u16()) }) { _ => } }
+        if r.edits > 0 { draw_edit(a, mut v) }
+        if !beside_chat(a) {
+            if a.waiting.open {
+                a.waiting.at = r.first_waiting()
+                let rows = compose_list(mut a, v.width(), v.height())
+                let field = field_height(a, v.width(), v.height())
+                draw_list(mut a, mut v, rows, field)
+            } else {
+                draw_badge(a, mut v)
+            }
+        }
+        if r.notice > 0 { draw_notice(a, mut v) }
+        if beside_chat(a) {
+            draw_panel(mut a, mut v)
+        } else if a.offered.is_some() {
+            line_across(a, mut v, .Dim)
+            let accent = styled(a, ink.plain(.Accent))
+            let rows: Vec<str> = if offer_fits(a, v.width(), v.height()) { offer_rows(a, v.width().to_u64()) } else { ["Resize to review path. Esc cancels."] }
+            for r in rows { v.rich(.{ width: .Fill }) { mut v => v.span(r, accent) } }
+        } else {
+            if r.staged > 0 { draw_staged(mut a, mut v) }
+            a.view.at = r.first_of_prompt(v.height().to_u64())
+            if a.waiting.open { draw_draft(a, mut v, editor.to_u16()) } else { draw_prompt(mut a, mut v, editor.to_u16()) }
+        }
+        let below = if beside_chat(a) || a.offered.is_some() || a.waiting.open { 0 } else { less(prompt_rows(mut a).len(), a.view.top + editor) }
+        if r.frame == 3 { border_across(a, mut v, if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() || beside_chat(a) { .Dim } else { .Shell }, false, below) }
+        if r.keys > 0 { draw_keys(a, mut v, r.keys) }
+        for x in r.listed {
+            v.row(tui.Box { width: .Fill }) { mut v =>
+                v.text_untrusted(as_planned(x.bright, v.width_method), .{ bold: x.selected })
+                if x.swatch is .Some(hex) && !a.mono { v.text("■■ ", .{ foreground: ui.tokens.PackedColor.hex(hex) }) }
+                v.text_untrusted(as_planned(x.faint, v.width_method), .{ dim: !x.selected, bold: x.selected })
+            }
+            // For the whole row. Inside, it would only be for the text drawn last.
+            if x.item is .Some(item) { v.on_click(.Picked { item }) }
+        }
+        if r.foot > 0 { line_across(a, mut v, .Dim) }
+        draw_status(a, mut v)
+        draw_newer(a, mut v)
+    }
+}
+
+/// What is out of the ordinary. None leaves the row to the model and the context.
+fn status(a: App) -> Option<str> {
+    let said = unusual(a)
+    if said.is_empty() { .None } else { .Some(said) }
+}
+
+fn unusual(a: App) -> str {
+    let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
+    if stalled(a) { return PASTING }
+    if a.waiting.adrift { return "The session changed · Esc goes on in the prompt" }
+    if a.ended.is_some() && a.queue.pending() { return "Pi stopped · /quit discard leaves and loses what waits here" }
+    let prefix = shell_prefix(a.editor.text())
+    // Before what has just been copied: it says who will see the output.
+    let command = !prefix.is_empty() && !a.menu.choosing()
+    if command && a.ended.is_none() && a.chat.shell.is_none() && !beside_chat(a) && a.offered.is_none() && a.loading == 0 && a.chat.hint.is_empty() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
+    if a.sending.is_some() { return "Looking for clipboards…" }
+    if !a.noticed && !notice(a).is_empty() { return notice(a) }
+    if a.queue.pending() && !a.chat.hint.is_empty() { return a.chat.hint.clone() }
+    if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
+    if a.ended.is_some() { return "Pi stopped · $quit" }
+    if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
+    if a.chat.shell is .Some(s) { return "Running ${s.1} · Esc to cancel${if s.0.private { " · excluded from model context" } else { "" }}" }
+    if beside_chat(a) && a.waiting.escape_down { return HELD_ESCAPE }
+    if beside_chat(a) { return "The model waits for your answer · ${engine(a)}" }
+    if a.offered.is_some() { return "Nothing is opened until you say so" }
+    if a.chat.commanding() && a.opening { return "Opening Context Studio…" }
+    if a.loading > 0 { return "Reading image… · Esc to cancel" }
+    if command { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
+    if a.chat.mistaken() { return "Different session opened · $quit" }
+    if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
+    if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }
+    if !a.chat.ready { return if a.chat.place.id.is_empty() { "Starting Pi…" } else { "Loading session…" } }
+    ""
+}
+
+/// The model, and how hard it thinks.
+fn engine(a: App) -> str { if a.chat.effort.is_empty() { a.chat.model.clone() } else { "${a.chat.model} · ${a.chat.effort}" } }

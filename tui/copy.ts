@@ -23,9 +23,27 @@ export type Drawing = (width: number, mark: Mark) => ReadonlyArray<string>;
 export function copyText(text: string) {
   return stripTerminalSequences(text).replaceAll(/(?![\n\t\r])\p{Cc}/gu, "");
 }
+/** Copies here, and also where the user looks. Pi knows that only from SSH. herdr says nothing
+ * about who looks, but passes the text on to them, so tell Pi for this one call. */
+export async function copyWhereSeen(
+  text: string,
+  env = process.env,
+  copy = copyToClipboard,
+) {
+  const name = "PI_CLIPBOARD_OSC52";
+  if (!env.HC_TERMINAL_ID || env[name] !== undefined) {
+    return copy(text);
+  }
+  env[name] = "1";
+  try {
+    await copy(text);
+  } finally {
+    delete env[name];
+  }
+}
 export async function writeClipboard(value: Source["value"]) {
   if (typeof value === "string") {
-    return copyToClipboard(copyText(value));
+    return copyWhereSeen(copyText(value));
   }
   if (value.data.length > 4 * Math.ceil(maxImageBytes / 3)) {
     throw Error("Image too large");

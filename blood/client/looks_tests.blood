@@ -1,0 +1,777 @@
+namespace client
+
+fn run(mut a: App, command: str) {
+    set_prompt(mut a, command)
+    let _ = enter(mut a)
+}
+
+test "/theme offers modes and colours, and keeps what the user picks" {
+    let a = ready()?
+    run(mut a, "/theme")
+    assert seen_at(mut a, 70, 20).contains("❯ system") && a.offer == .Theme
+    type_all(mut a, "light")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.look.mode == .Light && !a.menu.active() && a.editor.is_empty()
+    assert seen_at(mut a, 70, 20).contains("? keys")
+    assert a.asks == [.SaveTheme { text: "{\"mode\":\"light\",\"accent\":\"#ff9500\"}\n" }]
+    run(mut a, "/theme highlight")
+    type_all(mut a, "teal")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.look.accent.hex() == "#00aea4"
+    run(mut a, "/theme rgb(1, 2, 3)")
+    assert a.look.accent.hex() == "#010203"
+    run(mut a, "/theme nonsense")
+    assert a.look.accent.hex() == "#010203" && a.chat.entries.len() == 1
+}
+
+fn tool(mut a: App, id: str, command: str) fails { pi.FrameError } {
+    let c = std.json.encode<str>(command)
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\",\"content\":[{\"type\":\"toolCall\",\"id\":\"$id\",\"name\":\"bash\",\"arguments\":{\"command\":$c}}]}}")?
+}
+
+fn printed(mut a: App, id: str, text: str) fails { pi.FrameError } {
+    let t = std.json.encode<str>(text)
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolName\":\"bash\",\"toolCallId\":\"$id\",\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":$t}]}}")?
+}
+
+test "commands that follow each other fold together, and a click opens them" {
+    let a = ready()?
+    a.chat.simple = false
+    tool(mut a, "1", "echo one")?
+    printed(mut a, "1", "one")?
+    assert seen_at(mut a, 60, 20).contains("├─ bash")
+    tool(mut a, "2", "echo two")?
+    printed(mut a, "2", "two")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("Ran 2 shell commands") && !seen.contains("echo two")
+    let _ = update(mut a, .Fold { unit: a.units.len() - 1 })
+    assert seen_at(mut a, 60, 20).contains("$ echo two")
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert seen_at(mut a, 60, 20).contains("$ echo two")
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert !seen_at(mut a, 60, 20).contains("$ echo two")
+}
+
+test "a command says what it is for and how it ended, and opens by itself" {
+    let a = ready()?
+    tool(mut a, "1", "echo one")?
+    printed(mut a, "1", "one")?
+    tool(mut a, "2", "echo two")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("✓ No Bash description") && seen.contains("1 line · OK") && !seen.contains("echo")
+    let _ = update(mut a, .Fold { unit: a.units.len() - 1 })
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("$ echo two") && seen.contains("╰ Running…") && !seen.contains("echo one")
+}
+
+test "/copy takes the newest first, without what could act on another program" {
+    let a = ready()?
+    say(mut a, "assistant", "first")?
+    say(mut a, "assistant", "```\nx\x1b[31m\ty\n```")?
+    let _ = seen_at(mut a, 60, 20)
+    run(mut a, "/copy")
+    assert seen_at(mut a, 60, 20).contains("Copy ·")
+    type_all(mut a, "code")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text.contains("x") && !text.contains("\x1b")
+    copy_answered(mut a, true, "x")
+    assert seen_at(mut a, 60, 20).contains("✓ Copied code")
+    a.now = a.copied_until
+    let _ = update(mut a, .Alarm)
+    assert !seen_at(mut a, 60, 20).contains("Copied")
+}
+
+test "every row on screen is where the list says, at any width" {
+    let a = ready()?
+    say(mut a, "user", "ask 你好 something long enough to wrap")?
+    say(mut a, "assistant", "# T\n\ntext\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |")?
+    tool(mut a, "1", "false; true")?
+    for w in [12u16, 20, 33, 60, 100] {
+        let _ = seen_at(mut a, w, 60)
+        let total: i64 = 0
+        for u in a.units { total += u.sheet.rows.len().to_i64() }
+        assert total == a.list.total_rows()
+        if w > 30 { for u in a.units { for r in u.sheet.rows { assert r.width() <= w.to_u64() } } }
+    }
+}
+
+test "a picture is asked for once, and shown when it is drawn" {
+    let a = ready()?
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    assert seen_at(mut a, 60, 20).contains("Loading picture")
+    want_pictures(mut a)
+    want_pictures(mut a)
+    assert a.asks.len() == 1 && a.asks[0] is .Draw { key: 7, room, .. } && room.width == 56
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 2, rows: 2, w: 2, h: 4, png: "", cells: [(1, 2), (1, 2), (3, 4), (5, 6)] } })
+    assert seen_at(mut a, 60, 20).contains("├─ ▀▀")
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 0, rows: 0, w: 0, h: 0, png: "", cells: [] } })
+    assert seen_at(mut a, 60, 20).contains("cannot be shown")
+}
+
+test "folding and resizing stay with what the user reads, and sending goes to the end" {
+    let a = ready()?
+    for i in 0..40u64 {
+        tool(mut a, "c$i", "echo $i")?
+        printed(mut a, "c$i", "one\ntwo\nthree")?
+        say(mut a, "assistant", "reply $i")?
+    }
+    let _ = seen_at(mut a, 60, 20)
+    for i in 0..4u64 { let _ = tap(mut a, terminal.KEY_PAGE_UP) }
+    let seen = seen_at(mut a, 60, 20)
+    let .Some(top) = top_of(a) else { assert false; return }
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    let _ = seen_at(mut a, 60, 20)
+    assert top_of(a) is .Some(now) && now.from == top.from
+    let _ = seen_at(mut a, 30, 20)
+    assert top_of(a) is .Some(now) && now.from == top.from
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert seen_at(mut a, 60, 20) == seen
+    let _ = a.editor.insert("next")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert seen_at(mut a, 60, 20).contains("reply 39")
+}
+
+test "a table with empty columns stays inside its window" {
+    let a = ready()?
+    say(mut a, "assistant", "|  | ${std.text.repeat("x", 34)} |  | ${std.text.repeat("y", 34)} |\n|---|---|---|---|")?
+    let _ = seen_at(mut a, 85, 30)
+    for u in a.units { for r in u.sheet.rows { assert r.width() <= 85 } }
+}
+
+fn placed(a: App) -> Vec<Option<Spot>> { a.sent.map { s => s.at } }
+
+test "a picture is sent once, cut where the history ends, and freed when it has gone" {
+    let a = ready()?
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    for i in 0..20u64 { say(mut a, "assistant", "before $i")? }
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let _ = seen_at(mut a, 60, 20)
+    want_pictures(mut a)
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: "QUJD", cells: [] } })
+    place_pictures(mut a)
+    let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    assert said.contains("a=t,f=100") && said.contains("QUJD") && placed(a) == [.Some(Spot { line: 7, skip: 0, rows: 10 })]
+    a.for_terminal.clear()
+    place_pictures(mut a)
+    assert a.for_terminal.is_empty()
+    a.list.scroll_by(-6, a.rows)
+    place_pictures(mut a)
+    let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    assert !said.contains("a=t") && said.contains("y=0,w=200,h=80") && placed(a) == [.Some(Spot { line: 13, skip: 0, rows: 4 })]
+    // Under a question there is none.
+    confirm(mut a, "m", 0)?
+    place_pictures(mut a)
+    assert placed(a) == [.None]
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    a.for_terminal.clear()
+    a.chat.entries.clear()
+    a.chat.changed = 0
+    a.pictures.clear()
+    place_pictures(mut a)
+    assert a.sent.is_empty() && std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=d,d=I")
+}
+
+fn delta(mut a: App, text: str) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":${std.json.encode<str>(text)}}}")?
+}
+
+test "what the user opened and reads in an unfinished reply stays when it is finished" {
+    let a = ready()?
+    let text = "start\n\n```\n${std.text.repeat("code\n", 30)}```\n\n${std.text.repeat("tail  \n", 30)}"
+    delta(mut a, text)?
+    let _ = seen_at(mut a, 60, 20)
+    let block = a.units.find_index({ u => u.sheet.folds })
+    let _ = update(mut a, .Fold { unit: block ?? 0 })
+    let _ = seen_at(mut a, 60, 20)
+    let y = a.list.top(block ?? 0) + 9
+    a.list.scroll_to(y, a.rows)
+    assert a.list.offset() == y
+    say(mut a, "assistant", text)?
+    let _ = seen_at(mut a, 60, 20)
+    assert a.list.offset() == y && a.folds.other == [(0, 1)]
+    // The next one starts folded.
+    delta(mut a, text)?
+    let _ = seen_at(mut a, 60, 20)
+    let live = a.units.find({ u => u.live() && u.sheet.folds })
+    assert live is .Some(u) && u.sheet.rows.len() < 15
+}
+
+test "any code block of a long reply opens" {
+    let a = ready()?
+    say(mut a, "assistant", std.text.repeat("text\n\n```\n${std.text.repeat("x\n", 12)}```\n\n", 50))?
+    toggle_all(mut a)
+    let _ = seen_at(mut a, 60, 20)
+    for u in a.units { for r in u.sheet.rows { assert !r.text().contains("more lines") } }
+}
+
+test "hostile nesting is shown as it is written" {
+    let a = ready()?
+    say(mut a, "assistant", "${std.text.repeat(">", 30_000)}a")?
+    say(mut a, "assistant", "${std.text.repeat("> - ", 20_000)}b")?
+    say(mut a, "assistant", "${std.text.repeat("1. ", 101)}c")?
+    say(mut a, "assistant", "- - - deep\n\n> > fine")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("│ │ fine") && seen.contains("1. 1. 1. c")
+}
+
+test "without colours a picture is named, not drawn" {
+    let a = ready()?
+    a.mono = true
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    assert seen_at(mut a, 60, 20).contains("[Image]")
+    want_pictures(mut a)
+    assert a.asks.is_empty()
+}
+
+fn dev_ready() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.dev = true
+    a.now = 10_000_000_000
+    move a
+}
+
+fn parent(mut a: App, line: str) -> tui.Action { reload_now(mut a, update(mut a, .Parent { line: line.clone() })) }
+
+test "a new build starts once nothing would be lost, and takes the draft along" {
+    let a = dev_ready()?
+    say(mut a, "user", "hello")?
+    let _ = on_event(mut a, .Key { code: 'x', mods: 0, kind: terminal.KEY_PRESS }, [])
+    let ready = "{\"type\":\"ready\",\"text\":\"Source changed\"}"
+    // In the middle of a word.
+    assert parent(mut a, ready) == .Redraw
+    a.now += PAUSE
+    assert reload_now(mut a, update(mut a, .Alarm)) == .Quit && a.leaving == .Reload
+    assert handover(a) == "$MARK{\"type\":\"again\",\"known\":true,\"file\":\"/s.jsonl\",\"draft\":\"x\"}"
+    let b = dev_ready()?
+    let _ = parent(mut b, "{\"type\":\"draft\",\"text\":\"x\"}")
+    assert b.editor.text() == "x" && handover(b).contains("\"file\":\"\"")
+}
+
+test "a reload waits for a run and a question, and not for a Pi that is gone" {
+    let a = dev_ready()?
+    let ready = "{\"type\":\"ready\",\"text\":\"Source changed\"}"
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    assert parent(mut a, ready) == .Redraw && seen_at(mut a, 80, 20).contains("Source changed · reload waits for the run")
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    confirm(mut a, "m", 0)?
+    assert reload_now(mut a, .Redraw) == .Redraw
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert reload_now(mut a, .Redraw) == .Quit
+    let b = dev_ready()?
+    b.chat.running = true
+    let _ = update(mut b, .Ended { reason: "mistake" })
+    assert parent(mut b, ready) == .Quit
+    let c = dev_ready()?
+    let _ = parent(mut c, ready)
+    c.leaving = .Quit
+    c.reload = .Some("x")
+    let _ = parent(mut c, "{\"type\":\"failed\",\"text\":\"line 3\"}")
+    assert c.reload.is_none() && seen_at(mut c, 80, 20).contains("line 3")
+}
+
+test "/reload and the model ask for a build only where one can be made" {
+    let a = dev_ready()?
+    run(mut a, "/reload")
+    assert a.for_parent == ["{\"type\":\"build\"}"]
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:dev-reload\",\"statusText\":\"other\"}")?
+    assert !a.chat.wants_reload
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:dev-reload\",\"statusText\":\"s\"}")?
+    assert a.chat.wants_reload
+    let b = ready()?
+    run(mut b, "/reload")
+    assert b.for_parent.is_empty() && b.chat.hint.contains("preview")
+}
+
+test "a row of marks is not deep nesting" {
+    let a = ready()?
+    say(mut a, "assistant", "**bold**\n\n${std.text.repeat("-", 120)}\n\n${std.text.repeat("- ", 120)}\n\n```\n${std.text.repeat("*", 120)}\n```\n\nend")?
+    let seen = seen_at(mut a, 60, 40)
+    assert seen.contains("bold") && !seen.contains("**bold") && !seen.contains("- - -")
+    say(mut a, "assistant", "**raw** ok\n\n${std.text.repeat("-\t", 200)}a")?
+    assert seen_at(mut a, 60, 4000).contains("**raw** ok")
+}
+
+test "a note during a reply keeps what the user opened in it" {
+    let a = ready()?
+    let text = "start\n\n```\n${std.text.repeat("code\n", 30)}```\n\ntail"
+    delta(mut a, text)?
+    let _ = seen_at(mut a, 60, 60)
+    let block = a.units.find_index({ u => u.sheet.folds })
+    let _ = update(mut a, .Fold { unit: block ?? 0 })
+    tell(mut a, "a note")
+    assert !seen_at(mut a, 60, 60).contains("more lines")
+    say(mut a, "assistant", text)?
+    assert !seen_at(mut a, 60, 60).contains("more lines")
+}
+
+/// A picture of 200 by 200 pixels in the history of a terminal that takes it.
+fn pictured(png: str) -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let _ = seen_at(mut a, 60, 20)
+    want_pictures(mut a)
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: png.clone(), cells: [] } })
+    a
+}
+
+fn written(mut a: App) -> str {
+    let out = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    a.for_terminal.clear()
+    out
+}
+
+test "pictures of a session that was left are let go" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    a.chat.entries.clear()
+    a.chat.changed = 0
+    let _ = seen_at(mut a, 60, 20)
+    want_pictures(mut a)
+    place_pictures(mut a)
+    assert a.pictures.is_empty() && a.drawing.is_empty() && a.sent.is_empty()
+}
+
+test "a large picture is sent in parts, and nothing else comes between" {
+    let a = pictured(std.text.repeat("A", SLICE * 2 + 5))?
+    place_pictures(mut a)
+    assert a.upload.is_some() && !written(mut a).contains("a=p") && placed(a) == [.None]
+    place_pictures(mut a)
+    assert a.upload.is_some() && !written(mut a).contains("a=")
+    place_pictures(mut a)
+    let last = written(mut a)
+    assert a.upload.is_none() && last.contains("m=0") && last.contains("a=p") && placed(a)[0].is_some()
+    // Leaving ends one that is on its way before it forgets it.
+    let a = pictured(std.text.repeat("A", SLICE * 2))?
+    place_pictures(mut a)
+    let _ = written(mut a)
+    forget_pictures(mut a)
+    let end = written(mut a)
+    assert end.contains("m=0") && end.contains("a=d,d=I") && a.sent.is_empty()
+}
+
+test "pictures are sent again after the client was stopped" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    let _ = written(mut a)
+    let _ = update(mut a, .Resumed)
+    place_pictures(mut a)
+    assert written(mut a).contains("a=t") && a.resting_at != 0
+    a.now = a.resting_at
+    let _ = update(mut a, .Alarm)
+    place_pictures(mut a)
+    let again = written(mut a)
+    assert again.contains("a=p") && !again.contains("a=t")
+}
+
+test "a picture is sized by the side that limits it" {
+    let c = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    let r = Room { width: 76, rows: 19, canvas: c }
+    assert fitted(10, 4000, r) == (1, 19) && fitted(400, 4000, r) == (4, 19)
+    assert fitted(1520, 100, r) == (76, 3) && fitted(20, 20, r) == (2, 1)
+    let p = Drawn { key: 1, room: r, columns: 4, rows: 19, w: 400, h: 3800, png: "", cells: [] }
+    let out = std.bytes.Bytes.new()
+    put(mut out, 1, p, Spot { line: 1, skip: 2, rows: 5 })
+    assert std.text.from_utf8_lossy(out.view_of()).contains("y=400,w=400,h=1000,r=5")
+    p.room.canvas.coarse = true
+    put(mut out, 1, p, Spot { line: 1, skip: 0, rows: 19 })
+    assert std.text.from_utf8_lossy(out.view_of()).contains("y=0,w=400,h=3800,c=4,r=19")
+}
+
+test "pictures are placed again after a frame, without another one" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    let _ = written(mut a)
+    a.overwritten = true
+    assert update(mut a, .Alarm) is .None
+    place_pictures(mut a)
+    assert written(mut a).contains("a=p") && !a.overwritten
+}
+
+test "a picture that is only placed again does not hurry one that is on its way" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    a.chat.entries.push(.Picture { data: "BBBB", key: 8 })
+    // The first is cut off at the top.
+    let _ = seen_at(mut a, 60, 22)
+    a.resized = false
+    a.resting_at = 0
+    want_pictures(mut a)
+    let now = room(a)
+    for key in [7u64, 8] {
+        let png = if key == 7 { "QUJD" } else { std.text.repeat("A", SLICE * 9) }
+        let _ = update(mut a, .Drawn { picture: Drawn { key, room: now, columns: 20, rows: 10, w: 200, h: 200, png, cells: [] } })
+    }
+    place_pictures(mut a)
+    let _ = written(mut a)
+    assert a.upload.is_some()
+    a.overwritten = true
+    let _ = update(mut a, .Alarm)
+    place_pictures(mut a)
+    assert a.upload.is_some() && a.placed_again && written(mut a).len() < SLICE * 2
+    // One that moves cannot wait.
+    a.list.scroll_by(-1, a.rows)
+    place_pictures(mut a)
+    assert a.upload.is_none() && written(mut a).len() > SLICE * 6
+}
+
+test "the oldest pictures off screen go before another comes" {
+    let out = std.bytes.Bytes.new()
+    let r = Room { width: 76, rows: 19, canvas: Canvas.usual() }
+    let kept: Vec<Sent> = []
+    for id in [1u64, 2, 3] { kept.push(Sent { key: id, room: r, bytes: PICTURES / 3, id: id.to_u32(), at: if id == 1 { .Some(Spot { line: 1, skip: 0, rows: 1 }) } else { .None } }) }
+    make_room(mut out, mut kept, PICTURES / 3)
+    assert kept.map({ s => s.id }) == [1, 3] && std.text.from_utf8_lossy(out.view_of()).contains("i=2,")
+}
+
+test "the lists of models and levels take the keys, and only a choice changes them" {
+    let a = ready()?
+    set_prompt(mut a, "/model")
+    assert !enter(mut a) && a.menu.choosing() && a.editor.is_empty()
+    set_prompt(mut a, "b")
+    a.menu.change("b")
+    let id = "hand-${a.chat.outbox.len() + 3}"
+    reply(mut a, id, "get_available_models", "{\"models\":[{\"provider\":\"p\",\"id\":\"m\",\"name\":\"M\"},{\"provider\":\"p\",\"id\":\"bad\\u202e\",\"name\":\"\"},{\"provider\":\"p\",\"id\":\"b\",\"name\":\"Bee\"}]}")?
+    a.chat.outbox.clear()
+    let seen = seen_at(mut a, 80, 20)
+    assert seen.contains("p/b") && !seen.contains("p/m") && !seen.contains("bad")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.editor.is_empty() && !a.menu.active() && a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("\"modelId\":\"b\"")
+    // Late lists open nothing.
+    a.chat.models = .Some([])
+    settings_arrived(mut a)
+    assert !a.menu.active()
+    a.remembers = true
+    a.chat.chosen = .Some(("p", "b"))
+    settings_arrived(mut a)
+    assert a.asks[0] == .SaveModel { text: "{\"provider\":\"p\",\"id\":\"b\"}\n" }
+    assert model_in("{\"provider\":\"p\",\"id\":\"b\"}") == .Some(("p", "b")) && model_in("{\"provider\":\"p\",\"id\":\"b\\n\"}").is_none() && model_in("[").is_none()
+}
+
+fn dot(name: str) -> chat.Staged { chat.Staged.new("AAAA", "image/png", name) }
+
+test "a prompt waits for its picture, and takes it along" {
+    let a = ready()?
+    a.chat.sees = true
+    set_prompt(mut a, "/image x.png")
+    assert !enter(mut a) && a.loading == 1 && a.asks[0] is .Load { path, look: false, .. } && path == "/work/x.png"
+    set_prompt(mut a, "what is it?")
+    assert !enter(mut a) && a.chat.outbox.is_empty() && !a.chat.hint.is_empty()
+    let _ = update(mut a, .Loaded { id: 1, look: false, owner: "s", found: .Ok(dot("x.png")) })
+    assert seen_at(mut a, 80, 20).contains("[Image #1] Attached: x.png · /detach to remove")
+    // Not one that was asked for in another session.
+    a.loading = 1
+    let _ = update(mut a, .Loaded { id: 1, look: false, owner: "other", found: .Ok(dot("y.png")) })
+    assert a.chat.staged.len() == 1 && a.loading == 0
+    assert !enter(mut a) && a.chat.staged.is_empty() && a.chat.outbox[0].contains("\"images\":[{\"type\":\"image\",\"data\":\"AAAA\",\"mimeType\":\"image/png\"}]")
+    // Refused, both come back.
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"prompt\",\"success\":false,\"error\":\"no\"}")?
+    assert a.editor.text() == "what is it?" && a.chat.staged.len() == 1
+    // Before the text, Backspace takes it away.
+    for i in 0..11u64 { let _ = tap(mut a, terminal.KEY_LEFT) }
+    let _ = tap(mut a, terminal.KEY_BACKSPACE)
+    assert a.chat.staged.is_empty() && a.editor.text() == "what is it?"
+}
+
+test "pictures have limits, and a model that cannot see gets none" {
+    let a = ready()?
+    for i in 0..5u64 { stage(mut a, dot("a")) }
+    assert a.chat.staged.len() == 4
+    detach(mut a, "#2")
+    assert a.chat.staged.map({ x => x.id }) == [1, 3, 4]
+    detach(mut a, "9")
+    assert a.chat.staged.len() == 3
+    set_prompt(mut a, "look")
+    assert !enter(mut a) && a.chat.hint.contains("does not accept images") && a.chat.staged.len() == 3 && a.chat.outbox.is_empty()
+    // A command goes without them.
+    set_prompt(mut a, "/plan it")
+    assert !enter(mut a) && a.chat.staged.len() == 3 && !a.chat.outbox[0].contains("images")
+    a.chat.starting = false
+    assert !a.chat.free(false)
+    detach(mut a, "")
+    assert a.chat.free(false)
+}
+
+test "a pasted path is opened only when the user says so" {
+    let a = ready()?
+    a.width = 80
+    a.height = 24
+    a.offered = .Some(Offered { path: "/a b.png", raw: "/a\\ b.png", look: false })
+    assert seen_at(mut a, 80, 24).contains("/a%20b.png")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    let _ = tap(mut a, 'x')
+    assert a.offered.is_some() && a.asks.is_empty() && a.editor.is_empty()
+    let _ = on_event(mut a, .Key { code: 't', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert a.offered.is_none() && a.editor.text() == "/a\\ b.png" && a.asks.is_empty()
+    a.offered = .Some(Offered { path: "/a b.png", raw: "", look: false })
+    let _ = on_event(mut a, .Key { code: 'a', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert a.asks[0] is .Load { path, look: false, .. } && path == "/a b.png"
+    // By the rules of the system that the client is on, whatever this one is.
+    a.windows = true
+    a.cwd = "C:\\work"
+    assert image_path(a, "x.png") == "C:\\work\\x.png" && image_path(a, "D:/b.png") == "D:\\b.png"
+}
+
+test "a rooted path on Windows is on the drive of the folder" {
+    assert on_drive("D:\\work", "\\tmp\\x.png") == "D:\\tmp\\x.png" && on_drive("D:\\work", "\\\\server\\x.png") == "\\\\server\\x.png"
+    assert on_drive("D:\\work", "C:\\x.png") == "C:\\x.png" && on_drive("/work", "/tmp/x.png") == "/tmp/x.png"
+}
+
+test "the prompt stands between two lines, above the model and the context" {
+    let a = ready()?
+    a.chat.usage = .Some(12.4)
+    let rows = seen_at(mut a, 80, 20).split("\n")
+    assert rows[16].starts_with("────") && rows[17].starts_with("›  Ask anything · / commands · @ files · ? keys") && rows[18].starts_with("────")
+    assert rows[19].starts_with("  m ") && rows[19].contains("context ━━────") && std.text.trim_end(rows[19]).ends_with("12%")
+    let _ = tap(mut a, '?')
+    let seen = seen_at(mut a, 80, 20)
+    assert seen.contains("ctrl+x c v cut, copy, paste") && seen.contains("? keys") && a.editor.is_empty()
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert !seen_at(mut a, 80, 20).contains("cut, copy, paste")
+    let _ = tap(mut a, '?')
+    let _ = tap(mut a, 'a')
+    let _ = tap(mut a, '?')
+    assert a.editor.text() == "a?" && !seen_at(mut a, 80, 20).contains("cut, copy, paste")
+    set_prompt(mut a, "!ls")
+    assert seen_at(mut a, 80, 20).split("\n")[17].starts_with("!ls")
+    // Every size keeps the last row.
+    set_prompt(mut a, "")
+    for h in 6..30u16 { for w in [20u16, 40, 80, 120] { for keys in [false, true] {
+        a.shows_keys = keys
+        let rows = seen_at(mut a, w, h).split("\n")
+        assert rows[h.to_u64() - 1].contains("m") && rows[h.to_u64() - 1].contains("12%")
+    } } }
+}
+
+test "the context is asked about once at a time, and again after a burst" {
+    let a = ready()?
+    a.chat.sample()
+    a.chat.sample()
+    assert a.chat.outbox.len() == 1
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    say(mut a, "assistant", "one")?
+    say(mut a, "assistant", "two")?
+    a.chat.sample()
+    assert a.chat.outbox.len() == 1
+    reply(mut a, id, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":41.6}}")?
+    assert a.chat.usage == .Some(41.6)
+    a.chat.sample()
+    assert a.chat.outbox.len() == 2
+}
+
+/// The ID and type of the last request.
+fn last_ask(a: App) -> (str, str) {
+    let c = std.json.Cursor.new(a.chat.outbox[a.chat.outbox.len() - 1])
+    (string(c, "id"), string(c, "type"))
+}
+
+test "an overview belongs to the session it was asked in" {
+    let a = ready()?
+    set_prompt(mut a, "/status")
+    let _ = enter(mut a)
+    assert last_ask(a).1 == "get_state"
+    reply(mut a, last_ask(a).0, "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"thinkingLevel\":\"off\"}")?
+    assert last_ask(a).1 == "get_session_stats"
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"assistantMessages\":2}")?
+    assert a.asks == [.Describe { session: "s", file: "/s.jsonl" }] && a.chat.silent()
+    let _ = update(mut a, .Described { session: "other", short: "x", origin: .None })
+    assert !a.chat.entries.any({ e => e is .Sheet { .. } })
+    let _ = update(mut a, .Described { session: "s", short: "ab12", origin: .Some(sessions.Origin { id: "", name: "", copied: false }) })
+    assert a.chat.entries.any({ e => e is .Sheet { rows, .. } && rows.contains(("ID", "ab12")) && rows.contains(("Started from", "another session")) })
+    // It is no part of the conversation, and Pi's answers name the session they are for.
+    assert a.chat.silent()
+    set_prompt(mut a, "/usage")
+    let _ = enter(mut a)
+    reply(mut a, last_ask(a).0, "get_state", "{\"sessionId\":\"t\"}")?
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"t\",\"tokens\":{}}")?
+    assert a.chat.entries[a.chat.entries.len() - 1] == .Note { text: "Session changed. Retry /usage.", error: true }
+}
+
+/// A run that ends with the context this full.
+fn run_to(mut a: App, percent: u64) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"stopReason\":\"stop\"}}")?
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    a.chat.sample()
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":$percent}}")?
+}
+
+fn alerts(a: App) -> u64 { a.chat.entries.filter({ e => e is .Alert { .. } }).len() }
+
+test "a full context is said once, until there is room again" {
+    let a = ready()?
+    // The count that came with the session is no reason to warn.
+    a.chat.sample()
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":99}}")?
+    assert alerts(a) == 0
+    for (percent, all) in [(84u64, 0u64), (85, 1), (92, 1), (80, 1), (90, 1), (60, 1), (88, 2)] {
+        run_to(mut a, percent)?
+        assert alerts(a) == all
+    }
+    feed(mut a, "{\"type\":\"compaction_end\"}")?
+    run_to(mut a, 90)?
+    assert alerts(a) == 3
+}
+
+test "what the user asks for during a reply stands below it, and stays there" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    for i in 0..40u64 {
+        feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"line $i\\n\\n\"}}")?
+        if i == 30 {
+            t.draw { mut v => draw(mut a, mut v) }
+            tell(mut a, "ASKED FOR")
+        }
+        t.draw { mut v => draw(mut a, mut v) }
+    }
+    assert t.contains("line 39") && t.contains("ASKED FOR")
+    let row = 0u64
+    let last = 0u64
+    for i in 0..24u64 {
+        if t.row(i).contains("ASKED FOR") { row = i }
+        if t.row(i).contains("line 39") { last = i }
+    }
+    assert row > last
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"whole\"},{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}}")?
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"c\",\"toolName\":\"bash\",\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":\"out\"}]}}")?
+    let n = a.chat.entries.len()
+    assert a.chat.entries[n - 1] == .Note { text: "ASKED FOR", error: false }
+    assert a.chat.entries[n - 2] is .Tool { call, .. } && call.output == .Some("out")
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("whole") && t.contains("ASKED FOR") && a.units.filter({ u => u.live() }).is_empty()
+}
+
+test "a provider cannot count so high that sums overflow" {
+    let a = ready()?
+    a.chat.ask_overview("/status")
+    let huge = "{\"input\":18000000000000000000,\"cacheRead\":18000000000000000000,\"cacheWrite\":18000000000000000000,\"output\":18000000000000000000}"
+    reply(mut a, last_ask(a).0, "get_state", "{\"sessionId\":\"s\"}")?
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":$huge}")?
+    assert a.chat.entries.any({ e => e is .Sheet { .. } })
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    for _ in 0..3u64 { feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":$huge}}")? }
+    assert a.chat.tokens().fresh > 0
+}
+
+test "in herdr a copied text also goes to whoever looks, and a picture says where it is" {
+    for afar in [false, true] {
+        let a = ready()?
+        a.watched_from_afar = afar
+        copied(mut a, true, "x^2", Copied { unit: 0, source: 0, name: "LaTeX" })
+        let sent = std.text.from_utf8_lossy(a.for_terminal.view_of())
+        assert sent.contains("]52;c;eF4y") == afar
+        assert notice(a) == "✓ Copied LaTeX (3 chars) to clipboard"
+        a.for_terminal.clear()
+        copied(mut a, true, "", Copied { unit: 0, source: 0, name: "PNG dark" })
+        assert a.for_terminal.is_empty()
+        assert notice(a) == (if afar { "✓ Copied PNG dark · only on the computer that runs pi-hand" } else { "✓ Copied PNG dark to clipboard" })
+    }
+}
+
+test "a picture that herdr brings is attached at once, and no other path is" {
+    let ours = "/Users/someone/.local/state/herdr-core/default/files/t16s/herdr-paste-1.png"
+    for (path, id, takes) in [
+        (ours.clone(), "t16s", true), (ours.clone(), "t16", false), (ours.clone(), "", false),
+        ("/Users/someone/.local/state/herdr-core/default/files/t16s/../t1/herdr-paste-1.png", "t16s", false),
+        ("/Users/someone/.local/state/herdr-core/default/files/t16s/herdr-paste-x/a.png", "t16s", false),
+        ("/tmp/files/t16s/herdr-paste-1.png", "t16s", false), ("/w/chart.png", "t16s", false)
+    ] {
+        let a = ready()?
+        a.herdr = id.clone()
+        a.asks.clear()
+        paste_in(mut a, std.bytes.of_str(path))
+        assert a.offered.is_none() == takes && (a.asks.len() == 1) == takes
+        if takes { assert a.asks[0] is .Load { path: p, look: false, .. } && p == path }
+    }
+}
+
+test "without a picture anywhere, herdr's users learn where to copy it" {
+    for (id, says) in [("t16s", "terminal.paste"), ("", "No supported clipboard image")] {
+        let a = ready()?
+        a.herdr = id.clone()
+        a.loading = 1
+        let owner = a.chat.place.id.clone()
+        loaded(mut a, 1, false, owner, .Err("No supported clipboard image (up to 10 MiB). Try /image PATH."))
+        assert seen_at(mut a, 100, 24).contains(says)
+    }
+}
+
+test "Ctrl+V takes what is there, and in a command only text" {
+    let v: terminal.Event = .Key { code: 'v', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    for (draft, pictures) in [("see ", true), ("/rename ", false), ("! echo ", false)] {
+        let a = ready()?
+        a.reads_text = true
+        a.asks.clear()
+        set_prompt(mut a, draft)
+        let _ = on_event(mut a, v, [])
+        assert a.asks.len() == 1 && a.asks[0] is .Paste { id: 1, pictures: p, .. } && p == pictures
+        let owner = a.chat.place.id.clone()
+        words_loaded(mut a, 1, owner, "one\r\ntwo")
+        assert a.editor.text() == "${draft}one\ntwo" && a.loading == 0 && a.chat.outbox.is_empty()
+        // Given up, or late.
+        words_loaded(mut a, 1, owner, "again")
+        assert a.editor.text() == "${draft}one\ntwo"
+    }
+}
+
+test "a note after a run stands by itself" {
+    let a = ready()?
+    a.chat.entries.push(.Finished { outcome: .Completed, took: 1200 })
+    tell(mut a, "Reloaded")
+    tell(mut a, "Another")
+    say(mut a, "user", "next")?
+    let rows = seen_at(mut a, 60, 24).lines().map { l => l.trim().clone() }
+    let .Some(at) = rows.find_index({ r => r.contains("Worked for 1.2s") }) else { return assert false }
+    assert rows[at + 1].is_empty() && rows[at + 2] == "Reloaded" && rows[at + 3] == "Another" && rows[at + 4].is_empty() && rows[at + 5].contains("next")
+}
+
+test "what is said about removing a picture is what to type" {
+    let a = ready()?
+    for name in ["a.png", "b.png", "c.png"] { stage(mut a, chat.Staged.new("QUJD", "image/png", name)) }
+    assert seen_at(mut a, 90, 20).contains("Attached: c.png · /detach 3 to remove")
+    detach(mut a, "3")
+    detach(mut a, "#1")
+    assert seen_at(mut a, 90, 20).contains("[Image #2] Attached: b.png · /detach to remove")
+    for wrong in ["1", "N"] {
+        detach(mut a, wrong)
+        assert a.chat.staged.len() == 1 && seen_at(mut a, 90, 20).contains("There is no image $wrong. /detach removes image #2.")
+    }
+    detach(mut a, "all")
+    assert a.chat.staged.is_empty()
+    detach(mut a, "2")
+    assert seen_at(mut a, 90, 20).contains("No image is attached.")
+}
+
+test "a note after a command of the user's has an empty row before it" {
+    let a = ready()?
+    a.chat.entries.push(.Ran { ran: reading.Ran { command: "ls", script: "ls", private: false, output: "a\nb", exit: .Some(0), cancelled: false, truncated: false, whole: "" } })
+    tell(mut a, "Reloaded")
+    let rows = seen_at(mut a, 100, 30).lines().map { l => l.trim().clone() }
+    let .Some(at) = rows.find_index({ r => r.starts_with("╰─ exit 0") }) else { return assert false }
+    assert rows[at + 1].is_empty() && rows[at + 2] == "Reloaded"
+}
+
+test "a line parts what has opened below the prompt from the status" {
+    let a = ready()?
+    let plain = seen_at(mut a, 80, 24).split("\n")
+    assert plain[22].starts_with("────") && plain[20].starts_with("────")
+    for key in "?/".chars() {
+        let _ = tap(mut a, key)
+        let seen = seen_at(mut a, 80, 24).split("\n")
+        assert seen[22].starts_with("────") && !seen[21].starts_with("────") && seen[23].starts_with("  m ")
+        // The mouse still finds the prompt.
+        assert seen[a.view.at].starts_with("›")
+        let _ = tap(mut a, terminal.KEY_ESCAPE)
+    }
+    // Every size has its status in the last row, with and without the line.
+    for h in 8..30u16 {
+        for key in "?/".chars() {
+            let _ = tap(mut a, key)
+            assert last_row(mut a, 80, h).contains("context")
+            let _ = tap(mut a, terminal.KEY_ESCAPE)
+        }
+    }
+}

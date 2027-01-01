@@ -1,0 +1,374 @@
+/// Keys and clicks. Agrees with Inspector in tui/inspector.ts.
+namespace studio
+
+pub enum Effect {
+    /// Goes to our extension, which then opens the next page.
+    Answer(str),
+    /// The original text, for the clipboard.
+    Copy(str),
+}
+
+@derive(Copy)
+pub enum Mouse { Press, Drag, Release, Click, Wheel(i64) }
+
+pub struct Studio {
+    pub model: Model,
+    /// Where the user was before a draft came up.
+    kept: Bookmark,
+    pub view: View,
+    /// The last frame showed all of this state. A key that changes the context counts only
+    /// then.
+    shown: bool,
+    width: u64,
+    height: u64,
+    dragging: bool,
+    /// Minutes that the clock here is ahead of UTC.
+    pub zones: Vec<(i64, i64)>,
+    /// The terminal opens links.
+    pub clicks: bool,
+    pub mono: bool,
+    pub effects: Vec<Effect>,
+    /// The way through the history, from the moment that it was asked for.
+    pub trip: Option<Trip>,
+}
+
+/// Nothing in it yet: see `next`.
+pub fn Studio.new() -> Studio { Studio { model: Model.new(empty(), Bookmark.new("")), kept: Bookmark.new(""), view: View.new(), shown: false, width: 0, height: 0, dragging: false, zones: [], clicks: false, mono: false, effects: [], trip: .None } }
+
+pub fn Studio.drags(s: Studio) -> bool { s.dragging }
+
+/// The ID of the selected entry if it is a picture, and the picture.
+pub fn Model.photo_id(m: Model) -> str { match m.row_at(m.position) { .Some(i) => if m.snapshot.entries[i].picture.is_empty() { "" } else { m.snapshot.entries[i].id.clone() }, .None => "" } }
+pub fn Model.photo(m: Model) -> str { match m.row_at(m.position) { .Some(i) => m.snapshot.entries[i].picture.clone(), .None => "" } }
+
+/// The chart or a result of the history is on screen, not the list.
+pub fn Studio.paged(s: Studio) -> bool { match s.trip { .Some(t) => t.page.is_some(), .None => false } }
+
+/// The next page of our extension, if it belongs to the way that the user took.
+pub fn Studio.go_on(mut s: Studio, options: Vec<str>) -> bool {
+    let .Some(t) = std.mem.replace(mut s.trip, .None) else { return false }
+    if !is_page(options) { return false }
+    match t.open(mut s.model, options[0]) {
+        .Lost => return false
+        .Paged => s.trip = .Some(move t)
+        .Listed => {}
+    }
+    s.shown = false
+    true
+}
+
+/// The next question of our extension: a step of the history, or the list again. Where the
+/// user was in it stays, and a draft that waits for approval does not change that. False if
+/// it cannot be shown.
+pub fn Studio.next(mut s: Studio, options: Vec<str>) -> bool {
+    if s.go_on(options) { return true }
+    s.trip = .None
+    if is_page(options) { return false }
+    let .Some(snapshot) = read(options) else { return false }
+    let old = std.mem.replace(mut s.model, Model.new(empty(), Bookmark.new("")))
+    let at = if old.snapshot.proposal.is_empty() && !old.snapshot.token.is_empty() { old.at.clone() } else { s.kept.clone() }
+    if at.token != snapshot.token { at = Bookmark.new(snapshot.token) }
+    s.kept = at.clone()
+    if !snapshot.proposal.is_empty() { at.offset = 0 }
+    s.model = Model.new(snapshot, at)
+    s.view = View.new()
+    s.shown = false
+    s.dragging = false
+    true
+}
+
+/// How many entries it holds.
+pub fn Studio.loaded(s: Studio) -> u64 { s.model.snapshot.entries.len() }
+
+/// It has closed. A long session takes much memory, so only the place in it stays.
+pub fn Studio.rest(mut s: Studio) {
+    s.trip = .None
+    s.shown = false
+    if s.model.snapshot.token.is_empty() { return }
+    if s.model.snapshot.proposal.is_empty() { s.kept = s.model.at.clone() }
+    s.model = Model.new(empty(), Bookmark.new(""))
+    s.view = View.new()
+}
+
+/// Lets the page on screen have it, and passes on what it wants of our extension.
+fn Studio.on_page(mut s: Studio, act: |mut Page| -> str) -> bool {
+    let .Some(t) = std.mem.replace(mut s.trip, .None) else { return false }
+    let .Some(p) = std.mem.replace(mut t.page, .None) else {
+        s.trip = .Some(move t)
+        return false
+    }
+    let action = act(mut p)
+    t.page = .Some(move p)
+    let answer = t.answer(action)
+    if !answer.is_empty() { s.choose(answer) }
+    s.trip = .Some(move t)
+    true
+}
+
+pub fn Studio.render(mut s: Studio, width: u64, height: u64) -> Vec<ink.Styled> {
+    s.width = width
+    s.height = height
+    if s.paged() {
+        let rows: Vec<ink.Styled> = []
+        let _ = s.on_page { mut p =>
+            rows = p.render(width, height)
+            ""
+        }
+        return rows
+    }
+    s.view.preview.clicks = s.clicks
+    let rows = s.view.render(mut s.model, width, height, s.zones, s.mono)
+    s.shown = height >= 14 && rows.len() == height
+    rows
+}
+
+/// What was drawn last has not reached the terminal, so nobody has read it.
+pub fn Studio.stale(mut s: Studio) { s.shown = false }
+
+fn Studio.grid(s: Studio) -> Layout { layout_of(s.width, s.height, s.model.full(), s.model.mapping()) }
+fn Studio.choose(mut s: Studio, answer: str) { s.effects.push(.Answer(answer.clone())) }
+
+/// Answers false if Escape has nothing to close but the Studio.
+pub fn Studio.escape(mut s: Studio) -> bool {
+    if s.on_page({ mut p => p.escape() }) { return true }
+    if !s.model.snapshot.proposal.is_empty() || !s.model.escape() { return false }
+    s.shown = false
+    true
+}
+
+/// `key` is its name, and `text` what it types or what was pasted.
+pub fn Studio.key(mut s: Studio, key: str, text: str) {
+    if s.on_page({ mut p => p.key(key) }) { return }
+    if s.width == 0 { return }
+    s.model.notice = ""
+    if !s.model.snapshot.proposal.is_empty() {
+        if (key == "a" || key == "e" || key == "g") && s.shown { s.choose(key) } else { let _ = s.scroll(key) }
+    } else if s.model.editing {
+        s.search_key(key, text)
+    } else if key == "?" {
+        s.model.help = !s.model.help
+        s.model.help_offset = 0
+    } else if s.model.help {
+        let _ = s.scroll(key)
+    } else {
+        s.command(key)
+    }
+    s.shown = false
+}
+
+fn Studio.columns(s: Studio) -> u64 {
+    let g = s.grid()
+    hive_grid(g.list, g.count, s.model.snapshot.entries.len()).columns
+}
+
+const LONGEST: u64 = 160
+
+fn count_chars(s: str) -> u64 {
+    let n: u64 = 0
+    for _ in s.chars() { n += 1 }
+    n
+}
+
+fn first_chars(s: str, n: u64) -> str {
+    let out = ""
+    let i: u64 = 0
+    for c in s.chars() {
+        if i < n { out.push_char(c) }
+        i += 1
+    }
+    out
+}
+
+fn Studio.search_key(mut s: Studio, key: str, text: str) {
+    let arrow = key == "up" || key == "down"
+    if !s.model.mapping() && arrow {
+        s.model.editing = false
+        let _ = s.move_row(key)
+        return
+    }
+    if s.model.mapping() && (arrow || key == "left" || key == "right") {
+        s.model.editing = false
+        let _ = s.model.move_cell(key, s.columns())
+        return
+    }
+    if key == "enter" {
+        s.model.editing = false
+        s.model.seek = s.model.row_at(s.model.position).is_some() && !s.model.at.query.is_empty()
+        return
+    }
+    let query = s.model.at.query.clone()
+    let next = ""
+    if key == "backspace" {
+        next = first_chars(query, less(count_chars(query), 1))
+    } else {
+        let n = count_chars(text)
+        if n == 0 || (n == 1 && label.any(text, { c => label.is_control(c) })) { return }
+        next = first_chars("$query${local(text).replace("\n", " ")}", LONGEST)
+    }
+    if next == query { return }
+    s.model.detour()
+    s.model.at.query = next
+    s.model.refresh(true)
+}
+
+fn Studio.command(mut s: Studio, key: str) {
+    if key == "H" && s.model.snapshot.history && !s.model.at.expanded && s.shown {
+        s.trip = .Some(Trip.new())
+        s.choose("history:${s.model.snapshot.token}:[${std.text.join(s.model.rows.map({ i => "$i" }), ",")}]")
+        return
+    }
+    let some = s.model.row_at(s.model.position).is_some()
+    if key == "enter" && some {
+        s.model.at.expanded = !s.model.at.expanded
+        return
+    }
+    if s.model.at.expanded {
+        if key == "[" || key == "]" { return s.model.select(s.model.position + if key == "[" { -1 } else { 1 }) }
+        if s.scroll(key) { return }
+    } else if s.browse(key) {
+        return
+    }
+    if key == "v" {
+        s.model.at.raw = !s.model.at.raw
+        return
+    }
+    if s.shown { s.submit(key) }
+}
+
+fn changes(key: str) -> bool { key == "s" || key == "e" || key == "d" || key == "r" }
+
+fn Studio.submit(mut s: Studio, key: str) {
+    if s.model.hidden() { return }
+    if !s.model.at.hive.marks.is_empty() && key != "y" {
+        if changes(key) || key == "u" { s.model.notice = "Clear marks to edit" }
+        return
+    }
+    if key == "u" && s.model.snapshot.undo { return s.choose("undo") }
+    let .Some(at) = s.model.row_at(s.model.position) else { return }
+    if key == "y" {
+        s.effects.push(.Copy(original(s.model.snapshot.entries[at])))
+    } else if key.len() == 1 && s.model.snapshot.entries[at].actions.contains(key) {
+        s.choose("$key:$at")
+    } else if changes(key) {
+        s.model.notice = refusal(s.model.snapshot.entries[at], key)
+    }
+}
+
+/// How the copy ended.
+pub fn Studio.copied(mut s: Studio, ok: bool) {
+    s.model.notice = if ok { "Copied original text" } else { "Clipboard unavailable" }
+    s.shown = false
+}
+
+fn Studio.browse(mut s: Studio, key: str) -> bool {
+    if s.model.hive_key(key, s.columns()) { return true }
+    match key {
+        "backspace" if s.model.can_back() => s.model.back()
+        "/" => s.model.editing = true
+        "tab" => s.model.filter(1)
+        "shift+tab" => s.model.filter(-1)
+        "z" => s.model.sort()
+        _ => return s.move_row(key)
+    }
+    true
+}
+
+fn Studio.move_row(mut s: Studio, key: str) -> bool {
+    let at = s.model.position
+    let next: i64 = match key { "j" | "down" => at + 1, "k" | "up" => at - 1, "g" => 0, "G" => s.model.rows.len().to_i64() - 1, _ => return s.scroll(key) }
+    s.model.select(next)
+    true
+}
+
+fn Studio.scroll(mut s: Studio, key: str) -> bool {
+    let page = if s.model.help { s.height.to_i64() - 8 } else { s.height.to_i64() - s.grid().top.to_i64() - 5 }
+    let .Some(delta) = scroll_delta(key, page) else { return false }
+    if s.model.help { s.model.help_offset += delta } else if s.model.row_at(s.model.position).is_some() { s.model.at.offset += delta }
+    true
+}
+
+fn Studio.wheel(mut s: Studio, delta: i64) {
+    if !s.model.mapping() { return s.model.select(s.model.position + delta) }
+    for _ in 0..std.num.min(delta.abs(), s.grid().count.to_i64()) {
+        let before = s.model.position
+        let _ = s.model.move_cell(if delta > 0 { "down" } else { "up" }, s.columns())
+        if before == s.model.position { break }
+    }
+}
+
+/// The bar beside the text can be dragged.
+fn Studio.track(mut s: Studio, kind: Mouse, x: u64, y: u64) -> bool {
+    let g = s.grid()
+    if s.model.row_at(s.model.position).is_none() || kind is .Release {
+        s.dragging = false
+        return false
+    }
+    if kind is .Press && x + 2 == s.width && y > g.top && y <= g.top + g.body && s.view.total > g.body { s.dragging = true }
+    if !s.dragging { return false }
+    let part = (y.to_f64() - g.top.to_f64() - 1.0) / std.num.max(less(g.body, 1), 1).to_f64()
+    s.model.at.offset = (part * less(s.view.total, g.body).to_f64() + 0.5).floor().to_i64()
+    s.shown = false
+    true
+}
+
+/// Answers false if a click asks to leave the Studio.
+pub fn Studio.mouse(mut s: Studio, kind: Mouse, x: u64, y: u64, shift: bool) -> bool {
+    if s.on_page({ mut p => p.mouse(kind, x, y) }) { return true }
+    if !s.model.help && s.track(kind, x, y) { return true }
+    let delta: i64 = match kind { .Click => 0, .Wheel(n) => n, _ => return true }
+    if kind is .Click {
+        if !s.shown { return true }
+        if s.view.hit(x, y) is .Some(action) { return s.click(action) }
+    }
+    let g = s.grid()
+    if s.model.help {
+        s.model.help_offset += delta
+        return true
+    }
+    if !s.shown || y < 4 || y + 4 >= s.height { return true }
+    let picture = match s.model.row_at(s.model.position) { .Some(i) => !s.model.snapshot.entries[i].picture.is_empty(), .None => false }
+    if kind is .Click && picture && y > g.top && x > (if g.stacked { 0 } else { g.list }) {
+        s.command("enter")
+    } else if x <= g.list && y < 4 + g.count {
+        s.list_mouse(delta, x, y, shift, kind is .Click)
+    } else if delta != 0 && s.model.row_at(s.model.position).is_some() {
+        s.model.at.offset += delta
+    }
+    s.shown = false
+    true
+}
+
+priv fn Studio.list_mouse(mut s: Studio, delta: i64, x: u64, y: u64, shift: bool, click: bool) {
+    if delta != 0 { return s.wheel(delta) }
+    if s.model.mapping() {
+        let .Some(c) = s.view.cells.find({ c => c.x == x && c.y == y }) else { return }
+        let mark = shift || c.position == s.model.position
+        s.model.editing = false
+        s.model.select(c.position)
+        if mark { s.model.mark() }
+        return
+    }
+    let at = y - 4 + s.view.start
+    if click && at < s.model.rows.len() {
+        s.model.editing = false
+        s.model.select(at.to_i64())
+    }
+}
+
+fn Studio.click(mut s: Studio, action: str) -> bool {
+    if action == "escape" { return s.escape() }
+    if action.starts_with("tab") {
+        s.model.editing = false
+        s.model.notice = ""
+        let to: i64 = if action == "tab" { -1 } else { (std.text.parse_u64(action[4..]) ?? 0).to_i64() }
+        if to < 0 { s.model.filter(1) } else if to != s.model.at.filter.to_i64() { s.model.filter(to - s.model.at.filter.to_i64()) }
+        s.shown = false
+    } else if action == "/" {
+        s.model.editing = true
+        s.model.notice = ""
+        s.shown = false
+    } else {
+        s.key(action, "")
+    }
+    true
+}

@@ -1,0 +1,200 @@
+/// Text and what each part of it means. Colours are chosen only when it is drawn.
+namespace ink
+
+/// What a part is. The theme gives each its colour.
+@derive(Copy, Eq, std.Show)
+pub enum Ink {
+    Text, Muted, Dim, Faint, Accent, Success, Warning, Error, Handoff,
+    Heading, Link, Code, Quote,
+    Comment, Keyword, String, Number, Type, Function, Variable, Operator,
+    Executable, Subcommand, Shell,
+}
+
+/// What can be clicked stands on a ground of its own, and what is chosen on a stronger one.
+@derive(Copy, Eq, std.Show)
+pub enum Button { None, Plain, Chosen }
+
+/// `tile` is a cell or a word of the hive, which has colours of its own. 0 is none.
+@derive(Copy, Eq, std.Show)
+pub struct Style { pub ink: Ink, pub bold: bool = false, pub italic: bool = false, pub underline: bool = false, pub strike: bool = false, pub tile: u16 = 0, pub button: Button = .None }
+
+pub fn plain(ink: Ink) -> Style { Style { ink } }
+
+pub fn button(chosen: bool) -> Style { Style { ink: .Text, button: if chosen { .Chosen } else { .Plain } } }
+
+/// Up to `end`, the text looks like this, and a click on it opens `url`.
+@derive(Eq)
+struct Run { end: u64, style: Style, url: str }
+
+@derive(Eq)
+pub struct Styled { priv s: str, priv runs: Vec<Run> }
+
+pub fn Styled.new() -> Styled { Styled { s: "", runs: [] } }
+
+pub fn Styled.of(s: str, ink: Ink) -> Styled {
+    let out = Styled.new()
+    out.push(s, plain(ink))
+    move out
+}
+
+pub fn Styled.push(mut t: Styled, s: str, style: Style) { t.push_link(s, style, "") }
+
+/// Text that the terminal opens `url` for. None if that is empty.
+pub fn Styled.push_link(mut t: Styled, s: str, style: Style, url: str) {
+    if s.is_empty() { return }
+    t.s.push(s)
+    let n = t.runs.len()
+    if n > 0 && t.runs[n - 1].style == style && t.runs[n - 1].url == url { t.runs[n - 1].end = t.s.len() } else { t.runs.push(Run { end: t.s.len(), style, url: url.clone() }) }
+}
+
+pub fn Styled.append(mut t: Styled, other: Styled) { other.links { s, style, url => t.push_link(s, style, url) } }
+
+pub fn Styled.text(t: Styled) -> str { t.s.clone() }
+pub fn Styled.is_empty(t: Styled) -> bool { t.s.is_empty() }
+pub fn Styled.width(t: Styled) -> u64 { label.width(t.s) }
+
+/// Each part with its style, in order.
+pub fn Styled.parts(t: Styled, emit: (str, Style) -> ()) { t.links { s, style, _ => emit(s, style) } }
+
+/// The same, with what a click opens.
+pub fn Styled.links(t: Styled, emit: (str, Style, str) -> ()) {
+    let from: u64 = 0
+    for r in t.runs {
+        emit(t.s[from..r.end].clone(), r.style, r.url.clone())
+        from = r.end
+    }
+}
+
+pub fn Styled.slice(t: Styled, from: u64, to: u64) -> Styled {
+    let out = Styled.new()
+    let start: u64 = 0
+    for r in t.runs {
+        let a = std.num.max(start, from)
+        let b = std.num.min(r.end, to)
+        if a < b { out.push_link(t.s[a..b], r.style, r.url) }
+        start = r.end
+    }
+    move out
+}
+
+/// Makes every part look like this too.
+pub fn Styled.restyle(t: Styled, change: Style -> Style) -> Styled {
+    let out = Styled.new()
+    t.links { s, style, url => out.push_link(s, change(style), url) }
+    move out
+}
+
+/// Fills up to `size` columns.
+pub fn Styled.pad(mut t: Styled, size: u64, style: Style) {
+    let used = t.width()
+    if used < size { t.push(std.text.repeat(" ", size - used), style) }
+}
+
+/// Where the text before `to` ends without its white space, but not before `from`.
+fn trimmed(s: str, from: u64, to: u64) -> u64 {
+    let at = to
+    while at > from {
+        let start = std.text.char_start_before(s, at)
+        if !label.is_space(std.text.decode_char(s, start).c) { break }
+        at = start
+    }
+    at
+}
+
+@derive(Copy, Eq)
+enum Kind { Word, Space, Single }
+
+/// A word, a run of spaces, or one ideograph.
+@derive(Copy)
+struct Token { from: u64, to: u64, wide: u64, kind: Kind }
+
+fn tokens(s: str, from: u64, to: u64) -> Vec<Token> {
+    let out: Vec<Token> = []
+    let at = from
+    while at < to {
+        let next = std.num.min(std.text.next_grapheme(s, at), to)
+        let part = s[at..next]
+        let kind: Kind = if part == " " { .Space } else if part.len() > 1 && label.any(part, { c => label.is_ideographic(c) }) { .Single } else { .Word }
+        let wide = label.letter(part)
+        let n = out.len()
+        if n > 0 && kind != .Single && out[n - 1].kind == kind {
+            out[n - 1].to = next
+            out[n - 1].wide += wide
+        } else {
+            out.push(Token { from: at, to: next, wide, kind })
+        }
+        at = next
+    }
+    out
+}
+
+/// Where the rows of one line start and end. Agrees with wrapTextWithAnsi in pi-tui.
+fn rows(s: str, from: u64, to: u64, size: u64, mut out: Vec<(u64, u64)>) {
+    if label.width(s[from..to]) <= size { return out.push((from, to)) }
+    let start = from
+    let end = from
+    let used: u64 = 0
+    for t in tokens(s, from, to) {
+        if t.wide > size && t.kind != .Space {
+            if end > start { out.push((start, trimmed(s, start, end))) }
+            // Break it wherever it fills a row.
+            start = t.from
+            used = 0
+            let at = t.from
+            while at < t.to {
+                let next = std.num.min(std.text.next_grapheme(s, at), t.to)
+                let wide = label.letter(s[at..next])
+                if used + wide > size && at > start {
+                    out.push((start, trimmed(s, start, at)))
+                    start = at
+                    used = 0
+                }
+                used += wide
+                at = next
+            }
+            end = t.to
+            continue
+        }
+        if used + t.wide > size && used > 0 {
+            out.push((start, trimmed(s, start, end)))
+            if t.kind == .Space {
+                // A row does not start with the space it broke at.
+                start = t.to
+                end = t.to
+                used = 0
+                continue
+            }
+            start = t.from
+            used = 0
+        }
+        end = t.to
+        used += t.wide
+    }
+    if end > start { out.push((start, trimmed(s, start, end))) }
+}
+
+/// The rows of a text at most `size` columns wide, at least one.
+pub fn Styled.wrap(t: Styled, size: u64) -> Vec<Styled> {
+    let found: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let limit = std.num.max(size, 1)
+    for line in t.s.split("\n") {
+        rows(t.s, from, from + line.len(), limit, mut found)
+        from += line.len() + 1
+    }
+    found.map { r => t.slice(r.0, r.1) }
+}
+
+/// Cuts at the end with three dots, as Pi does.
+pub fn Styled.shorten(t: Styled, size: u64) -> Styled {
+    if t.width() <= size { return t.clone() }
+    let kept = label.shorten(t.s, size)
+    let dots = std.num.min(size, 3)
+    let last = kept.len() - dots
+    let out = t.slice(0, last)
+    // The dots look like what they stand for.
+    let style = plain(.Text)
+    out.parts { _, s => style = s }
+    out.push(kept[last..], style)
+    move out
+}

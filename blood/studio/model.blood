@@ -1,0 +1,301 @@
+/// What is selected, filtered and searched. Agrees with InspectorModel in
+/// tui/inspector-model.ts.
+namespace studio
+
+fn list_tabs() -> Vec<str> { ["All", "Commands", "Conversation", "Images", "Edited", "Omitted"] }
+fn hive_tabs() -> Vec<str> { ["All", "Shell", "Chat", "Images", "Edited", "Omitted", "Editable", "Latest", "Locks", "Logs", "Summaries", "Other", "Marked"] }
+
+/// Where the user was, kept while the same session is looked at.
+pub struct Bookmark {
+    pub token: str,
+    pub hive: Hive,
+    filter: u64,
+    id: str,
+    query: str,
+    offset: i64,
+    expanded: bool,
+    raw: bool,
+    largest: bool,
+    /// Where the newest-first list was left for the largest.
+    came_from: str,
+}
+
+pub fn Bookmark.new(token: str) -> Bookmark {
+    Bookmark { token: token.clone(), hive: Hive.new(), filter: 0, id: "", query: "", offset: 0, expanded: false, raw: false, largest: false, came_from: "" }
+}
+
+/// The rows that were read, to go on at the same words in another width.
+struct Reading { id: str, offset: i64, rows: Vec<ink.Styled>, top: i64, width: u64, last_width: u64, last_height: u64, raw: bool, query: str }
+
+/// The view before a filter or search led away from it.
+struct Detour { id: str, offset: i64, filter: u64, query: str, raw: bool, largest: bool, mapping: bool, original: bool, reading: Option<Reading> }
+
+pub struct Model {
+    pub snapshot: Snapshot,
+    pub at: Bookmark,
+    index: Vec<Vec<u16>>,
+    edits: u64,
+    largest: Option<u64>,
+    rows: Vec<u64>,
+    /// -1 if what is selected is not among the rows.
+    position: i64,
+    editing: bool,
+    help: bool,
+    help_offset: i64,
+    pub notice: str,
+    /// Go to the match in the text next.
+    seek: bool,
+    reading: Option<Reading>,
+    detoured: Option<Detour>,
+}
+
+fn original(e: Entry) -> str {
+    if e.command.is_empty() { return e.body.clone() }
+    "${if e.reply.is_empty() { "" } else { "Reply\n${e.reply}\n\n" }}Command\n${e.command}\n\nOutput\n${e.body}"
+}
+
+/// A note can stand beside blocks that show. Only the whole entry's own total counts, never
+/// one put together from the blocks.
+fn only_placeholder(e: Entry) -> bool {
+    let n = e.blocks.len()
+    if n == 0 || e.blocks[n - 1].kind != .Note { return false }
+    if e.role != "assistant" { return true }
+    !e.blocks.any { b =>
+        if b.kind == .Note {
+            false
+        } else if b.kind != .Markdown {
+            !label.is_blank(b.label) || !label.is_blank(b.value)
+        } else {
+            let text = label.trim(b.value)
+            !text.is_empty() && text != "[Protected reasoning]"
+        }
+    }
+}
+
+/// Only costs that the list shows. What stays on this computer is not free, it is not sent.
+fn working(e: Entry) -> Option<u64> {
+    let named = match e.role { "user" | "assistant" | "toolResult" | "Bash" | "custom" => true, _ => false }
+    if e.role == "Private !!" || (e.body == "Hidden extension message" && e.role == "custom") || (e.body == "Protected entry" && !named) || only_placeholder(e) { return .None }
+    e.tokens
+}
+
+pub fn Model.new(move snapshot: Snapshot, move at: Bookmark) -> Model {
+    if at.token != snapshot.token { at = Bookmark.new(snapshot.token) }
+    let index = snapshot.entries.map { e => units_of("${e.title}\n${e.summary}\n${original(e)}\n${std.text.join(e.blocks.map({ b => b.value.clone() }), "\n")}") }
+    let edits = snapshot.entries.filter({ e => !e.summary.is_empty() || e.omitted }).len()
+    if !at.hive.marks.is_empty() {
+        let kept = std.Set.new<str>()
+        for e in snapshot.entries { if at.hive.marks.contains(e.id) { let _ = kept.insert(e.id.clone()) } }
+        at.hive.marks = move kept
+    }
+    let m = Model {
+        snapshot: move snapshot, at: move at, index, edits, largest: .None, rows: [], position: 0, editing: false, help: false, help_offset: 0,
+        notice: "", seek: false, reading: .None, detoured: .None,
+    }
+    m.refresh(true)
+    m
+}
+
+fn Model.tabs(m: Model) -> Vec<str> { if m.at.hive.active { hive_tabs() } else { list_tabs() } }
+pub fn Model.tab(m: Model) -> str {
+    let all = m.tabs()
+    if m.at.filter < all.len() { all[m.at.filter].clone() } else { "" }
+}
+fn Model.mapping(m: Model) -> bool { m.at.hive.active && !m.help && m.snapshot.proposal.is_empty() && !m.at.expanded }
+fn Model.full(m: Model) -> bool { m.at.expanded || !m.snapshot.proposal.is_empty() || m.help || (m.rows.is_empty() && !m.mapping()) }
+fn Model.hidden(m: Model) -> bool { m.position < 0 }
+fn Model.can_back(m: Model) -> bool { m.detoured.is_some() || (m.hidden() && !m.at.id.is_empty()) }
+
+fn Model.row_at(m: Model, at: i64) -> Option<u64> { if at >= 0 && at < m.rows.len().to_i64() { .Some(m.rows[at.to_u64()]) } else { .None } }
+fn Model.entry(m: Model) -> Option<Entry> { match m.row_at(m.position) { .Some(i) => .Some(m.snapshot.entries[i].clone()), .None => .None } }
+fn Model.selected_id(m: Model) -> Option<str> { match m.row_at(m.position) { .Some(i) => .Some(m.snapshot.entries[i].id.clone()), .None => .None } }
+
+fn Model.includes(m: Model, e: Entry, tab: str) -> bool {
+    match tab {
+        "Shell" => e.group() == .Shell
+        "Chat" => e.group() == .Chat
+        "Other" => e.group() == .Other
+        "Editable" => e.actions.contains("d") || e.actions.contains("e")
+        "Latest" => e.latest
+        "Locks" => e.locked
+        "Logs" => e.is_log()
+        "Summaries" => !e.summary.is_empty()
+        "Marked" => m.at.hive.marks.contains(e.id)
+        "Commands" => e.role == "Bash" || e.role == "bashExecution" || e.role == "Private !!"
+        "Conversation" => e.role == "user" || e.role == "assistant" || !e.picture.is_empty()
+        "Images" => !e.picture.is_empty()
+        "Edited" => !e.summary.is_empty() || e.omitted
+        "Omitted" => e.omitted
+        _ => true
+    }
+}
+
+fn Model.refresh(mut m: Model, restore: bool) {
+    let needle = Needle.of(m.at.query)
+    let tab = m.tab()
+    let hive = m.at.hive.active
+    let exact: Vec<u64> = []
+    let fuzzy: Vec<u64> = []
+    m.largest = .None
+    let most: u64 = 0
+    for i in 0..m.snapshot.entries.len() {
+        if !m.includes(m.snapshot.entries[i], tab) { continue }
+        let .Some(h) = find(m.index[i].items.slice(0, m.index[i].len()), needle) else { continue }
+        if h.rank == 0 { exact.push(i) } else { fuzzy.push(i) }
+        let cost = working(m.snapshot.entries[i]) ?? 0
+        if !hive && !m.snapshot.entries[i].omitted && cost > most {
+            most = cost
+            m.largest = .Some(i)
+        }
+    }
+    if m.at.largest && !hive {
+        let costs: Vec<i64> = m.snapshot.entries.map { e => match working(e) { .Some(n) => n.to_i64(), .None => -1 } }
+        exact.sort_by { a, b => costs[b].cmp(costs[a]) }
+        fuzzy.sort_by { a, b => costs[b].cmp(costs[a]) }
+    }
+    exact.append_move(move fuzzy)
+    if hive {
+        let hits = std.Vec.filled<bool>(m.snapshot.entries.len(), false)
+        for i in exact { hits[i] = true }
+        m.rows = m.at.hive.arrange(m.snapshot.entries, m.at.largest, hits)
+    } else {
+        m.rows = move exact
+    }
+    // An ID that is gone leaves nothing selected. Sorting or filtering selects nothing.
+    if m.hidden() && m.at.id.is_empty() { return }
+    m.restore_position(restore)
+}
+
+fn Model.row_of(m: Model, id: str) -> Option<i64> {
+    match m.rows.find_index({ i => m.snapshot.entries[i].id == id }) { .Some(at) => .Some(at.to_i64()), .None => .None }
+}
+
+fn Model.restore_position(mut m: Model, restore: bool) {
+    let id = m.at.id.clone()
+    let saved: Option<i64> = if restore { m.row_of(id) } else { .None }
+    // Back in the view, the detour is over, also with another row selected.
+    if m.detoured is .Some(d) && d.query == m.at.query && d.filter == m.at.filter && d.mapping == m.mapping() { m.detoured = .None }
+    if saved is .Some(at) {
+        m.position = at
+        return
+    }
+    if !id.is_empty() && (restore || m.rows.is_empty()) {
+        m.at.expanded = false
+        m.position = -1
+        if !m.snapshot.entries.any({ e => e.id == id }) {
+            m.at.id = ""
+            m.at.offset = 0
+            m.at.hive.marks.clear()
+            m.notice = "Selection unavailable"
+        }
+        return
+    }
+    m.select(0)
+}
+
+/// Only what is shown is kept, never an action or a mark.
+fn Model.detour(mut m: Model) {
+    if m.row_at(m.position).is_none() || m.detoured.is_some() { return }
+    m.detoured = .Some(Detour {
+        id: m.at.id.clone(), offset: m.at.offset, filter: m.at.filter, query: m.at.query.clone(), raw: m.at.raw, largest: m.at.largest,
+        mapping: m.at.hive.active, original: m.at.hive.original, reading: m.reading.clone(),
+    })
+}
+
+fn Model.back(mut m: Model) {
+    if std.mem.replace(mut m.detoured, .None) is .Some(d) {
+        m.reading = d.reading.clone()
+        m.at.id = d.id.clone()
+        m.at.offset = d.offset
+        m.at.filter = d.filter
+        m.at.query = d.query.clone()
+        m.at.raw = d.raw
+        m.at.largest = d.largest
+        if m.at.hive.active != d.mapping { m.at.hive.marks.clear() }
+        m.at.hive.active = d.mapping
+        m.at.hive.original = d.original
+        if m.tab() == "Marked" && !m.at.hive.marks.contains(d.id) { m.at.filter = 0 }
+    } else {
+        m.at.filter = 0
+        m.at.query = ""
+    }
+    m.seek = false
+    m.refresh(true)
+}
+
+/// Largest first starts at the largest. Newest first goes back to where it was.
+fn Model.sort(mut m: Model) {
+    let id = m.at.id.clone()
+    m.at.largest = !m.at.largest
+    if m.at.hive.active {
+        m.at.came_from = ""
+        return m.refresh(true)
+    }
+    let target = if m.at.largest { "" } else { m.at.came_from.clone() }
+    m.at.came_from = if m.at.largest { id } else { "" }
+    m.refresh(true)
+    if m.at.largest {
+        m.select(0)
+    } else if !target.is_empty() && m.row_of(target) is .Some(at) {
+        m.select(at)
+    }
+}
+
+fn Model.select(mut m: Model, position: i64) {
+    if m.rows.is_empty() { return }
+    m.position = std.num.clamp(position, 0, m.rows.len().to_i64() - 1)
+    m.at.id = m.selected_id() ?? ""
+    m.at.offset = 0
+    m.seek = !m.at.query.is_empty()
+}
+
+fn Model.filter(mut m: Model, delta: i64) {
+    m.detour()
+    let n = m.tabs().len().to_i64()
+    m.at.filter = ((m.at.filter.to_i64() + delta + n) % n).to_u64()
+    m.refresh(true)
+}
+
+fn Model.clear_search(mut m: Model) {
+    m.editing = false
+    if m.hidden() && m.detoured is .Some(d) && d.query.is_empty() && d.id == m.at.id && d.filter == m.at.filter && d.mapping == m.mapping() { return m.back() }
+    m.seek = false
+    m.at.query = ""
+    m.refresh(true)
+}
+
+/// Answers false if there was nothing to leave but the Studio.
+fn Model.escape(mut m: Model) -> bool {
+    if m.help {
+        m.help = false
+    } else if m.at.expanded {
+        m.at.expanded = false
+    } else if m.editing || !m.at.query.is_empty() {
+        m.clear_search()
+    } else if !m.at.hive.marks.is_empty() {
+        m.clear_marks()
+    } else if m.at.hive.active {
+        m.toggle_hive()
+    } else {
+        return false
+    }
+    true
+}
+
+const FAR: i64 = 1_000_000_000_000
+
+/// How far a key scrolls a page of so many rows.
+fn scroll_delta(key: str, page: i64) -> Option<i64> {
+    let half = std.num.max(page / 2, 1)
+    match key {
+        "up" | "k" | "ctrl+p" => .Some(-1)
+        "down" | "j" | "ctrl+n" => .Some(1)
+        "ctrl+d" => .Some(half)
+        "ctrl+u" => .Some(-half)
+        "pageDown" => .Some(page)
+        "pageUp" => .Some(-page)
+        "home" => .Some(-FAR)
+        "end" => .Some(FAR)
+        _ => .None
+    }
+}

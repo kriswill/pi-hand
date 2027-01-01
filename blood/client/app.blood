@@ -1,0 +1,417 @@
+/// What the client knows, and what it wants from the host. Everything here can be
+/// tested without one.
+namespace client
+
+@derive(std.Eq)
+pub enum Msg {
+    Record { kind: str, line: str },
+    Ended { reason: str },
+    /// The project's files.
+    Files { listing: files.Listing },
+    /// One folder outside the project, as names in it.
+    Folder { dir: str, names: Vec<files.Name> },
+    /// None if the project's sessions could not be read.
+    Sessions { saved: Option<Vec<sessions.Saved>> },
+    /// The ways to sign in that Pi knows. None if it could not say.
+    Providers { found: Option<Vec<Provider>> },
+    /// None if nobody could say.
+    Updates { asked: bool, said: Option<str> },
+    /// The process that started this client says something.
+    Parent { line: str },
+    /// The time that was asked for has come.
+    Alarm,
+    /// This process had been stopped, and goes on.
+    Resumed,
+    /// A click on this row of the list.
+    Picked { item: u64 },
+    /// A click on a unit that folds.
+    Fold { unit: u64 },
+    /// A click on a copy button.
+    CopyUnit { unit: u64, source: u64 },
+    /// `of`: which copy that was. None for one of Context Studio.
+    Copied { ok: bool, text: str, of: Option<Copied> },
+    Machines { names: Vec<str> },
+    /// What each has said, or nothing if it was too late.
+    Reached { names: Vec<str>, said: Vec<str> },
+    Drawn { picture: Drawn },
+    /// Where the session of an overview comes from, and its short ID.
+    Described { session: str, short: str, origin: Option<sessions.Origin> },
+    Loaded { id: u64, look: bool, owner: str, found: Result<chat.Staged, str> },
+    /// A click on this answer.
+    Answered { option: u64 },
+    /// A click in the list of waiting prompts, and on their count.
+    Waiting { what: Press },
+    Counted,
+}
+
+@derive(std.Eq)
+pub struct Provider {
+    pub name: str,
+    pub description: str,
+    pub aliases: str,
+    pub models: str,
+    /// For Pi's own `auth login`. Empty for one that is set up outside Pi.
+    pub args: Vec<str>,
+}
+
+/// Why the client gives the terminal back.
+@derive(std.Eq)
+pub enum Leaving {
+    Quit,
+    /// Pi signs in there, and the client comes back.
+    SignIn { name: str, args: Vec<str> },
+    /// Two copies of pi-hand are loaded. Only the user can say what to do.
+    Conflict { line: str },
+    /// A new build of the client is ready: see dev.blood.
+    Reload,
+}
+
+@derive(std.Eq, Copy)
+pub enum Copying { All, UpToPrompt }
+
+/// Something only the launcher can answer: see seam.blood.
+@derive(std.Eq)
+pub enum Ask {
+    /// Is this session's file there, so that Pi can copy it?
+    Fork { file: str, kind: Copying },
+    /// Is the session's file still the one that was listed?
+    Open { saved: sessions.Saved },
+    /// The IDs in use here, to shorten the ones that a receipt names.
+    Report { arrival: chat.Arrival, file: str },
+    ListFiles,
+    ReadFolder { dir: str },
+    ListSessions { current: str },
+    ListProviders,
+    /// Whether npm has a newer release. `asked`: the user wants to read about it.
+    CheckUpdates { asked: bool },
+    Describe { session: str, file: str },
+    Copy { text: str, of: Option<Copied> },
+    Draw { key: u64, data: str, room: Room },
+    /// A command about the file that the user keeps.
+    OnFile { command: str, arg: str },
+    DrawMaths { key: u64, same: u64, tex: str, ink: str, room: Room },
+    /// A formula as a file for the clipboard, or a picture in Base64.
+    /// `to` is a computer that herdr knows, or empty for this one.
+    CopyMaths { tex: str, form: Form, to: str, of: Copied },
+    CopyImage { data: str, to: str, of: Copied },
+    /// The computers that herdr can reach.
+    ListMachines,
+    /// Whether each has a clipboard, and herdr's app open.
+    AskMachines { names: Vec<str> },
+    /// Quick, like the first three.
+    SaveTheme { text: str },
+    SaveModel { text: str },
+    /// A picture for the prompt, or to look at. An empty path is the clipboard.
+    Load { id: u64, path: str, said: str, look: bool, owner: str },
+    /// Ctrl+V: what is on the clipboard, a picture only if the prompt takes one.
+    Paste { id: u64, pictures: bool, owner: str },
+    /// Whether there is an image on the clipboard, without a look at it.
+    Peek,
+}
+
+/// Whether the terminal still has to say that it takes pictures.
+@derive(std.Eq, Copy)
+pub enum Answer { None, Wanted, Asked }
+
+/// A formula for other programs: in the colour of the text there, or black on white, or
+/// light on dark.
+@derive(std.Eq, Copy)
+pub enum Form { Svg, Light, Dark }
+
+/// What a list that only the client knows offers.
+@derive(std.Eq, Copy)
+enum Offer { None, Theme, Copy, Model, Effort, Preview }
+
+/// The list for the `@` that the cursor is in.
+pub struct Finder {
+    /// The draft before that `@`. A new one lists the files again.
+    id: Option<str>,
+    listing: files.Listing,
+    loading: bool,
+    dir: str,
+    /// What is in `dir`, once it is read.
+    folder: Option<Vec<files.Name>>,
+    /// The folder taken last: the draft before it, and whether it is in quotes.
+    opened: Option<(str, bool)>,
+    /// The user closed the list, until more is typed.
+    closed: bool,
+    /// An Enter or Tab that waits for the files.
+    waiting: Option<menu.Key>,
+    /// Until then Enter and Tab wait, even with no list on screen.
+    until: u64,
+}
+
+@derive(std.Eq, Copy)
+enum Awaited { Nothing, Sessions, Prompts, Providers, Models, Levels }
+
+pub struct App {
+    pub chat: chat.Chat,
+    /// The prompts that wait while Pi works, and the list of them.
+    pub queue: queue.Handoff,
+    pub waiting: Waits,
+    /// Context Studio, also while it is closed: it knows where the user was.
+    pub studio: studio.Studio,
+    /// The command that opens it is on its way.
+    opening: bool,
+    /// The next question comes from what the user chose there.
+    from_studio: bool,
+    studio_until: u64,
+    /// The entry whose picture it shows, and the key of that.
+    photo: (str, u64),
+    say_later: str,
+    /// A key or click has changed the Studio, and the terminal has not been written since.
+    pub unwritten: bool,
+    /// Ctrl+Q queues a follow-up here, not Alt+Enter: on Windows and WSL.
+    pub ctrl_q: bool,
+    /// What stands where in the last frame, for whoever does not draw: where the picture of what
+    /// was attached starts, and whether the notice and the bar of an edit had room.
+    thumb_at: u64,
+    thumb_told: u64,
+    noticed: bool,
+    plays: bool,
+    /// How the prompt is seen and what is selected in it.
+    view: PromptView,
+    /// The first row on screen of an answer and of a waiting prompt.
+    answer_top: u64,
+    waiting_top: u64,
+    /// Formulas by themselves are pictures here.
+    pub maths: bool,
+    /// The same, once the terminal has said that it takes any.
+    pub wants_maths: bool,
+    pub pictures_answer: Answer,
+    /// There is a clipboard here that takes pictures.
+    pub copies_pictures: bool,
+    /// Whoever looks at this may sit at another computer, as in herdr.
+    pub watched_from_afar: bool,
+    /// This terminal's name in herdr, or empty.
+    pub herdr: str,
+    /// One on screen has not been drawn, and nobody has been asked to.
+    maths_wait: bool,
+    /// Counts the changes of `pictures` that units have to follow.
+    pictures_at: u64,
+    live_laid: Option<Live>,
+    /// How many the helper still draws, and when some were last put in place.
+    maths_left: u64,
+    maths_new: u64,
+    maths_at: u64,
+    /// The terminal opens links.
+    pub clicks: bool,
+    /// The terminal may list this program, and what it has been told about it.
+    pub tells: bool,
+    told: Option<terminal.ProgramStatus.State>,
+    /// Started with --workspace, and the file that the user can go back to.
+    pub workspace: bool,
+    /// The session for which a launcher keeps it instead. Empty if it keeps none.
+    kept_for: str,
+    /// The edit of the context whose bar moves now.
+    playing: Option<Playing>,
+    /// The working line and the name may move.
+    pub motion: bool,
+    /// When they do next, or 0, and whether that is all that this frame changes.
+    pub beat_at: u64,
+    pub beating: bool,
+    pub editor: tui.TextInputState,
+    pub menu: menu.Menu,
+    pub finder: Finder,
+    pub asks: Vec<Ask>,
+    pub units: Vec<Unit>,
+    folds: Folds,
+    shown_entries: u64,
+    /// Which entry the unfinished reply will be, and which one it has just become.
+    live_at: Option<u64>,
+    landed: Option<u64>,
+    pictures: Vec<Drawn>,
+    /// The picture that is being read, or 0, and the number of the last one; a path that waits for an answer, the number of the
+    /// last one staged, and whether that has just been done.
+    pub loading: u64,
+    loads: u64,
+    /// What the clipboard was asked for: see goal in pasting.blood.
+    loads_for: str,
+    /// `--demo`: a scripted model in a folder that goes afterwards.
+    pub scripted: bool,
+    /// The host can read text from the clipboard, not only pictures.
+    pub reads_text: bool,
+    /// The host looks whether the session can be left. A prompt would still go to this one.
+    moving: bool,
+    offered: Option<Offered>,
+    next_staged: u64,
+    just_staged: bool,
+    /// Until then Ctrl+V is what an empty paste stood for, in Windows Terminal.
+    emptied_until: u64,
+    /// Those that were asked for, and for which window.
+    drawing: Vec<(u64, Room)>,
+    /// Those that the terminal has.
+    sent: Vec<Sent>,
+    upload: Option<Upload>,
+    pub next_picture: u32,
+    /// A resized terminal may have dropped what it showed.
+    placed_again: bool,
+    /// The last frame may have been written over some.
+    pub overwritten: bool,
+    pub canvas: Canvas,
+    /// The last frame was for another window than the one before. Only drawing shows it.
+    pub resized: bool,
+    /// When the window has been still for long enough. 0 while nothing moves.
+    pub resting_at: u64,
+    /// Heights of the units, for `width` columns.
+    pub list: tui.VList,
+    pub width: u16,
+    pub height: u16,
+    pub rows: i64,
+    /// Why the link to Pi ended, once it has.
+    pub ended: Option<str>,
+    pub cwd: str,
+    pub home: str,
+    pub windows: bool,
+    /// The list on screen is empty until this arrives. Whatever else arrives is late.
+    awaiting: Awaited,
+    /// The host's clock, set before every change.
+    pub now: u64,
+    /// Where the session that is being opened was forked from.
+    origin: Option<sessions.Origin>,
+    /// What was forked here, and from what: until it is saved, no file says so.
+    forked: Option<(str, sessions.Origin)>,
+    /// An overview that waits for the host.
+    overview: Option<chat.Overview>,
+    /// For `/status`, from the launcher.
+    pub runtime: str,
+    pub platform: str,
+    /// What the /fork list offers after "Copy whole conversation".
+    forks: Vec<chat.Prompt>,
+    /// A newer release, for the line below the status.
+    newer: str,
+    /// What the /login list offers.
+    providers: Vec<Provider>,
+    /// The user named a session, so this one is not for signing in.
+    pub fixed: bool,
+    /// How signing in ended, until it has been said.
+    pub signed_in: Option<bool>,
+    greeted: bool,
+    /// Pi has said something.
+    heard: bool,
+    pub leaving: Leaving,
+    /// Ctrl+Z: back to the shell until `fg`. The host does it and clears this.
+    pub stops: bool,
+    /// Started by `bun start --wasm`, which can build and restart the client.
+    pub dev: bool,
+    /// Why the next client should start, once it is ready.
+    reload: Option<str>,
+    touched: u64,
+    /// Lines for that process. The host writes and clears them.
+    pub for_parent: Vec<str>,
+    /// The folder that the question before Pi starts is about, and then the answer.
+    trusting: str,
+    pub trust: str,
+    pub told_trust: bool,
+    /// For what wants an answer: a question, or the list of computers. And for what is chosen
+    /// in the question about trust, before Enter confirms it.
+    gate: Gate,
+    pub no_marks: bool,
+    choice: Gate,
+    next_mark: u32,
+    /// What the user types for a question that takes text.
+    answer: tui.TextInputState,
+    /// The list of keys is open below the prompt.
+    shows_keys: bool,
+    /// The question whose clock runs.
+    watched: Option<str>,
+    /// The answer that Enter gives, and whether the whole question is on screen.
+    picked: Option<u64>,
+    /// The keys pressed on it since the last arrow.
+    typed: str,
+    readable: bool,
+    /// When nobody waits for the answer any more. 0 without a question.
+    pub deadline: u64,
+    offer: Offer,
+    models: Vec<chat.Model>,
+    /// The next launch may start with the model that is chosen in this one.
+    pub remembers: bool,
+    /// What the user chose with /theme, and the colours that follow from it.
+    pub look: theme.Choice,
+    palette: theme.Palette,
+    pub ground_light: bool,
+    ground: Option<theme.Rgb>,
+    /// NO_COLOR, or a terminal without colours.
+    pub mono: bool,
+    /// What the /copy list offers, and below, what was copied.
+    copying: Vec<(u64, u64, reading.Source)>,
+    /// A paste that has not ended, and whether the user did not wait for that.
+    pasting: Option<Pasting>,
+    paste_left: bool,
+    /// Blood still holds an Escape that has done its work.
+    escape_kept: bool,
+    /// The formula that the open popup is about, and its button.
+    formula: Option<(u64, u64, str)>,
+    /// A picture that waits for the user to say where to, and what the user has said before.
+    sending: Option<Sending>,
+    /// The open popup is the list of computers, and what it is for.
+    machines: Option<Desks>,
+    sent_before: Option<str>,
+    copied: Option<Copied>,
+    copy_ok: bool,
+    /// Nobody says whether that arrived.
+    copy_far: bool,
+    /// Only the computer that this runs on has it.
+    copy_here: bool,
+    /// Bytes for the terminal itself. The host writes and clears them.
+    pub for_terminal: std.bytes.Bytes,
+    pub mux: terminal.Mux,
+    pub copied_until: u64,
+    /// How many letters that was.
+    copy_size: u64,
+    /// The image on the clipboard: whether somebody looks, which one it was, and how long to say so.
+    peeking: bool,
+    image_seen: str,
+    image_until: u64,
+    /// When somebody last looked.
+    peeked_at: u64,
+    /// Prompts sent or cleared, oldest first, and which one the editor shows.
+    past: Vec<str>,
+    recalled: Option<u64>,
+}
+
+pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
+    let m = menu.Menu.new()
+    m.commands = local_commands()
+    App {
+        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, thumb_at: 0, thumb_told: 0, noticed: false, plays: false, view: PromptView.new(0), answer_top: 0, waiting_top: 0, workspace: false, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: new_prompt(), menu: move m,
+        finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
+        asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, loads_for: "", scripted: false, reads_text: false, moving: false, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), gate: Gate.new(), no_marks: false, choice: Gate.new(), next_mark: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
+        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, sending: .None, machines: .None, sent_before: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, copy_size: 0, peeking: false, image_seen: "", image_until: 0, peeked_at: 0, past: [], recalled: .None,
+    }
+}
+
+/// Puts another text into the prompt. What `@` had opened belongs to the old one.
+fn set_prompt(mut a: App, text: str) {
+    // The list was for the text before.
+    if !a.menu.choosing() { a.menu.close() }
+    a.editor.set_text(text.clone())
+    a.view = PromptView.new(a.view.at)
+    a.finder.opened = .None
+    a.finder.id = .None
+    a.recalled = .None
+}
+
+fn tell(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(), error: false }) }
+
+fn fault(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(), error: true }) }
+
+fn remember(mut a: App, text: str) {
+    // Private !! commands stay out of the history, and so does a key after /login.
+    let input = label.trim(text)
+    if input.is_empty() || input.starts_with("!!") || input[..label.word_end(input)] == "/login" { return }
+    if a.past.is_empty() || a.past[a.past.len() - 1] != text { a.past.push(text.clone()) }
+}
+
+/// Up and Down in an empty prompt go through earlier ones. Answers whether one did.
+fn recall(mut a: App, up: bool) -> bool {
+    let n = a.past.len()
+    if a.recalled.is_none() && !(up && a.editor.is_empty()) { return false }
+    let at = a.recalled ?? n
+    if up && at == 0 || n == 0 { return true }
+    let next = if up { at - 1 } else { at + 1 }
+    set_prompt(mut a, if next < n { a.past[next].clone() } else { "" })
+    a.recalled = if next < n { .Some(next) } else { .None }
+    true
+}

@@ -1,0 +1,39 @@
+/// Colors in a formula. By their plain names they are shades of the user's theme: LaTeX's own
+/// blue cannot be read on a dark ground, nor its yellow on a light one.
+namespace client
+
+/// The name in the braces that follow, and where they end.
+fn braced(tex: str, from: u64) -> Option<(str, u64)> {
+    let at = from
+    while at < tex.len() && tex.byte(at) == ' ' { at += 1 }
+    if at >= tex.len() || tex.byte(at) != '{' { return .None }
+    let .Ok(n) = try std.text.find(tex[at + 1..], "}") else { return .None }
+    .Some((label.trim(tex[at + 1..at + 1 + n]), at + n + 2))
+}
+
+/// The formula with those names replaced. Any other color stays as it is.
+fn tinted(tex: str, p: theme.Palette) -> str {
+    let out = ""
+    let done: u64 = 0
+    let at: u64 = 0
+    while at < tex.len() {
+        if tex.byte(at) != '\\' {
+            at += 1
+            continue
+        }
+        let end = at + 1
+        while end < tex.len() && std.text.is_ascii_alpha(tex.byte(end)) { end += 1 }
+        let name = tex[at + 1..end].clone()
+        // One that is no letter belongs to the command too: \\\\ ends a line.
+        at = if end == at + 1 { end + 1 } else { end }
+        if name != "color" && name != "textcolor" { continue }
+        let .Some((color, after)) = braced(tex, end) else { continue }
+        let .Some(shade) = p.named(color.lower()) else { continue }
+        out.push(tex[done..end])
+        out.push("{${shade.hex()}}")
+        done = after
+        at = after
+    }
+    out.push(tex[done..])
+    out
+}

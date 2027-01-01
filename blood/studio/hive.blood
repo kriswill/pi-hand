@@ -1,0 +1,195 @@
+/// One cell for each entry, warmer with more tokens. Agrees with tui/hive.ts.
+namespace studio
+
+@derive(Eq, Copy)
+pub enum Group { Shell, Chat, Images, Other }
+
+pub fn Group.name(g: Group) -> str { match g { .Shell => "Shell", .Chat => "Chat", .Images => "Images", .Other => "Other" } }
+fn groups() -> Vec<Group> { [Group.Shell, .Chat, .Images, .Other] }
+
+/// Each entry counts in exactly one group, also when it is edited.
+fn Entry.group(e: Entry) -> Group {
+    if !e.picture.is_empty() { return .Images }
+    match e.role {
+        "Bash" | "bashExecution" | "toolResult" | "Private !!" => .Shell
+        "user" | "assistant" => .Chat
+        _ => .Other
+    }
+}
+
+fn Entry.is_log(e: Entry) -> bool { (e.role == "Bash" || e.role == "toolResult" || e.role == "bashExecution") && e.bytes >= 8192 }
+
+fn Entry.weight(e: Entry, original: bool) -> u64 { if original { e.original ?? 0 } else { e.tokens ?? 0 } }
+
+/// 0 for none, then a step for every four times as many: 1, 128, 512, 2k, 8k.
+fn density(tokens: u64) -> u64 {
+    if tokens == 0 { return 0 }
+    let level: u64 = 1
+    for edge in [128u64, 512, 2048, 8192] { if tokens >= edge { level += 1 } }
+    level
+}
+
+/// The ID of a picture is its message's, then its place there.
+fn message_of(e: Entry) -> str {
+    if e.picture.is_empty() { return e.id.clone() }
+    let mark = ":image:"
+    let .Some(at) = (try std.text.rfind(e.id, mark)).ok() else { return e.id.clone() }
+    let rest = e.id[at + mark.len()..].clone()
+    if rest.is_empty() { return e.id.clone() }
+    for i in 0..rest.len() { if !std.text.is_ascii_digit(rest.byte(i)) { return e.id.clone() } }
+    e.id[..at].clone()
+}
+
+/// Slots are places in the snapshot, never what an edit is for. Marks stay here.
+pub struct Hive {
+    pub active: bool,
+    original: bool,
+    marks: std.Set<str>,
+    slots: Vec<u64>,
+    /// The row of each entry that matches, or -1.
+    positions: Vec<i64>,
+    top: u64,
+}
+
+fn Hive.new() -> Hive { Hive { active: false, original: false, marks: std.Set.new<str>(), slots: [], positions: [], top: 0 } }
+
+/// Oldest first, but the pictures of one message as they were attached.
+fn Hive.arrange(mut h: Hive, entries: Vec<Entry>, largest: bool, hits: Vec<bool>) -> Vec<u64> {
+    let names = entries.map { e => message_of(e) }
+    let slots: Vec<u64> = []
+    let end = entries.len()
+    while end > 0 {
+        let start = end - 1
+        while start > 0 && names[start - 1] == names[end - 1] { start -= 1 }
+        for i in start..end { slots.push(i) }
+        end = start
+    }
+    if largest {
+        let original = h.original
+        let costs = entries.map { e => e.weight(original) }
+        slots.sort_by { a, b => costs[b].cmp(costs[a]) }
+    }
+    let rows = slots.filter { i => hits[i] }
+    let positions = std.Vec.filled<i64>(entries.len(), -1)
+    for at in 0..rows.len() { positions[rows[at]] = at.to_i64() }
+    h.slots = move slots
+    h.positions = move positions
+    rows
+}
+
+@derive(Copy)
+struct Grid { columns: u64, rows: u64, header: u64, legend: u64 }
+
+fn hive_grid(width: u64, height: u64, total: u64) -> Grid {
+    let legend: u64 = if height >= 12 { 3 } else if height >= 6 { 1 } else { 0 }
+    let header: u64 = if height >= 4 { 2 } else { 1 }
+    let room = std.num.max(less(height, header + legend), 1)
+    // Cells are about twice as tall as wide. A compact rectangle from all slots, not from
+    // what matches now.
+    let square = std.f64.sqrt((2 * total).to_f64()).ceil().to_u64()
+    let columns = std.num.min(std.num.max(less(width, 2), 1), std.num.max(std.num.max(square, 1), (total + room - 1) / room))
+    Grid { columns, rows: room, header, legend }
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+fn Model.toggle_hive(mut m: Model) {
+    let marked = m.at.hive.marks.len()
+    if marked > 0 { m.notice = "$marked marks cleared · List view" }
+    let previous = m.tab()
+    m.at.hive.active = !m.at.hive.active
+    m.at.hive.marks.clear()
+    m.at.hive.top = 0
+    m.at.filter = m.tabs().find_index({ t => t == previous }) ?? 0
+    m.refresh(true)
+}
+
+fn Model.mark(mut m: Model) {
+    let .Some(id) = m.selected_id() else { return }
+    if !m.at.hive.marks.remove(id) { let _ = m.at.hive.marks.insert(id) }
+    let at = m.position
+    if m.tab() != "Marked" { return }
+    if m.at.hive.marks.is_empty() { return m.clear_marks() }
+    m.refresh(false)
+    m.select(at)
+}
+
+fn Model.clear_marks(mut m: Model) {
+    m.at.hive.marks.clear()
+    if m.tab() == "Marked" { m.at.filter = 0 }
+    m.refresh(true)
+}
+
+fn Model.show_tab(mut m: Model, name: str) {
+    m.detour()
+    m.at.filter = if m.tab() == name { 0 } else { m.tabs().find_index({ t => t == name }) ?? 0 }
+    m.refresh(true)
+}
+
+fn Model.hive_key(mut m: Model, key: str, columns: u64) -> bool {
+    if key == "b" {
+        m.toggle_hive()
+        return true
+    }
+    if !m.at.hive.active { return false }
+    match key {
+        "a" => for i in m.rows.clone() { let _ = m.at.hive.marks.insert(m.snapshot.entries[i].id.clone()) }
+        "space" => m.mark()
+        "c" => m.clear_marks()
+        "f" => m.show_tab("Editable")
+        "m" => m.show_tab("Marked")
+        "t" => {
+            m.at.hive.original = !m.at.hive.original
+            m.refresh(true)
+        }
+        "h" => return m.move_cell("left", columns)
+        "j" => return m.move_cell("down", columns)
+        "k" => return m.move_cell("up", columns)
+        "l" => return m.move_cell("right", columns)
+        _ => return m.move_cell(key, columns)
+    }
+    true
+}
+
+/// Skips the holes that a search leaves. Up and down take the nearest cell in the next row
+/// that has one; left and right follow the reading order.
+fn Model.move_cell(mut m: Model, key: str, columns: u64) -> bool {
+    if key == "left" || key == "right" {
+        m.select(m.position + if key == "left" { -1 } else { 1 })
+        return true
+    }
+    if key != "up" && key != "down" { return false }
+    if m.position < 0 {
+        m.select(0)
+        return true
+    }
+    let selected = m.row_at(m.position)
+    let at: i64 = match m.at.hive.slots.find_index({ s => selected == .Some(s) }) { .Some(i) => i.to_i64(), .None => -1 }
+    let wide = columns.to_i64()
+    let col = at % wide
+    let row = std.f64.floor(at.to_f64() / wide.to_f64()).to_i64() + if key == "up" { -1 } else { 1 }
+    while row >= 0 && row * wide < m.at.hive.slots.len().to_i64() {
+        if m.at.hive.nearest(row.to_u64(), columns, col) is .Some(next) {
+            m.select(next)
+            return true
+        }
+        row += if key == "up" { -1 } else { 1 }
+    }
+    true
+}
+
+fn Hive.nearest(h: Hive, row: u64, columns: u64, col: i64) -> Option<i64> {
+    let best: Option<i64> = .None
+    let far = std.i64.MAX
+    for i in 0..columns {
+        let slot = row * columns + i
+        if slot >= h.slots.len() { break }
+        let at = h.positions[h.slots[slot]]
+        let distance = (i.to_i64() - col).abs()
+        if at >= 0 && distance < far {
+            far = distance
+            best = .Some(at)
+        }
+    }
+    best
+}

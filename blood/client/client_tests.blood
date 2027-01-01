@@ -1,0 +1,426 @@
+namespace client
+
+fn feed(mut a: App, line: str) fails { pi.FrameError } {
+    if pi.parse(line)? is .Some(f) { let _ = update(mut a, .Record { kind: f.kind.clone(), line: f.line.clone() }) }
+}
+
+fn say(mut a: App, role: str, text: str) fails { pi.FrameError } {
+    let body = std.json.encode<str>(text)
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"$role\",\"content\":[{\"type\":\"text\",\"text\":$body}]}}")?
+}
+
+/// Pi answers the request with this ID.
+fn reply(mut a: App, id: str, command: str, data: str) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":true,\"data\":$data}")?
+}
+
+fn on(windows: bool) -> App fails { pi.FrameError } {
+    let a = App.new("/work", "/home", windows, "")
+    a.chat.start()
+    reply(mut a, "hand-1", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"model\":{\"id\":\"m\",\"provider\":\"p\"}}")?
+    reply(mut a, "hand-2", "get_messages", "{\"messages\":[]}")?
+    reply(mut a, "hand-3", "get_commands", "{\"commands\":[{\"name\":\"plan\",\"source\":\"prompt\"}]}")?
+    a.chat.outbox.clear()
+    move a
+}
+
+fn ready() -> App fails { pi.FrameError } { on(false)? }
+
+test "the end of a long history stays in view until the user scrolls up" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(30, 10)
+    for i in 0..40u64 { say(mut a, "assistant", "reply $i")? }
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("reply 39") && !t.contains("reply 20")
+    let _ = on_event(mut a, .Key { code: terminal.KEY_PAGE_UP, mods: 0, kind: terminal.KEY_PRESS }, [])
+    t.draw { mut v => draw(mut a, mut v) }
+    assert !t.contains("reply 39")
+    say(mut a, "assistant", "reply 40")?
+    t.draw { mut v => draw(mut a, mut v) }
+    assert !t.contains("reply 40")
+}
+
+test "wrapped and wide text is measured as it is drawn" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(20, 12)
+    say(mut a, "assistant", "one two three four five six seven")?
+    say(mut a, "assistant", "你好你好你好你好你好你好")?
+    say(mut a, "assistant", "last")?
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("seven") && t.contains("last")
+    t.resize(12, 12)
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("last")
+}
+
+test "escape sequences from Pi cannot reach the terminal" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(40, 8)
+    say(mut a, "assistant", "a\x1b]0;evil\x07b\x1b[2Jc")?
+    t.draw { mut v => draw(mut a, mut v) }
+    assert !t.ansi_str().contains("evil\x07") && !t.ansi_str().contains("\x1b[2Jc")
+}
+
+test "enter keeps the draft while Pi is busy" {
+    let a = ready()?
+    let enter: terminal.Event = .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS }
+    let _ = a.editor.insert("first")
+    let _ = on_event(mut a, enter, [])
+    assert a.editor.is_empty() && a.chat.outbox.len() == 1
+    let _ = a.editor.insert("second")
+    let _ = on_event(mut a, enter, [])
+    assert a.editor.text() == "second" && a.chat.outbox.len() == 1
+}
+
+test "our flags reach the extension under its own prefix" {
+    let args = pi_args("/x.ts", ["--hand-read-only", "--model", "m"], false, false)
+    assert args.contains("--standalone-hand-read-only") && args.contains("/x.ts")
+    assert args.contains("--standalone-hand-color") && !pi_args("/x.ts", [], false, true).contains("--standalone-hand-color")
+    assert !args.contains("--hand-read-only") && !args.contains("--standalone-hand-telemetry")
+}
+
+test "heights match what is drawn" {
+    for text in ["a\nb\nc", "a\n", "\n\na", "tab\tbed", "你好 wide", "averyveryverylongword", "a\x1b[31mb", "x\r\ny", "aaaaaaaa\x1b[31mbbb"] {
+        let a = ready()?
+        let t = tui.TestApp.new<Msg>(14, 24)
+        say(mut a, "assistant", text)?
+        say(mut a, "assistant", "END")?
+        t.draw { mut v => draw(mut a, mut v) }
+        let end: u64 = 0
+        for i in 0..24u64 { if t.row(i).contains("END") { end = i } }
+        assert end.to_i64() == a.list.top(2) + 1
+    }
+}
+
+test "ctrl+c stops, then clears, then quits" {
+    let a = ready()?
+    let key: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    a.chat.running = true
+    let _ = a.editor.insert("draft")
+    assert on_event(mut a, key, []) is .Redraw
+    assert a.chat.outbox.len() == 1 && a.editor.text() == "draft"
+    assert on_event(mut a, key, []) is .Quit
+    a.chat.running = false
+    assert on_event(mut a, key, []) is .Redraw
+    assert a.editor.is_empty()
+    assert on_event(mut a, key, []) is .Quit
+}
+
+test "a draft written after Pi stopped stays" {
+    let a = ready()?
+    let _ = update(mut a, .Ended { reason: "it exited" })
+    let _ = a.editor.insert("kept")
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS }, [])
+    assert a.editor.text() == "kept" && a.chat.outbox.is_empty()
+}
+
+test "a prompt that comes back never joins what was typed since" {
+    let a = ready()?
+    a.chat.returned = "first"
+    say(mut a, "assistant", "x")?
+    assert a.editor.text() == "first"
+    set_prompt(mut a, "!!cat secret")
+    a.chat.returned = "second"
+    say(mut a, "assistant", "y")?
+    assert a.editor.text() == "!!cat secret" && a.chat.held.len() == 1 && a.chat.held[0].text == "second"
+    // It runs, and the model hears nothing of it.
+    assert !enter(mut a) && a.chat.outbox == ["{\"id\":\"hand-4\",\"type\":\"bash\",\"command\":\"cat secret\",\"excludeFromContext\":true}"] && a.past.is_empty()
+}
+
+fn key(code: u32) -> terminal.Event { .Key { code, mods: 0, kind: terminal.KEY_PRESS } }
+
+/// Types each character as a key.
+fn keys(mut a: App, text: str) {
+    for c in text.chars() { let _ = on_event(mut a, key(c), []) }
+}
+
+/// The project's files arrive.
+fn list_files_in(mut a: App, paths: Vec<str>) -> tui.Action { update(mut a, .Files { listing: files.listed(paths, []) }) }
+
+test "@ asks for the files once, and Enter takes a row without sending" {
+    let a = ready()?
+    keys(mut a, "see @pu")
+    assert a.asks.len() == 1 && a.asks[0] is .ListFiles
+    let _ = list_files_in(mut a, ["src/pump.ts", "README.md"])
+    assert a.menu.mode == .Files
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.editor.text() == "see src/pump.ts " && a.chat.outbox.is_empty() && !a.menu.active()
+}
+
+test "an Enter that comes before the files waits for them" {
+    let a = ready()?
+    keys(mut a, "see @pu")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.is_empty()
+    let _ = list_files_in(mut a, ["src/pump.ts"])
+    assert a.editor.text() == "see src/pump.ts "
+    // Without a match it is text, and is sent.
+    keys(mut a, "@Nadia")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = list_files_in(mut a, ["src/pump.ts"])
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("@Nadia")
+}
+
+test "a later key drops the waiting Enter, and Escape lets Enter send" {
+    let a = ready()?
+    keys(mut a, "@pu")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    keys(mut a, "m")
+    let _ = list_files_in(mut a, ["src/pump.ts"])
+    assert a.editor.text() == "@pum" && a.menu.mode == .Files
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.menu.active()
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.len() == 1
+}
+
+test "a taken folder stays open, inside its quotes" {
+    let a = ready()?
+    keys(mut a, "@my")
+    let _ = list_files_in(mut a, ["my notes/", "my notes/row 9.md"])
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.editor.text() == "\"my notes/\"" && a.menu.mode == .Files
+    keys(mut a, "row")
+    let _ = on_event(mut a, key(terminal.KEY_TAB), [])
+    assert a.editor.text() == "\"my notes/row 9.md\" "
+}
+
+test "a folder outside the project is read by itself" {
+    let a = ready()?
+    keys(mut a, "@../")
+    let wanted: Ask = .ReadFolder { dir: "/" }
+    assert a.asks.contains(wanted)
+    let _ = list_files_in(mut a, [])
+    // One that arrives late for another folder shows nothing.
+    let _ = update(mut a, .Folder { dir: "/other", names: files.ordered(["wrong"]) })
+    assert !a.menu.active()
+    let _ = update(mut a, .Folder { dir: "/", names: files.ordered(["work/"]) })
+    assert a.menu.path(0) == "../work/"
+}
+
+fn saved(id: str, current: bool) -> sessions.Saved {
+    let s = sessions.Saved.none()
+    s.id = id.clone()
+    s.short = id.clone()
+    s.path = "/$id.jsonl"
+    s.root = id.clone()
+    s.current = current
+    s
+}
+
+test "/resume takes the keys at once and opens only a session that is unchanged" {
+    let a = ready()?
+    keys(mut a, "/resume")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.asks.len() == 1 && a.asks[0] is .ListSessions { .. }
+    keys(mut a, "bb")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.is_empty() && a.editor.text() == "bb"
+    let _ = update(mut a, .Sessions { saved: .Some([saved("aa", true), saved("bb", false)]) })
+    a.asks.clear()
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.asks.len() == 1 && a.editor.is_empty()
+    can_open(mut a, saved("bb", false), false)
+    assert a.chat.outbox.is_empty() && a.chat.ready
+    can_open(mut a, saved("bb", false), true)
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("/bb.jsonl") && !a.chat.ready
+}
+
+test "a list that was closed does not come back when it has loaded" {
+    let a = ready()?
+    keys(mut a, "/resume")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    let _ = update(mut a, .Sessions { saved: .Some([saved("bb", false)]) })
+    assert !a.menu.active()
+}
+
+test "a command that must wait stays in the prompt" {
+    let a = ready()?
+    a.chat.running = true
+    keys(mut a, "/clone")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.editor.text() == "/clone" && a.chat.hint == "Before switching: wait for run." && a.asks.is_empty()
+}
+
+test "commands that this preview lacks are named, and never sent" {
+    let a = ready()?
+    for text in ["/reload", "/nonsense x", "/new now", "!", "!!  ", "!nope: x"] {
+        set_prompt(mut a, text)
+        assert !enter(mut a) && !a.chat.hint.is_empty() && a.editor.text() == text
+    }
+    assert a.chat.outbox.is_empty()
+    set_prompt(mut a, "/plan it")
+    assert !enter(mut a) && a.chat.outbox.len() == 1
+}
+
+test "a fork gives its prompt back, and never as a command" {
+    let a = ready()?
+    let from = chat.Place { id: "a", name: "Valve", file: "/a" }
+    report(mut a, .Forked { from, back: .Some("!rm x") }, [], false)
+    assert a.editor.text() == "> !rm x"
+    // What was typed meanwhile stays, and the prompt is held.
+    report(mut a, .Forked { from: chat.Place { id: "a", name: "", file: "/a" }, back: .Some("two") }, [], true)
+    assert a.editor.text() == "> !rm x" && a.chat.held.len() == 1
+    assert a.chat.entries.len() == 2
+}
+
+test "Up brings back what was sent or cleared, but no private command" {
+    let a = ready()?
+    let clear: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    for text in ["one", "two", "!!secret"] {
+        set_prompt(mut a, text)
+        let _ = on_event(mut a, clear, [])
+    }
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert a.editor.text() == "two"
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert a.editor.text() == "one"
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    assert a.editor.is_empty()
+}
+
+test "on Windows Ctrl+C neither clears, stops nor quits, and /quit leaves" {
+    let a = on(true)?
+    let ctrl_c: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    a.chat.running = true
+    keys(mut a, "draft")
+    // The runtime takes .None for this key as a wish to quit.
+    assert on_event(mut a, ctrl_c, []) is .Redraw
+    assert a.editor.text() == "draft" && a.chat.outbox.is_empty()
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.stopping
+    // Even while Pi hangs, or before it has started.
+    set_prompt(mut a, "/quit")
+    assert on_event(mut a, key(terminal.KEY_ENTER), []) is .Quit
+}
+
+test "an extension opened another session: the draft goes, a filter is dropped" {
+    let a = ready()?
+    keys(mut a, "mine")
+    a.chat.left = "s"
+    answered(mut a)
+    assert a.editor.is_empty() && a.chat.held.len() == 1 && a.chat.held[0].text == "mine"
+    a.menu.choose("Loading…", [])
+    keys(mut a, "fil")
+    a.chat.left = "s"
+    answered(mut a)
+    assert a.editor.is_empty() && a.chat.held.len() == 1 && !a.menu.active()
+}
+
+test "a list fits its screen, and the prompt stays visible" {
+    let a = ready()?
+    let many: Vec<str> = []
+    for i in 0..60u64 { many.push("file-$i") }
+    keys(mut a, "@fi")
+    let _ = list_files_in(mut a, many)
+    let t = tui.TestApp.new<Msg>(30, 12)
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("❯ file-0") && t.contains("@fi") && t.contains("of 30")
+}
+
+test "a prompt put back closes the list for the text before" {
+    let a = ready()?
+    keys(mut a, "/re")
+    assert a.menu.mode == .Commands
+    set_prompt(mut a, "hello")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("hello")
+}
+
+test "what arrives late does not fill another list" {
+    let a = ready()?
+    let ctrl_c: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    can_fork(mut a, true, .UpToPrompt)
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    browse(mut a)
+    prompts(mut a, [chat.Prompt { entry: "e", text: "ONE" }])
+    assert a.menu.title == LOADING_SESSIONS
+    let _ = on_event(mut a, ctrl_c, [])
+    can_fork(mut a, true, .UpToPrompt)
+    listed(mut a, .Some([saved("bb", false)]))
+    assert a.menu.mode == .Choice
+    prompts(mut a, [chat.Prompt { entry: "e", text: "ONE" }])
+    assert a.menu.title.starts_with("Fork ")
+}
+
+test "a hint goes when what it waited for has come, or the prompt changes" {
+    let a = ready()?
+    a.chat.start()
+    set_prompt(mut a, "x")
+    assert !enter(mut a) && a.chat.hint.contains("busy")
+    reply(mut a, "hand-4", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\"}")?
+    reply(mut a, "hand-5", "get_messages", "{\"messages\":[]}")?
+    reply(mut a, "hand-6", "get_commands", "{\"commands\":[]}")?
+    assert a.chat.ready && a.chat.hint.is_empty()
+    a.chat.hint = "Unsupported command."
+    keys(mut a, "y")
+    assert a.chat.hint.is_empty()
+}
+
+test "Enter waits one second for files, but longer for a list that is on screen" {
+    let a = ready()?
+    keys(mut a, "@pu")
+    a.now = 2_000_000_000
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.len() == 1
+}
+
+test "a paste drops the waiting Enter, and a click waits for the list" {
+    let a = ready()?
+    keys(mut a, "@pu")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 1 }), b"m\x1b[201~")
+    let _ = list_files_in(mut a, ["src/pump.ts"])
+    assert a.editor.text() == "@pum"
+    let _ = on_event(mut a, key(terminal.KEY_BACKSPACE), [])
+    a.finder.loading = true
+    let _ = update(mut a, .Picked { item: 0 })
+    assert a.editor.text() == "@pu"
+    a.finder.loading = false
+    // One that is not a row any more takes nothing.
+    let _ = update(mut a, .Picked { item: 9 })
+    assert a.editor.text() == "@pu"
+    let _ = update(mut a, .Picked { item: 0 })
+    assert a.editor.text() == "src/pump.ts "
+}
+
+test "Windows paths: the session folder, case, and which git is trusted" {
+    let at = "C:\\Users\\me\\.pi\\agent\\sessions\\--C--work--"
+    assert session_folder(.Windows, "C:\\work", "C:\\Users\\me", "") == at
+    assert session_folder(.Windows, "D:\\work", "C:\\Users\\me", "C:\\agent") == "C:\\agent\\sessions\\--D--work--"
+    assert session_folder(.Posix, "/work", "/home", "~/a") == "/home/a/sessions/--work--"
+    assert session_folder(.Windows, "C:\\work", "C:\\Users\\me", "~\\a") == "C:\\Users\\me\\a\\sessions\\--C--work--"
+    assert same_path(.Windows, "c:\\Work", "C:/work") && !same_path(.Posix, "/Work", "/work")
+    for bad in ["C:\\work", "c:\\WORK\\bin", "bin", "\\bin", "C:bin", "."] { assert !outside(.Windows, bad, "C:\\work") }
+    assert outside(.Windows, "C:\\Git\\cmd", "C:\\work") && outside(.Windows, "C:\\work2", "C:\\work")
+    for bad in ["/work", "/work/", "/work/sub/..", "/work/bin", "bin", ""] { assert !outside(.Posix, bad, "/work") }
+    assert outside(.Posix, "/usr/bin", "/work")
+}
+
+test "a command of the user's runs alone, and only its own answer ends it" {
+    let a = ready()?
+    a.width = 100
+    set_prompt(mut a, "!ls")
+    assert unusual(a).starts_with("! shell · shared with your next message")
+    assert !enter(mut a) && a.editor.is_empty() && unusual(a) == "Running Bash · Esc to cancel"
+    a.chat.outbox.clear()
+    for text in ["hello", "/new", "!ls"] {
+        set_prompt(mut a, text)
+        assert !enter(mut a) && a.chat.outbox.is_empty() && a.editor.text() == text
+    }
+    set_prompt(mut a, "")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("abort_bash") && a.chat.shell.is_some()
+    let answer = "{\"output\":\"a\\nb\\n\",\"exitCode\":0,\"cancelled\":false,\"truncated\":false}"
+    reply(mut a, "hand-99", "bash", answer)?
+    assert a.chat.shell.is_some()
+    reply(mut a, "hand-4", "bash", answer)?
+    assert a.chat.shell.is_none() && a.chat.entries[0] is .Ran { ran } && ran.output == "a\nb\n" && ran.exit == .Some(0) && !ran.private
+    // While the model works it waits.
+    a.chat.running = true
+    set_prompt(mut a, "!!ls")
+    assert !enter(mut a) && a.editor.text() == "!!ls" && a.chat.shell.is_none()
+}

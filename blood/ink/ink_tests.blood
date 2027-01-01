@@ -1,0 +1,21 @@
+namespace ink
+
+fn wrapped(s: str, size: u64) -> Vec<str> { Styled.of(s, .Text).wrap(size).map { r => r.text() } }
+
+test "words wrap whole, long ones break, and rows neither start nor end with the space" {
+    assert wrapped("one two three", 7) == ["one two", "three"]
+    assert wrapped("one  averylongword x", 6) == ["one", "averyl", "ongwor", "d x"]
+    assert wrapped("a\n\nb", 9) == ["a", "", "b"]
+    assert wrapped("", 9) == [""]
+    assert wrapped("你好 wide 你好", 6) == ["你好", "wide", "你好"]
+}
+
+test "each row keeps the style of its part" {
+    let t = Styled.of("plain ", .Text)
+    t.push("code here", plain(.Code))
+    let rows = t.wrap(10)
+    assert rows.len() == 2 && rows[0].text() == "plain code" && rows[1] == Styled.of("here", .Code)
+    let seen: Vec<Style> = []
+    rows[0].parts { _, s => seen.push(s) }
+    assert seen == [plain(.Text), plain(.Code)]
+}

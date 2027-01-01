@@ -1,0 +1,411 @@
+/// Where the formulas of a reply are. Agrees with the LaTeX extensions in Pi's markdown.js.
+/// They are taken out before the Markdown is read, since `_` and `*` mean other things in them,
+/// and a letter that no text has stands in their place.
+namespace reading
+
+const INLINE: u32 = 0x100000
+const DISPLAY: u32 = 0x108000
+const MOST: u64 = 0x7000
+
+/// A formula by itself. None in `rows` if it cannot be shown, or is still being written.
+/// `tex` is what it says, once it is whole.
+@derive(Eq)
+struct Display { raw: str, rows: Option<Vec<str>>, tex: str }
+
+/// What the first row of a formula links to, so that the client finds it: this and what it
+/// says. The row after its last is none: it only shows what stands beside the others.
+pub const FORMULA: str = "\u{1}tex:"
+pub const FORMULA_END: str = "\u{1}end"
+
+fn stand_in(kind: u32, i: u64) -> str { std.text.from_scalar(kind + i.to_u32()) }
+
+fn has_stand_in(s: str) -> bool { label.any(s, { c => c >= INLINE }) }
+
+fn is_escaped(s: str, at: u64) -> bool {
+    let n: u64 = 0
+    while n < at && s.byte(at - n - 1) == '\\' { n += 1 }
+    n % 2 == 1
+}
+
+fn closing(s: str, mark: str, from: u64) -> Option<u64> {
+    let at = from
+    while at < s.len() {
+        let n = (try std.text.find(s[at..], mark)).ok()? + at
+        if !is_escaped(s, n) { return .Some(n) }
+        at = n + mark.len()
+    }
+    .None
+}
+
+/// Whether a dollar without its end begins a formula that is still being written.
+fn like_math(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) == '\\' && i + 1 < s.len() && std.text.is_ascii_alpha(s.byte(i + 1)) { return true } }
+    for c in ["_", "^", "=", "+", "*", "/", "<", ">", "(", ")", "[", "]", "|", "±", "≤", "≥", "≠", "≈", "∈", "→", "⇒", "∞", "∫", "∑", "√", "-"] { if s.contains(c) { return true } }
+    false
+}
+
+/// `$HOME/$USER` names two variables.
+fn is_variable(s: str) -> bool {
+    if s.is_empty() || !(s.byte(0) >= 'A' && s.byte(0) <= 'Z' || s.byte(0) == '_') { return false }
+    let at: u64 = 0
+    while at < s.len() && (s.byte(at) >= 'A' && s.byte(at) <= 'Z' || s.byte(at) == '_' || std.text.is_ascii_digit(s.byte(at))) { at += 1 }
+    if at == s.len() { return true }
+    // One sign may follow.
+    let c = std.text.decode_char(s, at)
+    at + c.len == s.len() && !label.is_space(c.c) && !(c.c < 128 && std.text.is_ascii_alnum(c.c.to_u8()))
+}
+
+fn blank_at(s: str, at: u64) -> bool { at < s.len() && label.is_space(std.text.decode_char(s, at).c) }
+
+/// The formula that starts there: where it ends, and what shows it.
+fn inline_formula(s: str, at: u64) -> Option<(u64, str)> {
+    let rest = s[at..].clone()
+    let (open, close) = if rest.starts_with("$$$$") { ("$$$$", "$$$$") } else if rest.starts_with("\\(") { ("\\(", "\\)") } else if rest.starts_with("\\[") { ("\\[", "\\]") } else if rest.starts_with("$$") && !blank_at(rest, 1) { ("$$", "$$") } else { return .None }
+    let .Some(end) = closing(rest, close, open.len()) else {
+        let inner = rest[open.len()..].clone()
+        let going = open.starts_with("\\") || (!(!inner.is_empty() && std.text.is_ascii_digit(inner.byte(0))) && !inner.contains("\n") && like_math(inner))
+        return if going { .Some((s.len(), rest)) } else { .None }
+    }
+    let text = rest[open.len()..end].clone()
+    let after = rest[end + close.len()..].clone()
+    if open == "$$" {
+        let next = if after.is_empty() { 0u8 } else { after.byte(0) }
+        if label.trim(text).len() < text.len() && blank_at(text, std.text.char_start_before(text, text.len())) { return .None }
+        if std.text.is_ascii_digit(next) || text.contains("`") || (is_variable(text) && (std.text.is_ascii_alpha(next) || next == '_')) { return .None }
+    }
+    if text.is_empty() || text.contains("\n") { return .None }
+    let to = end + close.len()
+    .Some((at + to, formula.render(text, false) ?? rest[..to].clone()))
+}
+
+/// What Markdown reads as one there, so that a dollar in it is only a dollar.
+fn solid_end(s: str, at: u64) -> u64 {
+    let c = s.byte(at)
+    if c == '\\' { return std.num.min(at + 1 + (if at + 1 < s.len() { std.text.decode_char(s, at + 1).len } else { 0 }), s.len()) }
+    if c == '`' {
+        let n = at
+        while n < s.len() && s.byte(n) == '`' { n += 1 }
+        let ticks = s[at..n].clone()
+        let from = n
+        while (try std.text.find(s[from..], ticks)).ok() is .Some(i) {
+            let end = from + i + ticks.len()
+            if (end == s.len() || s.byte(end) != '`') && s.byte(from + i - 1) != '`' { return end }
+            from = end
+            while from < s.len() && s.byte(from) == '`' { from += 1 }
+        }
+        return n
+    }
+    let rest = s[at..].clone()
+    if c == '<' && at + 1 < s.len() && is_markup(s, at) && (std.text.is_ascii_alpha(s.byte(at + 1)) || s.byte(at + 1) == '/' || s.byte(at + 1) == '!') {
+        return match try std.text.find(rest, ">") { .Ok(n) => at + n + 1, .Err(_) => at + 1 }
+    }
+    // An address in brackets can have spaces.
+    if rest.starts_with("](<") { return match try std.text.find(rest, ">") { .Ok(n) => at + n + 1, .Err(_) => at + 1 } }
+    let address = c == 'h' && (rest.starts_with("http://") || rest.starts_with("https://")) || c == 'w' && rest.starts_with("www.")
+    if (address && (at == 0 || !std.text.is_ascii_alnum(s.byte(at - 1)))) || rest.starts_with("](") {
+        let end = at
+        while end < s.len() && !std.text.is_ascii_space(s.byte(end)) && !(!address && s.byte(end) == ')') { end += 1 }
+        return std.num.max(end, at + 1)
+    }
+    at + 1
+}
+
+/// A paragraph with a letter for each formula, and for each letter what was written and what
+/// is shown.
+fn without_formulas(s: str) -> (str, Vec<(str, str)>) {
+    let found: Vec<(str, str)> = []
+    if !(s.contains("$$") || s.contains("\\(") || s.contains("\\[")) || has_stand_in(s) { return (s.clone(), found) }
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let c = s.byte(at)
+        if (c == 36 || c == '\\') && found.len() < MOST {
+            if inline_formula(s, at) is .Some(f) {
+                out.push(stand_in(INLINE, found.len()))
+                found.push((s[at..f.0].clone(), f.1))
+                at = f.0
+                continue
+            }
+        }
+        let to = if c == '\\' || c == '`' || c == '<' || c == 'h' || c == 'w' || c == ']' { solid_end(s, at) } else { at + std.text.decode_char(s, at).len }
+        out.push(s[at..to])
+        at = to
+    }
+    (out, found)
+}
+
+/// Puts them back, `shown` as formulas, or else as they were written.
+fn with_formulas(s: str, found: Vec<(str, str)>, shown: bool) -> str {
+    if found.is_empty() || !has_stand_in(s) { return s.clone() }
+    let out = ""
+    for c in s.chars() { if c >= INLINE && (c - INLINE).to_u64() < found.len() {
+        let f = found[(c - INLINE).to_u64()].clone()
+        out.push(if shown { f.1 } else { f.0 })
+    } else { out.push_char(c) } }
+    out
+}
+
+/// What a line has before its text: quotes, and marks of lists.
+@derive(Copy)
+/// `lazy`: the line goes on with an item of a list without being indented.
+/// `column`: where the text of the item starts. `outer`: that of the first, where one line
+/// starts several.
+struct Margin { end: u64, quotes: u64, item: bool, spaces: u64, lazy: bool = false, column: u64 = 2, outer: u64 = 0 }
+
+fn margin(line: str) -> Margin {
+    let m = Margin { end: 0, quotes: 0, item: false, spaces: 0 }
+    loop {
+        let at = m.end
+        while at < line.len() && line.byte(at) == ' ' { at += 1 }
+        m.spaces = at - m.end
+        m.end = at
+        // So far behind its mark, it is code in the item.
+        if at == line.len() || (m.item && m.spaces >= 4) { return m }
+        let c = line.byte(at)
+        if c == '>' {
+            m.quotes += 1
+            m.end += 1
+            if m.end < line.len() && line.byte(m.end) == ' ' { m.end += 1 }
+            continue
+        }
+        let to = at
+        while to < line.len() && std.text.is_ascii_digit(line.byte(to)) { to += 1 }
+        let mark = if to > at { to < line.len() && (line.byte(to) == '.' || line.byte(to) == ')') } else { c == '-' || c == '*' || c == '+' }
+        if !mark || to + 1 >= line.len() || line.byte(to + 1) != ' ' { return m }
+        m.end = to + 1
+        if !m.item { m.outer = m.end + 1 }
+        m.item = true
+    }
+}
+
+fn is_delimiter_row(line: str) -> bool {
+    let t = label.trim(line)
+    if t.is_empty() || !t.contains("-") || line.starts_with("    ") { return false }
+    if t.starts_with("|") { t = t[1..].clone() }
+    if t.ends_with("|") { t = t[..t.len() - 1].clone() }
+    for cell in t.split("|") {
+        let c = label.trim(cell)
+        if c.starts_with(":") { c = c[1..].clone() }
+        if c.ends_with(":") { c = c[..c.len() - 1].clone() }
+        if c.is_empty() || c != std.text.repeat("-", c.len()) { return false }
+    }
+    true
+}
+
+/// A formula never has a table in it: its end is missing then.
+fn has_table(s: str) -> bool {
+    let before = ""
+    let first = true
+    for line in s.split("\n") {
+        if !first && (line.contains("|") || before.contains("|")) && is_delimiter_row(line) { return true }
+        before = line.clone()
+        first = false
+    }
+    false
+}
+
+/// The text of the lines from `i` up to `to` that belong to what the first is in.
+fn within_margin(lines: Vec<str>, i: u64, to: u64, m: Margin) -> Vec<str> {
+    let out: Vec<str> = [lines[i][m.end..].clone()]
+    for n in i + 1..to {
+        let line = lines[n].clone()
+        let own = margin(line)
+        if m.quotes > 0 && own.quotes < m.quotes { break }
+        let lead = line.len() - label.trim_start(line).len()
+        // Without a blank line before it, a line goes on with an item also from the edge.
+        if m.item && !label.is_blank(line) && ((lead < m.column && label.is_blank(lines[n - 1])) || (lead < 2 && (own.item || own.quotes > m.quotes || starts_block(line[lead..])))) { break }
+        if m.lazy && (own.item || (lead < 4 && is_heading(line[lead..])) || (!label.is_blank(line) && lead < 2 && label.is_blank(lines[n - 1]))) { break }
+        // Code and tables are parts of their own, whatever is around them.
+        if !m.item && m.quotes == 0 && n + 1 < lines.len() && (line.contains("|") || lines[n + 1].contains("|")) && is_delimiter_row(lines[n + 1]) { break }
+        if !m.item && m.quotes == 0 && lead < 4 && (line[lead..].starts_with("```") || line[lead..].starts_with("~~~")) { break }
+        if !m.item && m.quotes == 0 && lead >= 4 && !label.is_blank(line) && label.is_blank(lines[n - 1]) { break }
+        // In a quote its marks go, in a list its indentation.
+        let start: u64 = 0
+        let quotes = m.quotes
+        while quotes > 0 && start < line.len() {
+            if line.byte(start) == '>' { quotes -= 1 }
+            start += 1
+        }
+        let most = if m.quotes > 0 { 1 } else { m.end }
+        while most > 0 && start < line.len() && line.byte(start) == ' ' {
+            start += 1
+            most -= 1
+        }
+        out.push(line[start..].clone())
+    }
+    out
+}
+
+/// The formula that starts with these lines, and how many it takes.
+fn display_formula(lines: Vec<str>) -> Option<(Display, u64)> {
+    let first = lines[0].clone()
+    let close = if first.starts_with("$$$$") { "$$$$" } else if first.starts_with("\\[") { "\\]" } else { return .None }
+    let body = ""
+    for n in 0..lines.len() {
+        let line = if n == 0 { first[2..].clone() } else { lines[n].clone() }
+        if n > 0 { body.push("\n") }
+        let from: u64 = 0
+        while (try std.text.find(line[from..], close)).ok() is .Some(i) {
+            let end = from + i
+            if label.is_blank(line[end + 2..]) {
+                body.push(line[..end])
+                let text = label.trim(body)
+                if text.is_empty() || has_table(body) { return .None }
+                return .Some((Display { raw: "${first[..2]}$body$close", rows: match formula.render(text, true) { .Some(s) => .Some(rows_in(s)), .None => .None }, tex: text }, n + 1))
+            }
+            from = end + 1
+        }
+        body.push(line)
+    }
+    // Its end has not been written yet.
+    if label.is_blank(body) || has_table(body) || (close == "$$$$" && !like_math(body)) { return .None }
+    // Blank lines after it still part what follows.
+    let taken = lines.len()
+    while taken > 1 && label.is_blank(lines[taken - 1]) { taken -= 1 }
+    .Some((Display { raw: "${first[..2]}$body", rows: .None, tex: "" }, taken))
+}
+
+fn rows_in(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in s.split("\n") { out.push(l.clone()) }
+    out
+}
+
+/// What ends an item where it stands left of its text.
+fn starts_block(text: str) -> bool { opens_fence(text) || is_heading(text) || is_across(text) }
+
+fn opens_fence(text: str) -> bool { (text.starts_with("```") && !label.trim_marks(text, "`").contains("`")) || text.starts_with("~~~") }
+
+fn fence_of(text: str) -> str {
+    let n: u64 = 0
+    while n < text.len() && text.byte(n) == text.byte(0) { n += 1 }
+    text[..n].clone()
+}
+
+/// A code block that is open: its marks, and what they stand in.
+/// `edge`: a line that starts before that is out of the item.
+struct Fence { marks: str, quotes: u64, edge: u64 }
+
+/// `within`: where the text of the list starts that it may stand in, and of the one around it.
+fn Fence.of(m: Margin, text: str, within: (u64, u64)) -> Fence { Fence { marks: fence_of(text), quotes: m.quotes, edge: if m.item { m.end } else if m.spaces >= within.0 { within.0 } else if m.spaces >= within.1 { within.1 } else { 0 } } }
+
+/// `Left`: the quote or the item of the list that it stands in has ended, and the code with it.
+@derive(Copy, Eq)
+enum Inside { Goes, Ends, Left }
+
+/// In code a list mark is only a letter, and marks that stand further in are a part of it.
+fn Fence.at(f: Fence, line: str) -> Inside {
+    let m = margin(line)
+    if m.quotes < f.quotes { return .Left }
+    if f.quotes == 0 && !label.is_blank(line) && indentation(line) < f.edge { return .Left }
+    let text = line[m.end..].clone()
+    if !m.item && m.quotes == f.quotes && m.spaces < f.edge + 4 && text.starts_with(f.marks) && label.trim(text.replace(f.marks[..1], "")).is_empty() { .Ends } else { .Goes }
+}
+
+/// A tab goes to the next fourth column.
+fn indentation(line: str) -> u64 {
+    let n: u64 = 0
+    for c in line.chars() { if c == ' ' { n += 1 } else if c == '\t' { n = n / 4 * 4 + 4 } else { return n } }
+    n
+}
+
+/// The next line that ends with a mark. Kept, so that a long reply is gone through once and not
+/// for every formula.
+struct Ahead { dollars: u64, bracket: u64 }
+
+/// Behind the last line that the formula in line `i` can have: all, if its end is not there yet.
+fn Ahead.end(mut x: Ahead, lines: Vec<str>, i: u64, text: str) -> u64 {
+    let dollars = text.starts_with("$$$$")
+    let mark = if dollars { "$$$$" } else { "\\]" }
+    if label.trim(text[2..]).ends_with(mark) { return i + 1 }
+    let n = std.num.max(if dollars { x.dollars } else { x.bracket }, i + 1)
+    while n < lines.len() && !label.trim(lines[n]).ends_with(mark) { n += 1 }
+    if dollars { x.dollars = n } else { x.bracket = n }
+    std.num.min(n + 1, lines.len())
+}
+
+/// Whether the paragraph from there on ends with the line that makes it a heading.
+fn heading_below(lines: Vec<str>, i: u64) -> bool {
+    for n in i..lines.len() {
+        if label.is_blank(lines[n]) { return false }
+        let text = label.trim_start(lines[n].replace(">", ""))
+        if !text.is_empty() && is_underline(text) { return true }
+    }
+    false
+}
+
+/// The reply with a line for each formula that stands by itself, and these.
+fn without_displays(src: str) -> (str, Vec<Display>) {
+    let found: Vec<Display> = []
+    if !(src.contains("$$$$") || src.contains("\\[")) || has_stand_in(src) { return (src.clone(), found) }
+    let lines = rows_in(src)
+    let out: Vec<str> = []
+    // The marks of the code block that is open, and whether a list is.
+    let fence: Option<Fence> = .None
+    let listed = false
+    let column: u64 = 2
+    let outer: u64 = 0
+    let coded = false
+    // The line before is a formula, or has opened one at its end.
+    let made = false
+    let opened = false
+    let hopeless = false
+    let last_end: u64 = 0
+    for n in 0..lines.len() { if label.trim(lines[n]).ends_with("$$$$") { last_end = n } }
+    let ahead = Ahead { dollars: 0, bracket: 0 }
+    let i: u64 = 0
+    while i < lines.len() {
+        let m = margin(lines[i])
+        let text = lines[i][m.end..].clone()
+        if fence is .Some(x) && x.at(lines[i]) == .Left { fence = .None }
+        // A line at the edge after a blank one is out of the list.
+        let after_blank = i == 0 || label.is_blank(lines[i - 1])
+        if fence.is_none() && !m.item && !text.is_empty() && m.spaces == 0 && (after_blank || coded) { listed = false }
+        // Code right behind the mark of an item starts no paragraph that a line could go on with.
+        coded = fence.is_none() && m.item && m.spaces >= 4
+        // So far in, it is code, or goes on with a paragraph.
+        if m.item && !listed && indentation(lines[i]) >= 4 {
+            out.push(lines[i].clone())
+            i += 1
+            continue
+        }
+        if fence.is_none() && m.item {
+            column = if listed { std.num.min(column, m.end) } else { m.end }
+            outer = if listed { std.num.min(outer, m.outer) } else { m.outer }
+        }
+        if fence is .Some(x) {
+            if x.at(lines[i]) == .Ends { fence = .None }
+        } else if opens_fence(text) && (m.spaces < 4 || (listed && !m.item)) {
+            fence = .Some(Fence.of(m, text, if listed { (column, outer) } else { (0, 0) }))
+        } else if (m.spaces < 4 || (listed && !m.item && !(after_blank && m.spaces >= column + 4))) && found.len() < MOST && (text.starts_with("\\[") || (text.starts_with("$$$$") && !hopeless && !(opened && label.trim(text) == "$$$$"))) {
+            // Where no end comes any more, all that is left is one, or no line of it is.
+            if text.starts_with("$$$$") && i > last_end && !like_math(std.text.join(lines[i..].to_vec(), "\n")) { hopeless = true }
+            let within = Margin { column, item: m.item || (listed && m.spaces >= std.num.min(column, if i > 0 && !label.is_blank(lines[i - 1]) { 2 } else { column })), lazy: listed && !m.item && m.spaces < 2, ..m }
+            if display_formula(within_margin(lines, i, ahead.end(lines, i, text), within)) is .Some(f) {
+                out.push("${lines[i][..m.end]}${stand_in(DISPLAY, found.len())}")
+                let start = i
+                i += f.1
+                // The letter that stands in for it is no text of a heading.
+                made = after_blank || made || margin(lines[start - 1]).quotes < m.quotes
+                if !within.item && made && heading_below(lines, i) { out.push(std.text.repeat(">", m.quotes)) }
+                found.push(f.0)
+                listed = listed || m.item
+                continue
+            }
+        }
+        made = false
+        opened = (m.item || (listed && m.spaces >= 2)) && !label.is_blank(text) && (if opened { label.trim(text) != "$$$$" } else { !text.starts_with("$$$$") && label.trim(text).ends_with("$$$$") })
+        listed = listed || m.item
+        out.push(lines[i].clone())
+        i += 1
+    }
+    (std.text.join(out, "\n"), found)
+}
+
+/// Which formula a line stands for.
+fn display_at(line: str) -> Option<u64> {
+    let t = label.trim(line)
+    if t.is_empty() { return .None }
+    let c = std.text.decode_char(t, 0)
+    if c.len == t.len() && c.c >= DISPLAY { .Some((c.c - DISPLAY).to_u64()) } else { .None }
+}

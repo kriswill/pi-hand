@@ -1,6 +1,6 @@
 // Pi asks whether to trust a folder only in its own terminal. In RPC mode it goes on
-// without the folder's resources and says nothing. So our client asks first, under the
-// same conditions, on its own screen: tui/trust-dialog.ts.
+// without the folder's resources and says nothing. So our clients ask first, under the
+// same conditions, on their own screen: tui/trust-dialog.ts and blood/client/trust.blood.
 import { closeSync, openSync, readSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, sep } from "node:path";

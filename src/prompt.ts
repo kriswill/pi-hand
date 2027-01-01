@@ -38,16 +38,28 @@ type ContextHints = {
 export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
   return options.forceSystemPrompt !== undefined;
 }
+// Both clients show them: the next one as pictures where the terminal can.
+export const formulaHint = String.raw`Your replies show LaTeX: $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code.`;
+// The same for the next client, which shows color. The names are shades of its theme when it
+// draws, so this text stays the same when the theme changes. Chosen by dev/color-note.ts: with
+// Bash at hand a model skips a mere rule, and follows the reason.
+export const colorHint = String.raw`The user reads formulas by color: $$\textcolor{cyan}{E} = \textcolor{orange}{m} \textcolor{purple}{c}^2$$ by itself is set as a display formula, $\textcolor{cyan}{E}$ within text. So wrap each symbol in \textcolor, always the same color for the same symbol, in every formula and sentence of the reply. If colors run out, leave the rest plain. Not inside code. Colors, in shades of the user's theme: red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown, gray.`;
+// Older sessions have none of it.
+export type Formulas = "none" | "plain" | "color";
 const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";
 function base(
   standalone: boolean,
   dev: boolean,
   reload: boolean,
   ask: boolean,
+  formulas: Formulas = "plain",
 ) {
   let text = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
   if (ask) {
     text += "\n" + askHint + "\n" + showHint;
+    if (formulas !== "none") {
+      text += "\n" + (formulas === "color" ? colorHint : formulaHint);
+    }
   }
   if (dev) {
     text +=
@@ -179,6 +191,7 @@ export function composePrompt(
     canReload: () => boolean;
     extra?: string;
     questions?: boolean;
+    formulas?: Formulas;
     context: () => ContextHints | undefined;
   },
 ) {
@@ -195,6 +208,7 @@ export function composePrompt(
         profile.dev,
         reload,
         profile.questions === true && selected(),
+        profile.formulas,
       ) +
       (reload && profile.extra ? "\n" + profile.extra : "") +
       (features ? contextHints(features, profile.requestGuide === true) : "");
@@ -239,6 +253,9 @@ export function promptHints(profile: Profile, ctx: ExtensionContext) {
 export const driverHint =
   'Development UI: Bash pi-hand:drive {"start":true} opens a disposable offline child. Use {"present":true} instead to show the user a live walkthrough. Use {"note":{"text":"Short explanation","target":"visible label"}} for a caption; add "at":"bottom-right" for a corner bubble. Clears on next action. During a presentation ask for explicit feedback via {"ask":{"text":"Which layout?","choices":["First","Second"]}} or omit choices for free text. Use {"screenshot":"presentation"} for the visible composed preview, or {"screenshot":"question"} for the last blank feedback form after ask, without user input. One JSON action per call: {"submit":"hello"}, {"type":"/"}, {"key":"Enter"}, {"wait":"text"}, {"click":"label"}, {"observe":true}, {"screenshot":true}, {"stop":true}. See docs/DEVELOPMENT.md. Synthetic data only.';
 
+export const ttyHint = String.raw`Terminal programs: Bash pi-hand:tty {"do":"start","command":["top"],"cols":90,"rows":24} runs one in a real terminal without a window and answers its screen. Then one JSON request per call: {"do":"type","text":"hello\n"}, {"do":"keys","keys":["ctrl+c","Enter"]}, {"do":"mouse","col":4,"row":2}, {"do":"wait","text":"ready"}, {"do":"screen"}, {"do":"resize","cols":60,"rows":20}, {"do":"photo"} for a picture of it, {"do":"cells"} for colours, {"do":"pictures"}, {"do":"copied"}, {"do":"leave"} until it ends, {"do":"stop"}. Use it to test the client you build here.`;
+export const developmentHint = `${driverHint}\n${ttyHint}`;
+
 // Generate --hand-pictx variants with the same formatter as composePrompt.
 function accessHints() {
   const hints = new Set<string>();
@@ -276,13 +293,20 @@ function accessHints() {
 function generatedPreambles() {
   // Every standalone client can be guided: installed, or a checkout with or
   // without its driver. pi --hand never is, but it must recognize the others.
-  const clients = [true, false].flatMap((ask) => {
-    const live = base(true, true, true, ask);
+  const texts = [
+    { ask: true, formulas: "color" },
+    { ask: true, formulas: "plain" },
+    { ask: true, formulas: "none" },
+    { ask: false, formulas: "none" },
+  ] as const;
+  const clients = texts.flatMap(({ ask, formulas }) => {
+    const live = base(true, true, true, ask, formulas);
     return [
-      base(true, false, false, ask),
-      base(true, true, false, ask),
+      base(true, false, false, ask, formulas),
+      base(true, true, false, ask, formulas),
       live,
       live + "\n" + driverHint,
+      live + "\n" + developmentHint,
     ];
   });
   const guided = new Map(

@@ -1,0 +1,694 @@
+namespace client
+
+/// A terminal that takes pictures, and says how large its cells are.
+fn drawing() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    a.maths = true
+    a.copies_pictures = true
+    a
+}
+
+/// What the helper does with all that was asked for, and how many formulas that were.
+fn draw_wanted(mut a: App) -> u64 {
+    let n: u64 = 0
+    for ask in std.mem.take(mut a.asks) {
+        if ask is .DrawMaths { key, same, tex, ink, room } {
+            n += 1
+            let _ = update(mut a, .Drawn { picture: draw_maths(key, same, tex, ink, room) })
+        }
+    }
+    n
+}
+
+/// Until nothing is left to draw. More than a few rounds would never end.
+fn shown_at(mut a: App, w: u16, h: u16) -> (str, u64) {
+    let n: u64 = 0
+    for _ in 0..5 {
+        let _ = seen_at(mut a, w, h)
+        want_pictures(mut a)
+        let more = draw_wanted(mut a)
+        n += more
+        if more == 0 { return (seen_at(mut a, w, h), n) }
+    }
+    assert false
+    ("", n)
+}
+
+/// Every picture is on the screen over rows that are empty there.
+fn over_nothing(a: App, seen: str) -> bool {
+    let rows = seen.lines().map { l => l.clone() }
+    for s in a.sent {
+        let .Some(at) = s.at else { continue }
+        let .Some(p) = a.pictures.find({ p => p.key == s.key }) else { return false }
+        for n in 0..at.rows {
+            let row = rows[at.line - 1 + n]
+            let from = byte_at(row, at.column - 1)
+            let end = byte_at(row, at.column - 1 + p.columns)
+            if !label.is_blank(row[from..end]) { return false }
+        }
+    }
+    true
+}
+
+test "a formula by itself is text until its picture is there" {
+    let a = drawing()?
+    say(mut a, "assistant", "before\n\n$$$$\\frac{a}{b}$$$$\n\nafter")?
+    assert seen_at(mut a, 60, 20).contains("─")
+    let (seen, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && !a.units.any({ u => u.sheet.rows.any { r => r.text().trim_end().ends_with("─") && !r.text().contains("├") } }) && seen.contains("copy ⧉") && !seen.contains("latex ⧉") && seen.contains("after")
+    place_pictures(mut a)
+    assert a.sent.len() == 1 && a.sent[0].at.is_some() && over_nothing(a, seen)
+    a.copies_pictures = false
+    a.chat.changed = 0
+    assert seen_at(mut a, 60, 20).contains("copy ⧉")
+}
+
+test "the same formula with less room in a list is drawn once for each" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$\n\n- one\n\n  $$$$x^2$$$$\n\n> $$$$x^2$$$$\n\n$$$$x^2$$$$")?
+    let (seen, drawn) = shown_at(mut a, 60, 40)
+    assert drawn == 2
+    for _ in 0..3 { place_pictures(mut a) }
+    assert a.sent.len() == 4 && a.sent.all({ s => s.at.is_some() }) && over_nothing(a, seen)
+    want_pictures(mut a)
+    assert a.asks.is_empty()
+}
+
+test "a formula stays while the window changes, and is drawn smaller where it has to be" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$a+b+c+d+e+f+g+h+i+j+k$$$$\n\nafter")?
+    let (seen, _) = shown_at(mut a, 80, 20)
+    place_pictures(mut a)
+    assert over_nothing(a, seen)
+    let wide = a.pictures[0].columns
+    // Not a moment as text.
+    let _ = seen_at(mut a, 70, 20)
+    assert a.units.any { u => u.maths.any { m => m.picture.is_some() } }
+    want_pictures(mut a)
+    assert a.pictures.len() == 1
+    let less_room = (wide * 4 / 5 + 5).to_u16()
+    let (seen, _) = shown_at(mut a, less_room, 20)
+    a.for_terminal.clear()
+    place_pictures(mut a)
+    assert a.pictures.len() == 1 && a.pictures[0].columns < wide && a.sent.len() == 1 && over_nothing(a, seen)
+    // It is another file, so the terminal needs it.
+    assert std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=t,f=100")
+    // Too small to read: text again.
+    let (_, _) = shown_at(mut a, 20, 20)
+    place_pictures(mut a)
+    assert !a.shows_pictures()
+}
+
+test "a formula is drawn once it has been written, and stays when the reply lands" {
+    let a = drawing()?
+    let whole = "so\n\n$$$$\\frac{a}{b}$$$$\n\nand more"
+    let drawn: u64 = 0
+    for i in 0..whole.len() {
+        feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":${std.json.encode<str>(whole[i..i + 1])}}}")?
+        let (seen, n) = shown_at(mut a, 60, 20)
+        drawn += n
+        place_pictures(mut a)
+        assert over_nothing(a, seen)
+    }
+    assert drawn == 1 && a.shows_pictures()
+    say(mut a, "assistant", whole)?
+    let (seen, again) = shown_at(mut a, 60, 20)
+    a.for_terminal.clear()
+    place_pictures(mut a)
+    assert again == 0 && a.shows_pictures() && over_nothing(a, seen) && !std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=t")
+}
+
+test "a formula follows the colours of the theme" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 60, 20)
+    a.look.mode = .Light
+    a.recolor()
+    let (_, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && a.pictures.len() == 1
+    a.recolor()
+    assert shown_at(mut a, 60, 20).1 == 0
+}
+
+test "an unfinished reply is laid out again only when something changed" {
+    let a = drawing()?
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"\\n$$$$x^2$$$$\\n\\nmore\"}}")?
+    let _ = seen_at(mut a, 60, 20)
+    let at = a.pictures_at
+    assert a.live_laid is .Some(l) && l.pictures == at
+    let (seen, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && a.pictures_at > at && seen.contains("copy ⧉")
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\" words\"}}")?
+    assert seen_at(mut a, 60, 20).contains("more words")
+    assert !seen_at(mut a, 60, 20).contains("more words more")
+}
+
+test "formulas are cut at both ends of the history" {
+    let a = drawing()?
+    for i in 0..12u64 { say(mut a, "assistant", "reply $i\n\n$$$$\\frac{\\frac{a}{b}}{\\frac{c}{$i}}$$$$\n\n- in a list\n\n  $$$$\\sum_{i=1}^{$i} i$$$$")? }
+    let _ = shown_at(mut a, 60, 20)
+    let cut = false
+    for _ in 0..a.list.total_rows() {
+        a.list.scroll_by(-1, a.rows)
+        let seen = seen_at(mut a, 60, 20)
+        for _ in 0..4 { place_pictures(mut a) }
+        assert over_nothing(a, seen)
+        if a.sent.any({ s => s.at is .Some(at) && at.skip > 0 }) { cut = true }
+        assert a.sent.all { s => s.at is .None || (s.at is .Some(at) && at.line - 1 + at.rows <= a.rows.to_u64()) }
+    }
+    assert cut
+}
+
+test "the buttons of a formula and of a picture ask for the right thing" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let _ = shown_at(mut a, 60, 40)
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: "QUJD", cells: [] } })
+    assert seen_at(mut a, 60, 40).contains("image ⧉")
+    for unit in 0..a.units.len() {
+        for source in 0..a.units[unit].sheet.sources.len() {
+            let kind = a.units[unit].sheet.sources[source].kind
+            a.asks.clear()
+            copy_source(mut a, unit, source)
+            if kind == .Formula {
+                assert a.asks.is_empty() && a.menu.mode == .Popup
+                continue
+            }
+            assert a.asks.len() == 1 && match a.asks[0] {
+                .Copy { .. } => kind == .Markdown
+                .CopyImage { data, to, .. } => to.is_empty() && kind == .Image && data == "AAAA"
+                _ => false
+            }
+        }
+    }
+}
+
+/// The unit and the source of the only formula.
+fn formula_button(a: App) -> (u64, u64) {
+    for u in 0..a.units.len() { if a.units[u].sheet.sources.find_index({ s => s.kind == .Formula }) is .Some(s) { return (u, s) } }
+    assert false
+    (0, 0)
+}
+
+test "the popup of a formula leaves the draft alone" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 60, 40)
+    type_all(mut a, "half a thought")
+    let (unit, source) = formula_button(a)
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let seen = seen_at(mut a, 60, 40)
+    assert seen.contains("Copy formula as") && seen.contains("❯ LaTeX") && seen.contains("PNG dark") && seen.contains("half a thought")
+    // The arrows and Enter are for it.
+    let _ = tap(mut a, terminal.KEY_UP)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { tex, form: .Dark, to: "", .. } && tex == "x^2"
+    copy_answered(mut a, true, "")
+    assert seen_at(mut a, 60, 40).contains("✓ Copied PNG dark") && !a.menu.active() && a.editor.text() == "half a thought"
+    a.asks.clear()
+    // Escape, Ctrl+C, typing and the same button close it.
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert !a.menu.active() && a.formula.is_none() && a.editor.text() == "half a thought"
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let _ = on_event(mut a, .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert !a.menu.active() && a.editor.text() == "half a thought"
+    let _ = update(mut a, .CopyUnit { unit, source })
+    type_all(mut a, "s")
+    assert !a.menu.active() && a.editor.text() == "half a thoughts"
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let _ = update(mut a, .CopyUnit { unit, source })
+    assert !a.menu.active() && a.asks.is_empty()
+    // A click anywhere on a row takes it.
+    for column in [0u16, 4, 12, 59] {
+        let _ = update(mut a, .CopyUnit { unit, source })
+        let t = tui.TestApp.new<Msg>(60, 40)
+        t.draw { mut v => draw(mut a, mut v) }
+        let row: u16 = 0
+        while row < 39 && !t.row(row.to_u64()).contains("PNG light") { row += 1 }
+        let .Some(at) = t.click(column, row) else { assert false; return }
+        let _ = update(mut a, t.rt.view.msgs[at.to_u64()].clone())
+        assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Light, .. }
+        a.asks.clear()
+    }
+    for (item, form) in [(1u64, Form.Svg), (2, .Light), (3, .Dark)].to_vec() {
+        let _ = update(mut a, .CopyUnit { unit, source })
+        let _ = update(mut a, .Picked { item })
+        assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: f, .. } && f == form
+        a.asks.clear()
+    }
+}
+
+test "a formula is copied from /copy, over SSH and during a question" {
+    let a = drawing()?
+    a.copies_pictures = false
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 60, 40)
+    run(mut a, "/copy")
+    type_all(mut a, "svg")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.menu.mode == .Popup && a.editor.is_empty() && !seen_at(mut a, 60, 40).contains("PNG")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text == "x^2"
+    a.asks.clear()
+    // Nobody would see the popup now.
+    confirm(mut a, "Sure?", 60_000)?
+    let (unit, source) = formula_button(a)
+    let _ = update(mut a, .CopyUnit { unit, source })
+    assert !a.menu.active() && a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text == "x^2"
+}
+
+test "a copied picture of a formula has a ground and a margin" {
+    for dark in [false, true] {
+        let .Some(file) = maths_file("\\frac{a}{b}", dark) else { assert false; return }
+        let whole = image.decode(file, caps())?
+        let ground: u8 = if dark { 30 } else { 255 }
+        let inked = false
+        for y in 0..whole.h.to_u64() {
+            for x in 0..whole.w.to_u64() {
+                let at = (y * whole.w.to_u64() + x) * 4
+                assert whole.pixels[at + 3] == 255
+                if whole.pixels[at] == ground { continue }
+                inked = true
+                assert x >= MARGIN && y >= MARGIN && x < whole.w.to_u64() - MARGIN && y < whole.h.to_u64() - MARGIN
+            }
+        }
+        assert inked
+    }
+}
+
+test "the popup closes when it would not be seen" {
+    for what in 0..3u64 {
+        let a = drawing()?
+        say(mut a, "assistant", "$$$$x^2$$$$")?
+        let _ = shown_at(mut a, 60, 40)
+        let (unit, source) = formula_button(a)
+        let _ = update(mut a, .CopyUnit { unit, source })
+        let _ = seen_at(mut a, 60, 40)
+        assert a.menu.mode == .Popup
+        if what == 0 { confirm(mut a, "Sure?", 60_000)? }
+        if what == 1 { a.chat.entries.clear(); a.chat.changed = 0; let _ = seen_at(mut a, 60, 40) }
+        let _ = seen_at(mut a, 60, if what == 2 { 8 } else { 40 })
+        assert !a.menu.active() && a.formula.is_none()
+        if what != 2 { continue }
+        // Too small to open it, too.
+        a.asks.clear()
+        let _ = update(mut a, .CopyUnit { unit, source })
+        assert !a.menu.active() && a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+    }
+}
+
+test "the popup follows its button when the reply is finished" {
+    let a = drawing()?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")?
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"$$$$x^2$$$$\\n\\nmore\"}}")?
+    let _ = shown_at(mut a, 60, 40)
+    let before = formula_button(a)
+    let _ = update(mut a, .CopyUnit { unit: before.0, source: before.1 })
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"$$$$x^2$$$$\\n\\nmore\"}],\"stopReason\":\"stop\"}}")?
+    let _ = shown_at(mut a, 60, 40)
+    let now = formula_button(a)
+    assert now != before && a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_REPEAT }, [])
+    assert a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert copy_on_its_way(a) is .Some(c) && (c.unit, c.source) == now
+    let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
+    let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
+    assert !a.menu.active()
+}
+
+fn unknown(mut a: App, said: str) { let _ = on_event(mut a, .Unknown(std.bytes.Span { off: 0, len: said.len().to_u32() }), std.bytes.of_str(said)) }
+
+fn ghostty(name: str) -> str { if name == "TERM_PROGRAM" { "ghostty" } else { "" } }
+
+test "where a console may drop pictures, formulas are text until the terminal answers" {
+    assert must_ask({ name => ghostty(name) }, true) && !must_ask({ name => ghostty(name) }, false) && !must_ask({ _ => "" }, true)
+    assert !must_ask({ name => if name == "PI_IMAGE_PROTOCOL" { "kitty" } else { "" } }, true)
+    let a = drawing()?
+    a.canvas.kitty = false
+    a.maths = false
+    a.wants_maths = true
+    a.pictures_answer = .Wanted
+    say(mut a, "assistant", "$$$$\\frac{a}{b}$$$$")?
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let (seen, drawn) = shown_at(mut a, 60, 40)
+    assert seen.contains("─") && !seen.contains("copy ⧉") && drawn == 0
+    let old = Drawn { key: 7, room: room(a), columns: 1, rows: 1, w: 1, h: 1, png: "", cells: [(1, 2)] }
+    let _ = update(mut a, .Drawn { picture: old.clone() })
+    // Nobody has been asked yet, so this is no answer.
+    unknown(mut a, "\x1b_Gi=7351;OK\x1b\\")
+    assert ask_pictures(mut a) && !ask_pictures(mut a) && std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=q,i=7351")
+    a.for_terminal.clear()
+    for other in ["\x1b_Gi=7351;ENOTSUP:no\x1b\\", "\x1b_Gi=8;OK\x1b\\", "\x1b_Gi=7351;O", ""] { unknown(mut a, other) }
+    assert !a.canvas.kitty && !a.maths && a.pictures.len() == 1
+    // The old console itself, and what is no such answer.
+    for other in ["\x1b[?61;6;7;21;22;23;24;28;32;42c", "\x1b[?61c", "\x1b[?62;22c\x1b[?61;6c", "\x1b[?997;1n", "\x1b[?c", "62;22c"] { assert !heard_pictures(mut a, std.bytes.of_str(other)) }
+    assert !a.canvas.kitty
+    // herdr while nobody looks, WezTerm, and with a key behind it.
+    for other in ["\x1b[?62;22c", "\x1b[?65;4;6;18;22c", "\x1b[?61;6c\x1b[?62cx"] { assert is_terminal(other) }
+    unknown(mut a, "\x1b_Gi=7351;OK\x1b\\")
+    assert a.canvas.kitty && a.pictures.is_empty()
+    // One that was still being made for before comes too late.
+    let _ = update(mut a, .Drawn { picture: old })
+    let (seen, drawn) = shown_at(mut a, 60, 40)
+    assert seen.contains("copy ⧉") && drawn == 1 && seen.contains("Loading picture") && a.editor.is_empty()
+    place_pictures(mut a)
+    assert a.sent.len() == 1
+}
+
+test "a terminal that only says who it is gets pictures" {
+    let a = drawing()?
+    a.canvas.kitty = false
+    a.maths = false
+    a.wants_maths = true
+    a.pictures_answer = .Wanted
+    assert ask_pictures(mut a)
+    let _ = on_event(mut a, .DeviceAttrs, std.bytes.of_str("\x1b[?61;6;7c"))
+    assert !a.canvas.kitty
+    let _ = on_event(mut a, .DeviceAttrs, std.bytes.of_str("\x1b[?62;22c"))
+    assert a.canvas.kitty && a.maths
+}
+
+test "a color by its name is a shade of the theme, and only there" {
+    let dark = theme.Palette.new(false, theme.TANGERINE, .None)
+    let .Some(shade) = dark.named("red") else { return assert false }
+    let red = shade.hex()
+    for (tex, becomes) in [("\\textcolor{red}{x}", "\\textcolor{$red}{x}"), ("{\\color { Red } x}", "{\\color{$red} x}"), ("red \\text{red}", "red \\text{red}"), ("a \\\\color{red}", "a \\\\color{red}"), ("\\textcolor{#123456}{é}", "\\textcolor{#123456}{é}"), ("\\color", "\\color"), ("\\color{red", "\\color{red"), ("\\", "\\")] {
+        assert tinted(tex, dark) == becomes
+    }
+    assert tinted("\\color{red}", dark) != tinted("\\color{red}", theme.Palette.new(true, theme.TANGERINE, .None))
+}
+
+test "a formula in color is drawn anew for another theme, and copied as it was written" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$\\textcolor{blue}{x}^2$$$$")?
+    let (_, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && a.pictures[0].rows > 0
+    let before = a.pictures[0].png.clone()
+    a.look.mode = .Light
+    a.recolor()
+    assert shown_at(mut a, 60, 20).1 == 1 && a.pictures[0].png != before
+    // Another highlight makes another blue, and leaves a plain formula as it is.
+    say(mut a, "assistant", "$$$$y$$$$")?
+    assert shown_at(mut a, 60, 30).1 == 1
+    a.look.accent = theme.Rgb { r: 55, g: 177, b: 92 }
+    a.recolor()
+    assert shown_at(mut a, 60, 30).1 == 1
+    assert a.units.any { u => u.sheet.sources.any { s => s.value == "\\textcolor{blue}{x}^2" } }
+}
+
+test "a copied formula in color can be read on its ground" {
+    let .Some(shade) = theme.Palette.new(true, theme.TANGERINE, .None).named("yellow") else { return assert false }
+    assert maths_svg("\\textcolor{yellow}{x}") is .Some(svg) && svg.contains(shade.hex()) && svg.contains("currentColor")
+    assert maths_file("\\textcolor{yellow}{x}", true).is_some() && maths_file("\\textcolor{yellow}{x}", true) != maths_file("x", true)
+}
+
+test "a symbol in a sentence has the color that it has in the formula" {
+    let a = drawing()?
+    say(mut a, "assistant", "**The gate $$\\textcolor{cyan}{f_t}$$ forgets**, $$\\textcolor{red}{x}$$ is new.\n\n| a |\n| --- |\n| $$\\textcolor{blue}{h}$$ |")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("The gate fₜ forgets, x is new.") && !label.any(seen, { c => c >= 0xf0000 && c < 0xf0100 })
+    let found: Vec<str> = []
+    for u in a.units { for r in u.sheet.rows { r.parts { s, style => if style.color_name() is .Some(name) { found.push("$name $s ${style.bold}") } } } }
+    assert found == ["cyan fₜ true", "red x false", "blue h false"]
+    let style = styled(a, ink.plain(.Text).colored(ink.named("cyan") ?? 0))
+    let .Some(shade) = a.palette.named("cyan") else { return assert false }
+    assert style.foreground == painted(shade)
+    a.mono = true
+    assert styled(a, ink.plain(.Text).colored(0)).foreground == ui.tokens.PackedColor.default()
+}
+
+/// Picks the dark PNG of the only formula.
+fn copy_dark(mut a: App) {
+    let (unit, source) = formula_button(a)
+    a.asks.clear()
+    copy_source(mut a, unit, source)
+    popped(mut a, 3)
+}
+
+/// herdr names the computers, and then each says the same.
+fn machines_answer(mut a: App, names: Vec<str>, said: str) {
+    let _ = update(mut a, .Machines { names: names.clone() })
+    let asked: Vec<str> = []
+    for ask in a.asks { if ask is .AskMachines { names: all } { asked = all.clone() } }
+    a.asks = a.asks.filter { x => !(x is .AskMachines { .. }) }
+    let _ = update(mut a, .Reached { names: asked.clone(), said: asked.map { _ => said.clone() } })
+    seen_by_user(mut a)
+}
+
+test "in herdr a picture goes to the computer that the user names, and there again" {
+    let a = drawing()?
+    a.herdr = "t1"
+    a.watched_from_afar = true
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    copy_dark(mut a)
+    assert a.asks == [.ListMachines]
+    let names = machine_names("{\"machines\":[{\"name\":\"tower\",\"state\":\"connected\",\"host\":\"m\"},{\"name\":\"laptop\",\"state\":\"connected\"},{\"name\":\"off\",\"state\":\"lost\"},{\"name\":\"-x\",\"state\":\"connected\"}]}")
+    assert names == ["tower", "laptop"]
+    machines_answer(mut a, names, "open")
+    let seen = seen_at(mut a, 80, 30)
+    assert seen.contains("❯ this computer") && seen.contains("laptop") && seen.contains("tower")
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Dark, to: "laptop", .. } && a.menu.mode != .Popup
+    copy_answered(mut a, true, "")
+    assert seen_at(mut a, 80, 30).contains("✓ Copied PNG dark to laptop")
+    // The next one starts there.
+    copy_dark(mut a)
+    machines_answer(mut a, names, "open")
+    assert shown_targets(a) == ["laptop", "", "tower"] && seen_at(mut a, 80, 30).contains("❯ laptop")
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    copy_answered(mut a, false, "")
+    assert seen_at(mut a, 80, 30).contains("no clipboard for pictures on laptop")
+    // Escape sends it nowhere, also if the list comes late.
+    copy_dark(mut a)
+    machines_answer(mut a, names, "open")
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    machines_answer(mut a, names, "open")
+    assert a.asks.is_empty() && a.menu.mode != .Popup
+    // Over SSH there is no clipboard here to offer.
+    a.copies_pictures = false
+    copy_dark(mut a)
+    machines_answer(mut a, names, "open")
+    assert shown_targets(a) == ["laptop", "tower"]
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    a.copies_pictures = true
+    // With nobody to ask, or as text, it is as without herdr.
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Machines { names: [] })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Dark, to: "", .. }
+    let (unit, source) = formula_button(a)
+    a.asks.clear()
+    copy_source(mut a, unit, source)
+    popped(mut a, 0)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+}
+
+fn shown_targets(a: App) -> Vec<str> { match a.machines { .Some(o) => o.targets.clone(), .None => [] } }
+
+/// Answers for this computer, a server, a desk, a laptop and one that is slow.
+fn some_answer(mut a: App, here: str, desk: str, laptop: str) {
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: ["server", "desk", "laptop", "slow"] })
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["", "server", "desk", "laptop", "slow"], said: [here.clone(), "no", desk.clone(), laptop.clone(), ""] })
+}
+
+test "the list of computers has those with a clipboard, and first those with herdr's app open" {
+    let a = drawing()?
+    a.herdr = "t1"
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: ["server"] })
+    assert seen_at(mut a, 80, 30).contains("Looking for clipboards…")
+    some_answer(mut a, "yes", "yes", "open")
+    assert shown_targets(a) == ["laptop", "", "desk", "slow"]
+    let seen = seen_at(mut a, 80, 30)
+    assert seen.contains("❯ laptop") && seen.contains("Herdr is open") && seen.contains("did not answer") && !seen.contains("server")
+    // This one is first among equals, and also if it cannot say.
+    some_answer(mut a, "open", "yes", "open")
+    assert shown_targets(a) == ["", "laptop", "desk", "slow"]
+    some_answer(mut a, "", "yes", "open")
+    assert shown_targets(a) == ["", "laptop", "desk", "slow"]
+    // The last choice is, but not before one where the app is open.
+    a.sent_before = .Some("desk")
+    some_answer(mut a, "yes", "yes", "open")
+    assert shown_targets(a) == ["laptop", "desk", "", "slow"]
+    some_answer(mut a, "open", "open", "open")
+    assert shown_targets(a) == ["desk", "", "laptop", "slow"]
+    // With no clipboard anywhere, the copy fails and says so.
+    a.copies_pictures = false
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["server"], said: ["no"] })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "", .. }
+}
+
+test "a picture goes nowhere that the user has not said" {
+    let a = drawing()?
+    a.herdr = "t1"
+    a.copies_pictures = false
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    // Something else opens before the computers have answered. Not even the last one gets it.
+    for before in [Option<str>.None, .Some("laptop")] {
+        a.sent_before = before.clone()
+        copy_dark(mut a)
+        a.asks.clear()
+        a.loading = 7
+        let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
+        assert a.asks.is_empty() && a.sending.is_none() && a.machines.is_none() && a.menu.mode != .Popup && a.chat.hint.starts_with("Not copied")
+        a.loading = 0
+        a.chat.hint = ""
+    }
+    // An Enter that comes with the list was meant for the prompt.
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.is_empty() && a.menu.mode == .Popup
+    seen_by_user(mut a)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "laptop", .. }
+    // Nor a click.
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
+    let _ = update(mut a, .Picked { item: 0 })
+    assert a.asks.is_empty() && a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    // Only here: nothing to ask.
+    a.copies_pictures = true
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["", "server"], said: ["yes", "no"] })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "", .. } && a.menu.mode != .Popup
+}
+
+test "who sees the output of a command is said beside what was copied" {
+    let a = drawing()?
+    a.copied = .Some(Copied { unit: 0, source: 0, name: "LaTeX" })
+    a.copy_ok = true
+    a.width = 100
+    assert notice(a).starts_with("✓ Copied LaTeX")
+    set_prompt(mut a, "!ls")
+    assert unusual(a).starts_with("! shell")
+}
+
+test "a choice in the menu of a formula never sends a picture that still waits" {
+    let a = drawing()?
+    a.herdr = "t1"
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    // One has gone to the laptop before.
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: ["laptop"] })
+    let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
+    seen_by_user(mut a)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    // The next waits for its list, and the user copies LaTeX instead.
+    copy_dark(mut a)
+    let (unit, source) = formula_button(a)
+    copy_source(mut a, unit, source)
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+    // Its list comes late, for nothing.
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
+    assert a.asks.is_empty() && a.menu.mode != .Popup
+    // With the list open, the button of the formula takes its place.
+    copy_dark(mut a)
+    let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
+    seen_by_user(mut a)
+    a.asks.clear()
+    copy_source(mut a, unit, source)
+    assert a.machines.is_none() && a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+}
+
+/// What only the list that has closed could mean.
+fn left_over(a: App) -> str {
+    let out = ""
+    if a.formula.is_some() { out.push(" formula") }
+    if a.machines.is_some() { out.push(" machines") }
+    if a.offer != .None { out.push(" offer") }
+    if !a.providers.is_empty() { out.push(" providers") }
+    if !a.models.is_empty() { out.push(" models") }
+    if !a.copying.is_empty() { out.push(" copying") }
+    if a.awaiting != .Nothing { out.push(" awaiting") }
+    out
+}
+
+/// A formula is there, the list is open, and the user has seen it.
+fn with_list(what: str) -> App fails { pi.FrameError } {
+    let a = drawing()?
+    a.herdr = "t1"
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    match what {
+        "theme" => run(mut a, "/theme")
+        "copy" => run(mut a, "/copy")
+        "login" => {
+            a.menu.choose("Sign in", [])
+            a.awaiting = .Providers
+            offer_providers(mut a, .Some([Provider { name: "p", description: "", aliases: "", models: "", args: [] }]))
+        }
+        "models" => run(mut a, "/model")
+        "fork" => {
+            a.menu.choose("Loading prompts…", [])
+            a.awaiting = .Prompts
+            prompts(mut a, [chat.Prompt { entry: "e", text: "one" }])
+        }
+        "formula" => {
+            let (unit, source) = formula_button(a)
+            let _ = update(mut a, .CopyUnit { unit, source })
+        }
+        _ => {
+            copy_dark(mut a)
+            machines_answer(mut a, ["laptop"], "open")
+        }
+    }
+    a.now += 5_000_000_000
+    a
+}
+
+test "a list that has closed, in whatever way, means nothing for the next" {
+    for what in ["theme", "copy", "login", "models", "fork", "formula", "computers"] {
+        for how in ["escape", "ctrl+c", "letter", "paste", "prompt returns", "enter"] {
+            let a = with_list(what)?
+            assert a.menu.active()
+            match how {
+                "escape" => { let _ = tap(mut a, terminal.KEY_ESCAPE) }
+                "ctrl+c" => { let _ = on_event(mut a, .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, []) }
+                "letter" => { let _ = tap(mut a, 'z') }
+                "paste" => paste_in(mut a, b"zz")
+                "prompt returns" => { if !a.menu.choosing() { set_prompt(mut a, "back") } }
+                _ => { let _ = tap(mut a, terminal.KEY_ENTER) }
+            }
+            let _ = seen_at(mut a, 80, 30)
+            if a.menu.active() { continue }
+            assert "$what, $how:${left_over(a)}" == "$what, $how:"
+            // The next one copies what it says, and to nowhere else.
+            a.asks.clear()
+            let (unit, source) = formula_button(a)
+            let _ = update(mut a, .CopyUnit { unit, source })
+            if a.menu.mode != .Popup { continue }
+            let _ = tap(mut a, terminal.KEY_ENTER)
+            assert "$what, $how:${a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text == "x^2"}" == "$what, $how:true"
+        }
+    }
+}

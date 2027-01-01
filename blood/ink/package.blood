@@ -1,0 +1,7 @@
+/// Styled text that knows no colours: what each part means, how wide it is and where it wraps. No host.
+Package {
+    name: "ink"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "label" }]
+}

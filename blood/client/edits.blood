@@ -1,0 +1,97 @@
+/// The moving bar of an edit, above the prompt. Agrees with editStage in tui/edit-stage.ts.
+namespace client
+
+/// The edit on it, by its number, and when it came.
+@derive(Copy)
+struct Playing { number: u64, edit: stage.Edit, since: u64 }
+
+/// Thirty a second.
+const FRAME: u64 = 33_333_333
+
+fn shows_edit(a: App, number: u64) -> bool { match a.playing { .Some(p) => p.number == number, .None => false } }
+
+/// The conversation says it from now on.
+fn end_playing(mut a: App) {
+    let .Some(p) = std.mem.replace(mut a.playing, .None) else { return }
+    a.beating = false
+    lay_edit_out(mut a, p.number)
+}
+
+fn lay_edit_out(mut a: App, number: u64) {
+    if a.chat.entries.find_index({ e => match e { .Edited { number: n, .. } => n == number, _ => false } }) is .Some(i) { redo(mut a, i) }
+}
+
+/// After every change: a new edit starts, and what ends one does.
+fn watch_edits(mut a: App) {
+    let covered = a.chat.asked.is_some() || lingers(a)
+    if covered || a.ended.is_some() || !a.motion { end_playing(mut a) }
+    if a.playing is .Some(p) && (less(a.now, p.since) >= stage.DURATION || !a.chat.entries.any({ e => match e { .Edited { number: n, .. } => n == p.number, _ => false } })) { end_playing(mut a) }
+    let .Some((number, edit)) = std.mem.replace(mut a.chat.edited, .None) else { return }
+    if covered || a.ended.is_some() || !a.motion { return }
+    if a.width.to_u64() < stage.NARROW || a.height.to_u64() < stage.SHORT { return end_playing(mut a) }
+    if !stage.is_large(edit) { return }
+    end_playing(mut a)
+    a.playing = .Some(Playing { number, edit, since: a.now })
+    lay_edit_out(mut a, number)
+}
+
+fn edit_rows(a: App) -> u64 { if a.playing.is_some() { 4 } else { 0 } }
+
+fn draw_edit(a: App, mut v: tui.View<Msg>) {
+    let .Some(p) = a.playing else { return }
+    for row in stage.frame(p.edit, less(a.now, p.since).to_f64() / SECOND.to_f64(), a.width.to_u64()) {
+        v.rich(.{ width: .Fill }) { mut v =>
+            if row.parts.is_empty() { v.span(" ", tui.Style {}) }
+            for part in row.parts {
+                v.span(part.0, match part.1 {
+                    .Usual(i) => styled(a, ink.plain(i))
+                    .Light(x) => tui.Style { foreground: painted(theme.faded(a.palette.light, a.look.accent, 1.0 - std.f64.clamp(x, 0.0, 1.0))) }
+                })
+            }
+        }
+    }
+}
+
+/// What the conversation keeps of it: the model's hangs from its work, the user's stands alone.
+fn edit_sheet(a: App, number: u64, edit: Option<stage.Edit>, said: str) -> reading.Sheet {
+    let width = a.width.to_u64()
+    if edit is .Some(e) && !e.model {
+        let out = reading.Sheet.new()
+        if !shows_edit(a, number) { out.rows.push(stage.line(e, width, " ")) }
+        return out
+    }
+    if width < 6 { return reading.Sheet.new() }
+    let rows: Vec<ink.Styled> = []
+    if edit is .Some(e) && !shows_edit(a, number) { rows.push(stage.line(e, width - 4, "")) }
+    if !said.is_empty() { rows.append_move(ink.Styled.of(label.clean(said), .Muted).wrap(width - 4)) }
+    if rows.is_empty() { reading.Sheet.new() } else { reading.beside(rows) }
+}
+
+/// Nobody sees the colour of a space.
+fn letters(mut out: Vec<str>, s: str, color: theme.Rgb) {
+    let at: u64 = 0
+    while at < s.len() {
+        let to = at + std.text.decode_char(s, at).len
+        out.push(if s[at..to] == " " { " " } else { "${color.hex()} ${s[at..to]}" })
+        at = to
+    }
+}
+
+/// `--check-lists`: each row of a frame, or the line once it is over, and its colours.
+fn check_edit(payload: str, width: u64, millis: u64, accent: str, light: bool) -> Vec<str> {
+    let .Some(e) = stage.decode(payload) else { return ["refused"] }
+    let p = theme.Palette.new(light, theme.highlight(accent) ?? theme.TANGERINE, .None)
+    let out: Vec<str> = []
+    if width < stage.NARROW || millis * 1_000_000 >= stage.DURATION {
+        stage.line(e, width, " ").parts { s, style => letters(mut out, s, p.color(style.ink)) }
+        return out
+    }
+    for row in stage.frame(e, millis.to_f64() / 1000.0, width) {
+        out.push("")
+        for part in row.parts {
+            let color = match part.1 { .Usual(i) => p.color(i), .Light(x) => theme.faded(light, theme.highlight(accent) ?? theme.TANGERINE, 1.0 - std.f64.clamp(x, 0.0, 1.0)) }
+            letters(mut out, part.0, color)
+        }
+    }
+    out
+}

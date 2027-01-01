@@ -1,0 +1,82 @@
+/// A command that the user ran, and what it said. Agrees with receipt in tui/shell.ts.
+namespace reading
+
+@derive(Eq)
+pub struct Ran {
+    /// As the user typed it, and as the shell got it.
+    pub command: str,
+    pub script: str,
+    /// `!!`: the model does not see it.
+    pub private: bool,
+    pub output: str,
+    pub exit: Option<i64>,
+    pub cancelled: bool,
+    pub truncated: bool,
+    /// Where all of a long output is, or why it is nowhere.
+    pub whole: str,
+}
+
+/// `zsh: ` and the like at the start of a command. Only Bash's own is in colour.
+fn selector(command: str) -> str {
+    let end: u64 = 0
+    while end < command.len() && (std.text.is_ascii_alnum(command.byte(end)) || (end > 0 && (command.byte(end) == '_' || command.byte(end) == '-'))) { end += 1 }
+    if end == 0 || !std.text.is_ascii_alpha(command.byte(0)) || end >= command.len() || command.byte(end) != ':' { return "" }
+    end += 1
+    while end < command.len() && command.byte(end) == ' ' { end += 1 }
+    command[..end].clone()
+}
+
+/// On a rail of its own, and folded unless the output is short. Its mark is green after exit 0.
+pub fn ran(r: Ran, width: u64, open: bool) -> Sheet {
+    let out = Sheet.new()
+    out.folds = true
+    let room = std.num.max(less(width, HANG), 1)
+    let well = !r.cancelled && r.exit == .Some(0)
+    let command = ran_command(r, if well { .Success } else { .Error })
+    let rows = command.wrap(room)
+    if !open && rows.len() > 1 {
+        let first = command.wrap(std.num.max(less(room, 2), 1))[0].clone()
+        first.push(" …", ink.plain(.Muted))
+        rows = [first]
+    }
+    out.sources.push(Source { kind: .Command, value: r.command.clone(), row: 1 })
+    if !r.output.is_empty() {
+        let text = if r.output.ends_with("\n") { r.output[..r.output.len() - 1].clone() } else { r.output.clone() }
+        let body = muted(label.clean(text)).wrap(room)
+        let long = !open && body.len() > PREVIEW
+        out.sources.push(Source { kind: .Output, value: r.output.clone(), row: rows.len() + 1 })
+        if long {
+            let count = text.split("\n").len()
+            rows.push(ink.Styled.of("… $count ${if count == 1 { "line" } else { "lines" }} · click to show", .Text).shorten(room))
+        }
+        // After a failure, the end usually says why.
+        let from = if !long { 0 } else if well { body.len() } else { body.len() - PREVIEW }
+        for i in from..body.len() { rows.push(body[i].clone()) }
+    }
+    if open && r.truncated { rows.append_move(muted(label.clean("Output truncated · ${if r.whole.is_empty() { "full output unavailable" } else { r.whole }}")).wrap(room)) }
+    rows.append_move(ink.Styled.of(if r.cancelled { "Cancelled" } else if r.exit is .Some(n) { "exit $n" } else { "exit unknown" }, if well { .Success } else { .Error }).wrap(room))
+    // The user began this, so the rail starts here, and it ends with it.
+    out.rows = [ink.Styled.new()]
+    for i in 0..rows.len() { out.rows.push(if i == 0 { behind(" ╭─ ", rows[i]) } else if i + 1 == rows.len() { behind(" ╰─ ", rows[i]) } else { inside(rows[i]) }) }
+    move out
+}
+
+fn ran_command(r: Ran, mark: ink.Ink) -> ink.Styled {
+    let prefix = if r.private { "!! " } else { "! " }
+    let command = label.clean(r.command)
+    let all = ink.Styled.of(prefix, mark)
+    let first = selector(command)
+    let shell_name = first.lower()
+    if !first.is_empty() && !shell_name.starts_with("bash:") && !shell_name.starts_with("sh:") {
+        all.push(command, ink.plain(.Shell))
+        return move all
+    }
+    all.push(first, ink.plain(.Shell))
+    let body = command[first.len()..].clone()
+    let rows = shell(if body.len() <= LIMIT { shell_layout(body) } else { body })
+    for i in 0..rows.len() {
+        if i > 0 { all.push(if rows[i].is_empty() { "\n" } else { "\n${std.text.repeat(" ", prefix.len())}" }, ink.plain(.Text)) }
+        all.append(rows[i])
+    }
+    move all
+}

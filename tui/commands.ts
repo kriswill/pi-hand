@@ -52,7 +52,11 @@ const local = [
     "copy a reply, block, image or expanded tool detail",
   ],
   ["Conversation", "preview", "view local images only: /preview [PATH]"],
-  ["Conversation", "detach", "remove all or one: /detach [N]"],
+  [
+    "Conversation",
+    "detach",
+    "remove the attached images, or one by its number",
+  ],
   [
     "Conversation",
     "recover",

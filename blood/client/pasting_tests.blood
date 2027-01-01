@@ -1,0 +1,145 @@
+namespace client
+
+/// A piece without the end of its paste.
+fn part_in(mut a: App, s: str) { let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: s.len().to_u32() }), std.bytes.of_str(s)) }
+
+test "a paste with pauses is whole, and sends nothing" {
+    let a = ready()?
+    a.now = 5 * STALLED
+    part_in(mut a, "first\rsec")
+    assert a.editor.is_empty() && stalls_at(a) == 6 * STALLED && !stalled(a)
+    a.now = 30 * STALLED
+    assert update(mut a, .Alarm) is .Redraw
+    assert stalled(a) && stalls_at(a) == 0 && status(a) == .Some(PASTING)
+    part_in(mut a, "ond\r!rm x\r")
+    assert !stalled(a) && a.editor.is_empty() && a.chat.outbox.is_empty()
+    paste_in(mut a, b"end")
+    assert a.editor.text() == "first\nsecond\n!rm x\nend" && a.pasting.is_none() && a.chat.outbox.is_empty()
+}
+
+test "Escape ends a paste whose end never comes, and then keys work" {
+    for way in ["\x1b", "\x03", "\x1b[27u", "\x1b[27;1:1u", "\x1b[99;5u", "\x1b[99;5:1;3u"] {
+        let a = ready()?
+        a.now = 1
+        part_in(mut a, "some\x1b")
+        // Not yet: it could be part of the paste.
+        part_in(mut a, way)
+        a.now += STALLED
+        part_in(mut a, way)
+        assert a.pasting.is_none() && a.paste_left && a.editor.text().starts_with("some")
+        a.editor.set_text("")
+        assert a.escape_kept == (way == "\x1b")
+        for c in [if way == "\x1b" { "\x1bo" } else { "o" }, "k", " ", "ü", "\x7f"] { part_in(mut a, c) }
+        assert a.editor.text() == "ok "
+        // The rest of it, late. It is text, and Enter by itself is a key again.
+        part_in(mut a, "late\r!rm x\r")
+        assert a.editor.text() == "ok late\n!rm x\n" && a.chat.outbox.is_empty()
+        a.editor.set_text("hi")
+        part_in(mut a, "\r")
+        assert a.editor.is_empty() && !a.chat.outbox.is_empty()
+        paste_in(mut a, b"")
+        assert !a.paste_left
+    }
+}
+
+test "a paste that is far too large is refused, and the next one is not" {
+    let a = ready()?
+    let much = std.text.repeat("x", 3_000_000)
+    for _ in 0..4 { part_in(mut a, much) }
+    paste_in(mut a, b"")
+    assert a.editor.is_empty() && a.chat.hint.contains("too much")
+    paste_in(mut a, b"small")
+    assert a.editor.text() == "small"
+}
+
+test "the mouse and keys let go do not keep a paste open" {
+    let a = ready()?
+    a.now = 1
+    part_in(mut a, "some")
+    a.now += STALLED
+    for _ in 0..20u64 {
+        part_in(mut a, "\x1b[<35;10;5M\x1b[<35;11;5M")
+        part_in(mut a, "\x1b[104;1:3u")
+        part_in(mut a, "\x1b[I")
+        assert stalled(a)
+        a.now += STALLED / 2
+    }
+    // Together with what the mouse does.
+    part_in(mut a, "\x1b[<35;10;5M\x1b[27u\x1b[<35;11;5M")
+    assert a.pasting.is_none() && a.paste_left && !a.escape_kept && a.editor.text() == "some"
+}
+
+test "Escape a moment too early is no part of the paste, and does not begin the wait again" {
+    let a = ready()?
+    a.now = 1
+    part_in(mut a, "some")
+    a.now += STALLED / 2
+    part_in(mut a, "\x1b[27u")
+    a.now += STALLED / 2
+    assert stalled(a)
+    part_in(mut a, " more")
+    paste_in(mut a, b"")
+    assert a.editor.text() == "some more"
+}
+
+test "what comes late is text, also after colours and cursor keys" {
+    for late in ["\x1b[31mred\rmore", "\x1b[Ared\rmore", "red\x1b[<35;1;1M\rmore"] {
+        let a = ready()?
+        a.now = 1
+        part_in(mut a, "some")
+        a.now += STALLED
+        part_in(mut a, "\x03")
+        part_in(mut a, late)
+        assert a.chat.outbox.is_empty() && a.editor.text().contains("red\nmore")
+    }
+}
+
+test "a paste goes where it began" {
+    // Into the prompt, under a question that came meanwhile.
+    for q in ["\"confirm\",\"title\":\"Sure?\",\"message\":\"\"", "\"input\",\"title\":\"Name?\""] {
+        let a = ready()?
+        a.now = 1
+        part_in(mut a, "one\r")
+        feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":$q}")?
+        let _ = update(mut a, .Counted)
+        a.now += STALLED
+        assert seen_at(mut a, 60, 24).contains(PASTING)
+        paste_in(mut a, b"two")
+        assert a.chat.asked.is_some() && a.editor.text() == "one\ntwo" && a.answer.is_empty() && a.chat.outbox.is_empty()
+    }
+    let b = ready()?
+    part_in(mut b, "one")
+    b.waiting.adrift = true
+    paste_in(mut b, b" two")
+    assert b.editor.text() == "one two"
+    // Not into the prompt, if it was for something else.
+    let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"input\",\"title\":\"Name?\"}")?
+    part_in(mut c, "secret")
+    c.chat.asked = .None
+    paste_in(mut c, b"")
+    assert c.editor.is_empty() && c.chat.hint.starts_with("Not pasted")
+}
+
+test "another paste after one that was left is text too" {
+    for ends in [true, false] {
+        let a = ready()?
+        a.now = 1
+        part_in(mut a, "some")
+        a.now += STALLED
+        part_in(mut a, "\x03")
+        a.editor.set_text("")
+        if ends { paste_in(mut a, b"\x1b[200~one\rtwo") } else { part_in(mut a, "\x1b[200~one\rtwo") }
+        assert a.chat.outbox.is_empty() && a.editor.text() == "one\ntwo" && a.paste_left == !ends
+    }
+}
+
+test "a paste that began while nothing had the keys does not go to a question that opens" {
+    let a = ready()?
+    a.waiting.adrift = true
+    let _ = take_piece(mut a, b"secret ", false)
+    asks(mut a, "input", "\"title\":\"Name?\"")?
+    a.readable = true
+    let _ = take_piece(mut a, b"words", true)
+    assert a.answer.is_empty() && a.editor.is_empty() && a.pasting.is_none()
+}

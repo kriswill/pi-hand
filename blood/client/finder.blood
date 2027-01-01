@@ -1,0 +1,117 @@
+/// `@` in the prompt. Agrees with FileList in tui/at-list.ts.
+namespace client
+
+const PATIENCE: u64 = 1_000_000_000
+
+/// The `@` that the cursor is in, or the folder taken last if the user goes on in it.
+fn token(a: App) -> Option<files.Token> {
+    let whole = a.editor.text()
+    let text = whole[..a.editor.caret()].clone()
+    if files.token(text) is .Some(t) { return .Some(t) }
+    match a.finder.opened {
+        .Some(o) => files.go_on(text, o.0, o.1)
+        .None => .None
+    }
+}
+
+fn reading(f: Finder) -> bool { f.loading || (!f.dir.is_empty() && f.folder.is_none()) }
+
+/// While a list is on its way, Enter must not send what it would complete, nor take a
+/// row of the earlier list.
+fn holds(mut a: App, key: menu.Key) -> bool {
+    if a.menu.mode == .Popup { return false }
+    if key == .Escape { a.finder.closed = true }
+    if a.menu.choosing() || a.finder.closed || a.finder.id.is_none() || !reading(a.finder) { return false }
+    if key != .Enter && key != .Tab { return false }
+    let .Some(t) = token(a) else { return false }
+    if a.finder.id != .Some(t.before.clone()) { return false }
+    // With nothing on screen to wait for, Enter must not seem dead.
+    if a.menu.mode != .Files && a.now > a.finder.until { return false }
+    a.finder.waiting = .Some(key)
+    true
+}
+
+/// After every key and click. Only typing opens the list.
+fn look(mut a: App, typed: bool) {
+    if a.menu.choosing() || (!typed && a.menu.mode != .Files) { return }
+    let t = token(a)
+    if t.is_none() { a.finder.opened = .None }
+    let id: Option<str> = match t { .Some(x) => .Some(x.before.clone()), .None => .None }
+    if a.finder.id != id || a.finder.closed {
+        a.finder.id = id.clone()
+        a.finder.dir = ""
+        a.finder.folder = .None
+        a.finder.closed = false
+        if id.is_some() && !a.finder.loading {
+            a.finder.loading = true
+            a.finder.until = a.now + PATIENCE
+            a.asks.push(.ListFiles)
+        }
+    }
+    show(mut a, t)
+}
+
+fn show(mut a: App, t: Option<files.Token>) {
+    let found: Vec<str> = match t { .Some(x) => find(mut a, x.typed), .None => [] }
+    // The row that a key waits for is gone, and so is the key.
+    if !a.menu.offer(found, a.finder.waiting.is_some()) { a.finder.waiting = .None }
+}
+
+fn find(mut a: App, typed: str) -> Vec<str> {
+    let p = files.place(typed, a.cwd, a.home, a.finder.listing.nested, a.windows)
+    let found = match p.dir {
+        .Some(dir) => {
+            if a.finder.dir != dir {
+                a.finder.dir = dir.clone()
+                a.finder.folder = .None
+                a.finder.until = a.now + PATIENCE
+                a.asks.push(.ReadFolder { dir: dir.clone() })
+            }
+            match a.finder.folder {
+                .Some(names) => files.find(names, "", p.typed[p.base.len()..]).map({ n => "${p.base}$n" })
+                .None => []
+            }
+        }
+        .None => {
+            a.finder.dir = ""
+            a.finder.folder = .None
+            files.find(a.finder.listing.names, p.base, p.typed[p.base.len()..])
+        }
+    }
+    if p.typed != "~" && p.typed != ".." { return found }
+    let all: Vec<str> = ["${p.typed}/"]
+    all.append_cloned(found)
+    all
+}
+
+/// A list has arrived. It is matched with the text as it is now. One that the user
+/// closed stays closed. Answers the key that waited for it.
+fn again(mut a: App) -> Option<menu.Key> {
+    let .Some(t) = token(a) else { return .None }
+    if a.finder.closed || a.finder.id != .Some(t.before.clone()) { return .None }
+    show(mut a, .Some(t))
+    if reading(a.finder) { return .None }
+    std.mem.replace(mut a.finder.waiting, .None)
+}
+
+fn take(mut a: App, i: u64) {
+    let path = a.menu.path(i)
+    a.menu.close()
+    let .Some(t) = token(a) else { return }
+    let value = files.path_text(path, t)
+    let folder = path.ends_with("/")
+    let caret = a.editor.caret()
+    let text = a.editor.text()
+    let end = if t.quote && text[caret..].starts_with("\"") { caret + 1 } else { caret }
+    let space = if folder || files.in_quotes(t.before) { "" } else { " " }
+    let _ = a.editor.replace_range(t.before.len(), end, "$value$space")
+    a.finder.opened = .None
+    if folder {
+        let quote = value.starts_with("\"")
+        a.finder.opened = .Some((t.before.clone(), quote))
+        // Go on inside the quotes.
+        if quote { let _ = a.editor.handle_key(tui.KeyEvent { code: terminal.KEY_LEFT }) }
+    }
+    a.finder.closed = false
+    look(mut a, true)
+}

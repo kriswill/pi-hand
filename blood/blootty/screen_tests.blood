@@ -1,0 +1,75 @@
+namespace blootty
+
+fn print(s: Screen, text: str) needs { Ghostty } { s.feed(std.bytes.of_str(text)) }
+
+test "text, colours and wide characters are where Ghostty has them" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        print(s, "\u{1b}[1;31mred\u{1b}[0m 你好\r\n\u{1b}[48;2;1;2;3mbar\u{1b}[K")
+        assert s.lines()[0] == "red 你好" && s.lines()[1] == "bar"
+        let grid = s.grid()
+        assert grid.len() == 5 && grid[0].len() == 20
+        assert grid[0][0].bold && grid[0][0].fg.is_some() && !grid[0][3].bold
+        assert grid[0][4].wide && grid[0][5].text.is_empty()
+        assert grid[1][19].bg == .Some(Rgb { r: 1, g: 2, b: 3 }) && grid[2][0].bg.is_none()
+        assert s.cursor() == .Some((3, 1))
+        s.close()
+    }
+}
+
+test "it answers what programs ask, and keeps what they copy" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        print(s, "\u{1b}[6n")
+        assert std.text.from_utf8_lossy(s.answers()[..]) == "\u{1b}[1;1R"
+        print(s, "\u{1b}[c")
+        assert std.text.from_utf8_lossy(s.answers()[..]) == "\u{1b}[?62;22c"
+        print(s, "\u{1b}[16t")
+        assert std.text.from_utf8_lossy(s.answers()[..]) == "\u{1b}[6;20;10t"
+        print(s, "\u{1b}]52;c;aGVsbG8=\u{7}\u{7}")
+        assert s.copied().map({ c => std.text.from_utf8_lossy(c.data[..]) }) == ["hello"] && s.copied().is_empty()
+        print(s, "\u{1b}]52;p;\u{7}\u{1b}[?996n")
+        assert s.copied().map({ c => "${c.place} ${c.data.len()}" }) == ["primary 0"]
+        assert std.text.from_utf8_lossy(s.answers()[..]) == "\u{1b}[?997;1n"
+        assert s.bells() == 1 && s.bells() == 0
+        print(s, "\u{1b}]2;a title\u{7}\u{1b}[?2026h")
+        assert s.title() == "a title" && s.mode(2026) && !s.mode(2004)
+        s.close()
+    }
+}
+
+test "a picture is where Ghostty shows it, and gone when it is deleted" {
+    let file = image.png_encode(image.Image { w: 40, h: 40, pixels: std.Vec.filled(6400, 200u8) })?
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        print(s, "\u{1b}[2;3H\u{1b}_Ga=T,f=100,i=7,q=2,C=1;${std.enc.base64_str(file[..], .Standard)}\u{1b}\\")
+        assert s.pictures() == [Shown { id: 7, col: 2, row: 1, cols: 4, rows: 2, width: 40, height: 40, x: 0, y: 0, w: 40, h: 40, file_w: 40, file_h: 40 }]
+        print(s, "\u{1b}_Ga=d,d=A,q=2\u{1b}\\")
+        assert s.pictures().is_empty()
+        s.close()
+    }
+}
+
+test "a picture comes back as it was sent, in each format" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        // Two pixels.
+        for (id, format, bytes, want) in [(1u32, "f=24", [1u8, 2, 3, 4, 5, 6].to_vec(), [1u8, 2, 3, 255, 4, 5, 6, 255].to_vec()), (2, "f=32", [1u8, 2, 3, 4, 5, 6, 7, 8].to_vec(), [1u8, 2, 3, 4, 5, 6, 7, 8].to_vec())].to_vec() {
+            print(s, "\u{1b}_Ga=T,$format,s=2,v=1,q=2,C=1,i=$id;${std.enc.base64_str(bytes[..], .Standard)}\u{1b}\\")
+            let .Some(file) = s.file(id) else { assert false; return }
+            let back = image.decode(file, image.Caps { max_pixels: 100, max_chunks: 100 })?
+            assert back.w == 2 && back.h == 1 && back.pixels == want
+        }
+        assert s.file(9).is_none() && with_alpha([7, 8], 2) == [7, 7, 7, 8] && with_alpha([7], 1) == [7, 7, 7, 255]
+        s.close()
+    }
+}
+
+test "each cell of a frame has its own text" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(5, 1, 10, 20) else { assert false; return }
+        print(s, "a你b")
+        assert runs(s.grid()[0], true).contains("[\"a\",\"你\",\"\",\"b\",\" \"]") && runs(s.grid()[0], false).contains("\"a你b \"")
+        s.close()
+    }
+}

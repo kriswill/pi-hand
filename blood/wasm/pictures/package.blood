@@ -1,0 +1,9 @@
+/// Pictures and formulas as WebAssembly. They take long, so the launcher in tui/ runs this
+/// module on a thread of its own.
+Package {
+    name: "wasm_pictures"
+    version: "0.1.0"
+    caps: [.Env]
+    ffi: Ffi { symbols: ["pictures_draw", "pictures_file"] }
+    deps: [Dep { name: "client", caps: [.Env], allow_ffi: true }]
+}

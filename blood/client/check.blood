@@ -1,0 +1,187 @@
+/// Answers questions about what the client decides and draws, so that tests can compare it
+/// with the TypeScript client: see blood/wasm/check. Never shipped.
+namespace client
+
+fn string(c: std.json.Cursor, key: str) -> str { std.json.Cursor.str_or(c, key, "") ?? "" }
+
+fn count(c: std.json.Cursor, key: str) -> u64 { std.json.Cursor.u64_or(c, key, 0) ?? 0 }
+
+fn yes(c: std.json.Cursor, key: str) -> bool { std.json.Cursor.bool_or(c, key, false) ?? false }
+
+fn strings(c: std.json.Cursor, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let found = (try std.json.Cursor.field(c, key)).ok()
+    let .Some(all) = found else { return out }
+    let rest = all
+    while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(x) { out.push(std.json.Cursor.as_str(x) ?? "") }
+    out
+}
+
+fn item(s: str) -> menu.Item {
+    let c = std.json.Cursor.new(s)
+    menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models"), swatch: .None }
+}
+
+/// Saved sessions, as the launcher has read them.
+fn list_rows(c: std.json.Cursor) -> Vec<str> {
+    let .Ok(d) = try std.json.decode<Done>(string(c, "done")) else { return ["unreadable"] }
+    let saved = sessions.gather(flavor(yes(c, "windows")), d.facts, d.names, string(c, "cwd"), string(c, "current"), d.wall, { ms => ms })
+    let m = menu.Menu.new()
+    m.browse("Resume", saved)
+    m.change(string(c, "filter"))
+    for i in 0..count(c, "down") { let _ = m.press(.Down, "") }
+    m.rows(count(c, "width"), 40).map { r => std.text.trim_end("${r.bright}${r.faint}") }
+}
+
+fn answer(c: std.json.Cursor) -> Vec<str> {
+    let text = string(c, "text")
+    match string(c, "ask") {
+        "find" => {
+            let p = files.place(text, "/work", "/home", [], false)
+            files.find(files.ordered(strings(c, "paths")), p.base, p.typed[p.base.len()..].clone())
+        }
+        "token" => match files.token(text) {
+            .Some(t) => [t.before.clone(), if t.quote { "\"" } else { "" }, t.typed.clone()]
+            .None => []
+        }
+        "path" => [files.path_text(text, files.Token { before: string(c, "before"), quote: yes(c, "quote"), typed: "" })]
+        "place" => {
+            let p = files.place(text, string(c, "cwd"), string(c, "home"), strings(c, "nested"), yes(c, "windows"))
+            [p.typed.clone(), p.base.clone(), p.dir ?? "inside"]
+        }
+        "middle" => [label.middle(text, count(c, "size"))]
+        "cut_path" => [label.cut_path(text, count(c, "size"))]
+        "one_line" => [label.one_line(text)]
+        "prompt_line" => [sessions.prompt_line(text)]
+        "plain" => [label.plain(text)]
+        "sessions" => list_rows(c)
+        "find_items" => {
+            let m = menu.Menu.new()
+            m.choose("x", strings(c, "items").map { s => item(s) })
+            m.change(text)
+            m.names()
+        }
+        "shell" => match try select_shell(text, yes(c, "windows")) {
+            .Ok(x) => [x.0, x.1]
+            .Err(e) => [e.why]
+        }
+        "ran" => {
+            let r = reading.Ran { command: text.clone(), script: text, private: yes(c, "private"), output: string(c, "output"), exit: if yes(c, "exited") { .Some(count(c, "exit").to_i64()) } else { .None }, cancelled: yes(c, "cancelled"), truncated: yes(c, "truncated"), whole: string(c, "whole") }
+            let sheet = reading.ran(r, count(c, "width"), yes(c, "open"))
+            let out = sheet.rows.map { x => std.text.trim_end(x.text()) }
+            for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
+            out
+        }
+        "github" => [reading.github(text)]
+        "pasted" => [pasted_image(text, yes(c, "windows")) ?? "none"]
+        "escaped" => [escaped(text)]
+        "links" => {
+            let a = App.new(string(c, "cwd"), string(c, "home"), yes(c, "windows"), "")
+            a.chat.entries.push(.Reply { text, whole: "" })
+            image_links(a)
+        }
+        "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }, true).text()]
+        "formula" => [formula.bare(formula.render(text, yes(c, "tall")) ?? "unknown")]
+        "wrap" => field.wrap(text, count(c, "width")).map { r => text[r.start..r.end].clone() }
+        "edit" => check_edit(text, count(c, "width"), count(c, "millis"), string(c, "accent"), yes(c, "light"))
+        "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]
+        "status" => {
+            let o = chat.Overview.of(text, std.json.Cursor.new(string(c, "state")))
+            o.count(std.json.Cursor.new(string(c, "stats")))
+            let p = std.json.Cursor.new(string(c, "profile"))
+            let from: Option<(str, str)> = if yes(c, "forked") { .Some(origin_row(sessions.Origin { id: string(c, "from"), name: string(c, "from_name"), copied: yes(c, "copied") })) } else { .None }
+            let rows = o.rows(chat.Profile { account: std.json.Cursor.opt_str(p, "account") ?? .None, auth: std.json.Cursor.opt_str(p, "auth") ?? .None, mcp: std.json.Cursor.opt_str(p, "mcp") ?? .None }, chat.Around { runtime: string(c, "runtime"), frontend: string(c, "frontend"), skills: count(c, "skills"), home: string(c, "home"), id: string(c, "id"), from })
+            reading.overview(o.command, rows, count(c, "width")).rows.map { r => std.text.trim_end(r.text()) }
+        }
+        "approval" => [approval(string(c, "challenge"), text)]
+        "launch" => match try launch.parse(strings(c, "args")) {
+            .Ok(l) => {
+                let out: Vec<str> = [match l.telemetry { .Some(x) => "$x", .None => "undefined" }, "${l.workspace}", l.short ?? "none"]
+                out.append_cloned(l.args)
+                out
+            }
+            .Err(e) => ["refused", e.why]
+        }
+        "repeated" => match try launch.parse(strings(c, "args")) {
+            .Ok(l) => launch.repeated(l, string(c, "settings"), yes(c, "windows")) ?? ["none"]
+            .Err(_) => ["refused"]
+        }
+        "reply" => {
+            let out: Vec<str> = []
+            for sheet in reading.reply(text, count(c, "width"), { _ => true }, false, text, yes(c, "clicks"), false) {
+                for r in sheet.rows {
+                    let row = ""
+                    r.links { s, _, url => row.push(if url.is_empty() { s.clone() } else { "⟦$url⟧$s⟦⟧" }) }
+                    out.push(std.text.trim_end(row))
+                }
+                for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
+            }
+            out
+        }
+        "calls" => {
+            let all = strings(c, "calls").map { s =>
+                let x = std.json.Cursor.new(s)
+                let made = reading.Call.new(string(x, "name"), string(x, "command"), string(x, "name") != "read", string(x, "label"))
+                made.output = if yes(x, "done") { .Some(string(x, "output")) } else { .None }
+                made.failed = yes(x, "failed")
+                made.printed = string(x, "output")
+                made
+            }
+            let sheet = reading.calls(all, count(c, "width"), yes(c, "open"))
+            let out = sheet.rows.map { r => std.text.trim_end(r.text()) }
+            for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
+            out
+        }
+        "highlight" => match theme.highlight(text) {
+            .Some(x) => {
+                let on = theme.highlight(string(c, "ground"))
+                [x.hex(), theme.Palette.new(false, x, .None).accent.hex(), theme.Palette.new(true, x, .None).accent.hex(), theme.Palette.new(false, x, on).accent.hex()]
+            }
+            .None => ["none"]
+        }
+        "history" => {
+            let a = App.new("/work", "/home", false, "")
+            a.chat.simple = yes(c, "simple")
+            for line in strings(c, "records") {
+                if ((try pi.parse(line)).ok() ?? .None) is .Some(f) { a.chat.apply(f) }
+            }
+            if yes(c, "open") { toggle_all(mut a) }
+            lay_out(mut a, count(c, "width").to_u16())
+            let out: Vec<str> = []
+            for i in 1..a.units.len() { for r in a.units[i].sheet.rows { out.push(std.text.trim_end(r.text())) } }
+            out
+        }
+        "hive" => check_hive(strings(c, "options"), strings(c, "keys"), yes(c, "light"))
+        "studio" => check_studio(strings(c, "options"), strings(c, "steps"), count(c, "whole"))
+        "queue" => check_queue(strings(c, "ops"))
+        "opens_links" => [if takes_links({ name => string(c, name) }, yes(c, "windows"), yes(c, "forwards")) { "yes" } else { "no" }]
+        "kitty" => [if takes_kitty({ name => string(c, name) }) { "yes" } else { "no" }]
+        "picture" => {
+            let room = Room { width: count(c, "width"), rows: count(c, "rows"), canvas: Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() } }
+            let p = draw_picture(1, text, room)
+            ["${p.w} ${p.h}", "${p.columns} ${p.rows}", p.png]
+        }
+        "again" => [launch.again("pi-hand", string(c, "key"), text, yes(c, "windows")) ?? "none"]
+        _ => ["unknown"]
+    }
+}
+
+/// One question a line, and one answer.
+pub fn check_lists(questions: str) -> str {
+    let out = ""
+    for line in questions.lines() { out.push("${std.json.encode<Vec<str>>(answer(std.json.Cursor.new(line)))}\n") }
+    out
+}
+
+/// One of Pi's records a line, and one verdict: see tests/pi-frames.ts.
+pub fn check_frames(records: str) -> str {
+    let out = ""
+    for line in records.lines() {
+        out.push(match try pi.parse(line) {
+            .Ok(.Some(_)) => "ok\n"
+            .Ok(.None) => "ignored\n"
+            .Err(_) => "refused\n"
+        })
+    }
+    out
+}

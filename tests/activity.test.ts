@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import {
   stripTerminalSequences as plain,
   visibleWidth,
@@ -95,4 +95,19 @@ test("turn totals keep cache hits and writes separate even with no fresh input",
     line({ fresh: 4200, cached: 712_482, written: 1500, output: 624 }, 79),
   ).toContain("fresh cached 712.5k write 1.5k ↓ 624");
   expect(line(usage, 41)).not.toContain("turn");
+});
+
+test("the header and activity line survive a missing drawing module", async () => {
+  const blood = await import("../tui/blood.ts");
+  const failing = spyOn(blood, "hand").mockImplementation(() => {
+    throw Error("no module");
+  });
+  try {
+    expect(wordmark(1, true, false)).toBe("π   pi-hand");
+    expect(plain(activity("Running", 3, empty, 80, true, false))).toBe(
+      "● Running…  3s · esc to interrupt",
+    );
+  } finally {
+    failing.mockRestore();
+  }
 });

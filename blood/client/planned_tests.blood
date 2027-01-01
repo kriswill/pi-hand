@@ -1,0 +1,14 @@
+namespace client
+
+test "every character is as wide as the layout has planned, in each kind of terminal" {
+    let samples = ["ﾊﾞﾅﾅ ｶﾞｷﾞ ﾊﾟﾝ", "バナナ が プ", "⚠️ ❤️ ©️ ✔️", "☝🏽 ✌🏽 👍🏽", "⌚︎ ☎︎ ⚠", "👨‍👩‍👧‍👦 👩‍💻 🏳️‍🌈", "🇯🇵 🇩🇪 1️⃣", "é 한 葛󠄀", "plain", ""]
+    for method in [ui.tokens.WidthMethod.Unicode, .UnicodeWide, .NoZwj, .Wcwidth].to_vec() {
+        for s in samples {
+            let out = as_planned(s, method)
+            assert ui.tokens.str_width_with(out, method) == label.width(s)
+        }
+    }
+    assert as_planned("a ⚠️ b", .Unicode) == "a ⚠️ b" && as_planned("⚠️", .Wcwidth) == "⚠️ "
+    assert as_planned("👍🏽!", .Wcwidth) == "👍!" && as_planned("ﾊﾞ", .UnicodeWide) == "ﾊﾞ"
+    assert as_planned("ｶﾞﾄﾞﾊﾞﾊﾟﾎﾟｳﾞﾜﾞｦﾞﾂﾞ", .Unicode) == "ガドバパポヴヷヺヅ" && as_planned("ﾏﾞｶﾟ", .Unicode) == "ﾏﾞ ｶﾟ "
+}

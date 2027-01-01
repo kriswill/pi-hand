@@ -1,0 +1,163 @@
+/// The text of a paragraph: what is bold, what is code, and where a link leads.
+namespace reading
+
+/// How deep the text is in each kind of emphasis, and the link it is in.
+struct Inline { out: ink.Styled, strong: u64, em: u64, del: u64, link: Option<str>, from: u64, image: bool, comment: bool, clicks: bool, formulas: Vec<(str, str)> }
+
+/// `clicks`: the terminal opens links.
+fn Inline.new(clicks: bool, formulas: Vec<(str, str)>) -> Inline { Inline { formulas: formulas.clone(), clicks,  out: ink.Styled.new(), strong: 0, em: 0, del: 0, link: .None, from: 0, image: false, comment: false } }
+
+fn can_open(dest: str) -> bool {
+    let d = dest.lower()
+    d.starts_with("http:") || d.starts_with("https:") || d.starts_with("mailto:") || d.starts_with("file:")
+}
+
+fn Inline.style(x: Inline, color: ink.Ink) -> ink.Style {
+    let linked = match x.link { .Some(d) => can_open(d), .None => false }
+    ink.Style { ink: if linked && color == .Text { .Link } else { color }, bold: x.strong > 0, italic: x.em > 0, strike: x.del > 0, underline: linked }
+}
+
+const LONGEST_URL: u64 = 8192
+
+/// What a click opens here. Pi leaves out a longer one, and what does not go to another program.
+fn Inline.url(x: Inline) -> str {
+    match x.link { .Some(d) if x.clicks && can_open(d) && d.len() <= LONGEST_URL => d.clone(), _ => "" }
+}
+
+fn Inline.text(mut x: Inline, s: str) {
+    let t = with_formulas(formula.bare(s).replace(KEPT, " "), x.formulas, true)
+    if x.comment {
+        // A comment leaves no gap where it was.
+        x.comment = false
+        let before = x.out.text()
+        if before.is_empty() || before.ends_with(" ") { t = std.text.trim_start(t) }
+    }
+    let style = x.style(.Text)
+    let url = x.url()
+    formula.colored(t, { part, color => x.out.push_link(part, match color { .Some(i) => style.colored(i), .None => style }, url) })
+}
+
+/// Where nothing opens it, it is printed after the text, unless it is the text.
+fn Inline.target(mut x: Inline, shown: str, dest: str) {
+    if !(x.clicks && can_open(dest) && dest.len() <= LONGEST_URL) && shown != dest && "mailto:$shown" != dest { x.out.push(" ($dest)", ink.plain(.Muted)) }
+}
+
+fn Inline.add(mut x: Inline, i: md.Inline) {
+    match i {
+        .Text { text } => x.text(lossy(text))
+        .Code { text } => {
+            let style = x.style(.Code)
+            let url = x.url()
+            x.out.push_link(with_formulas(lossy(text).replace(KEPT, " "), x.formulas, false), style, url)
+        }
+        .Html { text } => {
+            let s = lossy(text)
+            if s.starts_with("<!--") { x.comment = true } else { x.text(s) }
+        }
+        .Autolink { kind, text, .. } => {
+            let s = with_formulas(lossy(text), x.formulas, false)
+            let dest = match kind { .Www => "http://$s", .Email => "mailto:$s", _ => s.clone() }
+            x.link = .Some(dest.clone())
+            x.text(s)
+            x.link = .None
+            x.target(s, dest)
+        }
+        .Open { tag } => match tag { .Strong => x.strong += 1, .Em => x.em += 1, .Del => x.del += 1 }
+        .Close { tag } => match tag { .Strong => x.strong = less(x.strong, 1), .Em => x.em = less(x.em, 1), .Del => x.del = less(x.del, 1) }
+        .Link { dest, .. } => {
+            x.link = .Some(with_formulas(lossy(dest), x.formulas, false))
+            x.from = x.out.text().len()
+        }
+        .EndLink => if std.mem.replace(mut x.link, .None) is .Some(dest) {
+            let all = x.out.text()
+            x.target(all[x.from..].clone(), dest)
+        }
+        // Its description stands for a picture.
+        .Image { .. } | .EndImage => {}
+        // A line of the source is a line here.
+        .Break { .. } => x.text("\n")
+    }
+}
+
+/// Stands for a space at the start of a line, which the parser would drop. Pi shows it.
+const KEPT: str = "\u{205f}"
+
+/// What the parser makes of a text besides words, without its white space.
+fn bones(mut inl: md.Inlines, source: str) -> Vec<str> {
+    let out: Vec<str> = []
+    inl.parse(std.bytes.of_str(source), { i =>
+        match i {
+            .Code { text } => out.push("code ${solid(text)}")
+            .Html { text } => out.push("html ${solid(text)}")
+            .Autolink { text, .. } => out.push("auto ${lossy(text)}")
+            .Link { dest, title, .. } => out.push("link ${lossy(dest)} ${match title { .Some(t) => solid(t), .None => "" }}")
+            .Image { dest, .. } => out.push("image ${lossy(dest)}")
+            .Open { .. } => out.push("open")
+            .Close { .. } => out.push("close")
+            _ => {}
+        }
+    })
+    out
+}
+fn solid(text: [u8]) -> str { lossy(text).replace(KEPT, "").replace(" ", "").replace("\n", "") }
+
+/// Joins lines, each after what stands before it, unless that breaks a link in two. The
+/// parser takes KEPT for a letter there.
+fn joined(mut inl: md.Inlines, lines: Vec<(str, str)>) -> str {
+    let with = std.text.join(lines.map({ l => "${l.0}${l.1}" }), "\n")
+    if !with.contains(KEPT) { return with }
+    let own = bones(mut inl, std.text.join(lines.map({ l => l.1.clone() }), "\n"))
+    if bones(mut inl, with) == own { return with }
+    let kept = lines.map { l => ("", l.1.clone()) }
+    for i in 0..lines.len() {
+        if lines[i].0.is_empty() { continue }
+        kept[i] = lines[i].clone()
+        if bones(mut inl, std.text.join(kept.map({ l => "${l.0}${l.1}" }), "\n")) != own { kept[i] = ("", lines[i].1.clone()) }
+    }
+    std.text.join(kept.map({ l => "${l.0}${l.1}" }), "\n")
+}
+
+/// The text of lines, each after what stood before it.
+fn inline_lines(mut inl: md.Inlines, given: Vec<(str, str)>, clicks: bool) -> ink.Styled {
+    let (own, formulas) = without_formulas(std.text.join(given.map({ l => l.1.clone() }), "\n"))
+    let lines = given.clone()
+    // One that is not finished takes the lines after it along.
+    let kept: u64 = 0
+    for l in own.split("\n") {
+        lines[kept] = (given[kept].0.clone(), l.clone())
+        kept += 1
+    }
+    lines.truncate(kept)
+    let out = inline(mut inl, std.bytes.of_str(own), clicks, formulas)
+    if lines.all({ l => l.0.is_empty() }) { return out }
+    let s = out.text()
+    // A line that ends inside a link or code is no line of its own any more.
+    let found: u64 = 0
+    for _ in s.split("\n") { found += 1 }
+    if found != lines.len() { return inline(mut inl, std.bytes.of_str(joined(mut inl, lines)), clicks, formulas) }
+    let all = ink.Styled.new()
+    let from: u64 = 0
+    let n: u64 = 0
+    for line in s.split("\n") {
+        // With the line end before it, in the style that both have.
+        let start = if n > 0 { from - 1 } else { from }
+        if n > 0 { out.slice(start, from).parts { end, style => all.push("$end${lines[n].0.replace(KEPT, " ")}", style) } }
+        all.append(out.slice(from, from + line.len()))
+        from += line.len() + 1
+        n += 1
+    }
+    all
+}
+
+fn inline(mut inl: md.Inlines, text: [u8], clicks: bool, formulas: Vec<(str, str)>) -> ink.Styled {
+    let x = Inline.new(clicks, formulas)
+    inl.parse(text, { i => x.add(i) })
+    x.out.clone()
+}
+
+fn cell(mut inl: md.Inlines, text: [u8], clicks: bool) -> ink.Styled {
+    let (own, formulas) = without_formulas(lossy(text))
+    let x = Inline.new(clicks, formulas)
+    inl.parse_cell(std.bytes.of_str(own), { i => x.add(i) })
+    x.out.clone()
+}

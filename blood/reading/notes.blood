@@ -1,0 +1,116 @@
+/// The user's words, notices, and how a run ended. Agrees with tui/view.ts.
+namespace reading
+
+/// A skill that the user started. Its instructions are Pi's, so they stay folded.
+struct Skill { name: str, said: str }
+
+fn skill(text: str) -> Option<Skill> {
+    let start = "<skill name=\""
+    if !text.starts_with(start) { return .None }
+    let rest = text[start.len()..].clone()
+    let end = (try std.text.find(rest, "\" location=\"")).ok()?
+    let name = rest[..end].clone()
+    let body = (try std.text.find(rest, "\">\n")).ok()?
+    let close = (try std.text.find(rest, "\n</skill>")).ok()?
+    if name.is_empty() || close < body || !rest[body + 3..].starts_with("References are relative to ") { return .None }
+    if label.any(name, { c => !(c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '_' || c == '.' || c == '-')) }) { return .None }
+    let after = rest[close + "\n</skill>".len()..].clone()
+    if !after.is_empty() && !after.starts_with("\n\n") { return .None }
+    .Some(Skill { name, said: label.trim(after) })
+}
+
+pub fn you(text: str, width: u64, open: bool) -> Sheet {
+    let out = Sheet.new()
+    out.panel = true
+    let shown = text.clone()
+    let shut = false
+    if skill(text) is .Some(s) {
+        out.folds = true
+        if !open {
+            shut = true
+            shown = "/skill:${s.name} ${s.said}"
+        }
+    }
+    // A blank row before it, without the panel.
+    out.rows.push(ink.Styled.new())
+    for r in ink.Styled.of(label.clean(shown), .Text).wrap(less(width, HANG)) {
+        let row = if out.rows.len() == 1 { ink.Styled.of(" › ", .Accent) } else { ink.Styled.of("   ", .Text) }
+        row.append(r)
+        out.rows.push(row)
+    }
+    if shut { out.rows.push(muted("   … click for skill instructions").shorten(width)) }
+    move out
+}
+
+pub fn note(text: str, error: bool, times: u64, width: u64) -> Sheet {
+    let out = Sheet.new()
+    if error {
+        let line = ink.Styled.of(label.clean(text), .Error)
+        if times > 1 { line.push(" · ×$times", ink.plain(.Muted)) }
+        out.rows = hang(line.wrap(less(width, HANG)))
+        return move out
+    }
+    for r in muted(label.clean(text)).wrap(less(width, 2)) {
+        let row = muted(" ")
+        row.append(r)
+        out.rows.push(row)
+    }
+    move out
+}
+
+/// A notice that stands out.
+pub fn alert(text: str, width: u64) -> Sheet {
+    let out = Sheet.new()
+    out.rows.push(ink.Styled.new())
+    for r in ink.Styled.of(text, .Warning).wrap(less(width, 2)) {
+        let row = muted(" ")
+        row.append(r)
+        out.rows.push(row)
+    }
+    move out
+}
+
+const NAMES: u64 = 16
+
+/// What the user asked for, and then its rows: a name, and what it is.
+pub fn overview(command: str, rows: Vec<(str, str)>, width: u64) -> Sheet {
+    let out = Sheet.new()
+    let head = ink.Styled.of(" › ", .Accent)
+    head.push(command, ink.plain(.Text))
+    out.rows = [ink.Styled.new(), head.shorten(width)]
+    let stacked = width < 34
+    let pad = if stacked { 2 } else { NAMES }
+    for (name, said) in rows {
+        let content = ink.Styled.of(label.spaced(said), .Text).wrap(less(width, pad))
+        if stacked { out.rows.push(muted(" $name")) }
+        for i in 0..content.len() {
+            let row = muted(if stacked { "  " } else if i == 0 { " ${label.pad(name, NAMES - 1)}" } else { std.text.repeat(" ", NAMES) })
+            row.append(content[i])
+            out.rows.push(row)
+        }
+    }
+    out.rows.push(ink.Styled.new())
+    move out
+}
+
+fn tenths(ms: u64) -> str {
+    // As the other client rounds: to the nearest tenth.
+    let t = (ms + 50) / 100
+    "${t / 10}.${t % 10}"
+}
+
+pub fn duration(ms: u64) -> str {
+    let s = ms / 1000
+    if s < 60 { return "${tenths(ms)}s" }
+    "${s / 60}m ${if s % 60 < 10 { "0" } else { "" }}${s % 60}s"
+}
+
+/// The end of a run hangs from the rail, as its last part.
+pub fn finished(mark: str, color: ink.Ink, said: str, ms: u64, width: u64) -> Sheet {
+    let row = ink.Styled.of(" ╰─ ", .Dim)
+    row.push(mark, ink.plain(color))
+    row.push(" $said ${duration(ms)}", ink.plain(.Muted))
+    let out = Sheet.new()
+    out.rows = [rail(), row.shorten(width)]
+    move out
+}

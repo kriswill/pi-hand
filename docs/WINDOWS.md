@@ -84,11 +84,11 @@ On native Windows, **Ctrl+Z** undoes one step in whatever you are editing:
 - in the prompt, your last edit;
 - right after you add a picture, that picture. Press it again to undo text.
 
-Undo stops at text pi-hand put there for you, such as a draft from `/recover` or a prompt that came back. It won't clear that text or bring back an earlier draft, a sent prompt or another session's text. It does not stop work or rewind the conversation, and does nothing in dialogs and pickers. There is no redo.
+Undo stops at text pi-hand put there for you, such as a draft from `/recover` or a prompt that came back. It won't clear that text or bring back an earlier draft, a sent prompt or another session's text. It does not stop work or rewind the conversation, and does nothing in dialogs and pickers (with `--wasm` it does undo in the filter of a list). There is no redo, except with `--wasm`: there Ctrl+Y redoes, both go a word at a time, and WSL has them too. See [selecting and editing](CLIENT.md#controls).
 
 Windows Terminal uses Ctrl+Minus to zoom out, so pi-hand's other undo key, Ctrl+-, only works if you forward it.
 
-WSL keeps Ctrl+- and does not use Ctrl+Z in the prompt. Undo stops at the same places as on native Windows.
+WSL keeps Ctrl+- and, without `--wasm`, does not use Ctrl+Z in the prompt. Undo stops at the same places as on native Windows.
 
 The key rules in these three sections are tested on Linux with the Windows and WSL settings selected, not on a Windows desktop or in WSL.
 

@@ -1,0 +1,41 @@
+/// What ends by itself after a while. The only list of these times: it says when the host has to
+/// ring, whether something is due then, and ends it.
+namespace client
+
+/// The question that nobody waits for any more, what was copied, the image on the clipboard, a
+/// window that has just been resized, and the Studio between two pages. 0 is none.
+fn ends(a: App) -> Vec<u64> { [a.deadline, a.copied_until, a.image_until, a.resting_at, a.studio_until] }
+
+fn has_ended(a: App, at: u64) -> bool { at != 0 && a.now >= at }
+
+/// A paste that has stalled is said to the user, and goes on.
+fn is_due(a: App) -> bool { stalled(a) || ends(a).any { at => has_ended(a, at) } }
+
+/// When the host has to ring, or 0.
+pub fn next_wake(mut a: App) -> u64 {
+    a.beat_at = next_beat(a)
+    if a.upload.is_some() || a.overwritten { return std.num.max(a.now, 1) }
+    let next = std.u64.MAX
+    for at in ends(a) { if at != 0 { next = std.num.min(next, at) } }
+    for at in [stalls_at(a), a.beat_at] { if at != 0 { next = std.num.min(next, at) } }
+    if next == std.u64.MAX { 0 } else { next }
+}
+
+/// Ends what is over. Pi stopped waiting for its question too.
+fn expire(mut a: App) {
+    if has_ended(a, a.deadline) {
+        if in_studio(a) { a.studio.rest() }
+        a.chat.asked = .None
+        close_question(mut a)
+    }
+    if has_ended(a, a.resting_at) {
+        a.resting_at = 0
+        a.placed_again = true
+    }
+    if has_ended(a, a.studio_until) { a.studio_until = 0 }
+    if has_ended(a, a.image_until) { a.image_until = 0 }
+    if has_ended(a, a.copied_until) {
+        a.copied = .None
+        a.copied_until = 0
+    }
+}

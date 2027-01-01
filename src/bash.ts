@@ -60,10 +60,12 @@ export type Bash = ToolDefinition<
   Row & Parameters<NativeCall>[2]["state"]
 >;
 export interface DevCommand {
-  prefix: string;
+  /** The whole first word of a command. */
+  names: ReadonlyArray<string>;
   hint: string;
   enabled: (ctx: ExtensionContext) => boolean;
   run: (
+    name: string,
     input: string,
     ctx: ExtensionContext,
     signal?: AbortSignal,
@@ -186,10 +188,12 @@ function developmentCommand(
   if (canReload && command.trim() === "pi-hand:reload") {
     return Promise.resolve(reload(ctx, canReload, signal));
   }
-  if (extra && command.trimStart().startsWith(extra.prefix)) {
+  const name = /^pi-hand:[a-z]+(?![\w-])/u.exec(command.trimStart())?.[0];
+  if (extra && name && extra.names.includes(name)) {
     if (!signal?.aborted && canReload?.(ctx) && extra.enabled(ctx)) {
       return extra.run(
-        command.trimStart().slice(extra.prefix.length).trim(),
+        name,
+        command.trimStart().slice(name.length).trim(),
         ctx,
         signal,
       );

@@ -1,0 +1,160 @@
+/// `\begin{…}`: rows of formulas, cases and matrices.
+namespace formula
+
+fn Parser.group_name(mut p: Parser) -> str {
+    p.skip_spaces()
+    if p.peek() != "{" { return p.fail() }
+    p.at += 1
+    let start = p.at
+    let depth: u64 = 1
+    while !p.done() {
+        let c = p.peek()
+        if c == "\\" {
+            p.at += 1
+            p.at += p.peek().len()
+            continue
+        }
+        if c == "{" { depth += 1 }
+        if c == "}" { depth -= 1 }
+        p.at += c.len()
+        if depth == 0 { return p.s[start..p.at - 1].clone() }
+    }
+    p.fail()
+}
+
+/// Two backslashes end a row, and brackets behind them say how far down the next one is.
+fn split_rows(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    while (try std.text.find(body[from..], "\\\\")).ok() is .Some(n) {
+        out.push(body[from..from + n].clone())
+        from += n + 2
+        if body[from..].starts_with("[") {
+            let end = from + 1
+            while end < body.len() && body.byte(end) != ']' && body.byte(end) != '\n' { end += 1 }
+            if end < body.len() && body.byte(end) == ']' { from = end + 1 }
+        }
+    }
+    out.push(body[from..].clone())
+    out
+}
+
+fn cells_of(row: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in row.split("&") { out.push(c.clone()) }
+    out
+}
+
+/// Without the columns that it names first.
+fn without_columns(body: str) -> str {
+    let rest = label.trim_start(body)
+    if !rest.starts_with("{") { return body.clone() }
+    match try std.text.find(rest, "}") { .Ok(n) => rest[n + 1..].clone(), .Err(_) => body.clone() }
+}
+
+fn Parser.environment(mut p: Parser, mut nodes: Vec<Tall>) -> str {
+    let name = p.group_name()
+    if name.is_empty() || !p.ok { return "" }
+    let ending = "\\end{$name}"
+    let .Ok(n) = try std.text.find(p.s[p.at..], ending) else { return p.fail() }
+    let body = p.s[p.at..p.at + n].clone()
+    p.at += n + ending.len()
+    match name {
+        "equation" | "equation*" | "displaymath" => label.trim(p.nested(mut nodes, body, true))
+        "aligned" | "align" | "align*" | "gather" | "gathered" | "multline" | "multline*" | "split" => p.aligned(mut nodes, body, false)
+        "alignedat" | "alignat" | "alignat*" => p.aligned(mut nodes, without_columns(body), true)
+        "cases" | "cases*" => p.cases(mut nodes, body)
+        "array" => p.matrix(mut nodes, name, without_columns(body))
+        "matrix" | "smallmatrix" | "pmatrix" | "bmatrix" | "Bmatrix" | "vmatrix" | "Vmatrix" => p.matrix(mut nodes, name, body)
+        _ => p.fail()
+    }
+}
+
+fn Parser.aligned(mut p: Parser, mut nodes: Vec<Tall>, body: str, pairs: bool) -> str {
+    let out: Vec<str> = []
+    for row in split_rows(body) {
+        let cells = cells_of(row)
+        let source = ""
+        for i in 0..cells.len() {
+            if pairs && i > 0 && i % 2 == 0 { source.push(" ") }
+            source.push(cells[i])
+        }
+        let said = label.trim(p.nested(mut nodes, source, true))
+        if !said.is_empty() { out.push(said) }
+    }
+    std.text.join(out, "\n")
+}
+
+/// Rows with something in them.
+fn Parser.cells(mut p: Parser, mut nodes: Vec<Tall>, body: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for row in split_rows(body) {
+        let cells: Vec<str> = []
+        for c in cells_of(row) { cells.push(label.trim(p.nested(mut nodes, c, false))) }
+        if cells.any({ c => !c.is_empty() }) { out.push(cells) }
+    }
+    out
+}
+
+/// A comma before the condition says nothing more.
+fn without_comma(s: str) -> str {
+    let t = trim_end(s)
+    if t.ends_with(",") { t[..t.len() - 1].clone() } else { s.clone() }
+}
+
+fn has_word(s: str) -> bool {
+    let t = s.lower()
+    for w in ["if", "when", "for", "otherwise"] {
+        if t.starts_with(w) && (t.len() == w.len() || !(std.text.is_ascii_alnum(t.byte(w.len())) || t.byte(w.len()) == '_')) { return true }
+    }
+    false
+}
+
+fn Parser.cases(mut p: Parser, mut nodes: Vec<Tall>, body: str) -> str {
+    let rows = p.cells(mut nodes, body)
+    let wide: u64 = 0
+    for r in rows { wide = std.num.max(wide, room_of(without_comma(r[0]))) }
+    let all: Vec<str> = []
+    for r in rows {
+        let value = without_comma(r[0])
+        let when = if r.len() > 1 { r[1].clone() } else { "" }
+        all.push(if when.is_empty() { value } else { "$value${std.text.repeat(KEPT, wide - room_of(value))}${if has_word(when) { " " } else { " if " }}$when" })
+    }
+    if all.is_empty() { return "" }
+    if all.len() == 1 { return "⎧ ${all[0]}" }
+    let middle = all.len() / 2
+    let lines: Vec<str> = []
+    for i in 0..all.len() {
+        if i == middle && all.len() % 2 == 0 { lines.push("⎨") }
+        lines.push("${if i == 0 { "⎧" } else if i + 1 == all.len() { "⎩" } else { "⎨" }} ${all[i]}")
+    }
+    mark(mut nodes, .Matrix { lines, baseline: middle })
+}
+
+fn Parser.matrix(mut p: Parser, mut nodes: Vec<Tall>, name: str, body: str) -> str {
+    let rows = p.cells(mut nodes, body)
+    let columns: u64 = 0
+    for r in rows { columns = std.num.max(columns, r.len()) }
+    let wide: Vec<u64> = []
+    for c in 0..columns {
+        let most: u64 = 0
+        for r in rows { if c < r.len() { most = std.num.max(most, room_of(r[c])) } }
+        wide.push(most)
+    }
+    // At the top, in the middle and at the bottom, left and right.
+    let sides: Vec<str> = match name { "pmatrix" => ["⎛", "⎞", "⎜", "⎟", "⎝", "⎠"], "bmatrix" => ["⎡", "⎤", "⎢", "⎥", "⎣", "⎦"], "Bmatrix" => ["⎧", "⎫", "⎨", "⎬", "⎩", "⎭"], "vmatrix" => ["│", "│", "│", "│", "│", "│"], "Vmatrix" => ["║", "║", "║", "║", "║", "║"], _ => [] }
+    let lines: Vec<str> = []
+    for i in 0..rows.len() {
+        let cells: Vec<str> = []
+        for c in 0..columns {
+            let cell = if c < rows[i].len() { rows[i][c].clone() } else { "" }
+            cells.push("$cell${std.text.repeat(KEPT, less(wide[c], room_of(cell)))}")
+        }
+        let row = std.text.join(cells, " │ ")
+        let at: u64 = if i == 0 { 0 } else if i + 1 == rows.len() { 4 } else { 2 }
+        lines.push(if sides.is_empty() { row } else { "${sides[at]} $row ${sides[at + 1]}" })
+    }
+    if lines.is_empty() { return "" }
+    if lines.len() == 1 { return lines[0].clone() }
+    mark(mut nodes, .Matrix { lines, baseline: 0 })
+}

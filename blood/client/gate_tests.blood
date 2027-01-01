@@ -1,0 +1,114 @@
+namespace client
+
+/// The marks that the client has asked about since the last time.
+fn marks_in(mut a: App) -> Vec<u32> {
+    let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    a.for_terminal.clear()
+    let out: Vec<u32> = []
+    for part in said.split("\x1b[?") { if part.ends_with("$$p") { out.push((std.text.parse_u64(part[..part.len() - 2]) ?? 0).to_u32()) } }
+    out
+}
+
+fn terminal_says(mut a: App, mark: u32) { let _ = on_event(mut a, .Mode { mode: mark, value: 0 }, []) }
+
+/// The terminal has drawn what is new, and somebody has read it.
+fn seen_by_user(mut a: App) {
+    if a.chat.asked.is_some() { a.readable = true }
+    let _ = ask_gates(mut a)
+    for mark in marks_in(mut a) { terminal_says(mut a, mark) }
+    a.now += 500_000_000
+}
+
+const FOLDER: str = "{\"folder\":\"/a\",\"title\":\"Do you trust this folder?\",\"text\":\"x\",\"options\":[\"Yes\",\"Once\",\"No\"]}"
+
+fn asked_about_trust() -> App {
+    let a = App.new("/work", "/home", false, "")
+    a.now = 1
+    a.ask_trust(FOLDER)
+    a.gate.shut(SETTLING, a.now)
+    let _ = seen_at(mut a, 80, 24)
+    let _ = ask_gates(mut a)
+    a
+}
+
+test "a key counts only if it was typed after the question was on the screen, however late it is" {
+    let a = asked_about_trust()
+    let marks = marks_in(mut a)
+    assert marks.len() == 1
+    // Held back for long. The answer of the terminal is behind them.
+    a.now += UNANSWERED / 2
+    let _ = tap(mut a, '1')
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.picked == .Some(2) && a.trust.is_empty()
+    terminal_says(mut a, marks[0] + 1)
+    assert !a.gate.opens(a.now + UNANSWERED / 4)
+    terminal_says(mut a, marks[0])
+    let _ = tap(mut a, '1')
+    assert a.picked == .Some(2)
+    a.now += SETTLING
+    // The choice has to be seen too, and this is no matter of time.
+    let _ = tap(mut a, '1')
+    let _ = seen_at(mut a, 80, 24)
+    let _ = ask_gates(mut a)
+    let chosen = marks_in(mut a)
+    assert chosen.len() == 1 && chosen[0] != marks[0]
+    a.now += UNANSWERED / 2
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.trust.is_empty()
+    terminal_says(mut a, chosen[0])
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.trust.contains("\"trusted\":true")
+}
+
+test "with a terminal that never answers, time alone has to do" {
+    let a = asked_about_trust()
+    let _ = tap(mut a, '1')
+    a.now += SETTLING
+    let _ = tap(mut a, '1')
+    assert a.picked == .Some(2)
+    a.now += UNANSWERED
+    let _ = tap(mut a, '1')
+    assert a.picked == .Some(0)
+    let _ = ask_gates(mut a)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.trust.is_empty()
+    a.now += UNANSWERED
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert !a.trust.is_empty()
+    // It waits for no answer the next time, but for one that is only slow it does.
+    let g = a.gate.clone()
+    g.shut(5, a.now)
+    let out = std.bytes.Bytes.new()
+    g.ask(FIRST_MARK, false, mut out)
+    g.asked = a.now
+    assert !g.opens(a.now + SEEN) && g.opens(a.now + SEEN + 5)
+    // Apple's Terminal would write the question on the screen.
+    out.clear()
+    g.ask(FIRST_MARK, true, mut out)
+    assert out.is_empty() && g.mark == FIRST_MARK
+    let a = asked_about_trust()
+    terminal_says(mut a, marks_in(mut a)[0])
+    a.now += SETTLING
+    let _ = tap(mut a, '1')
+    let _ = ask_gates(mut a)
+    let _ = tap(mut a, 'x')
+    let _ = ask_gates(mut a)
+    a.now += UNANSWERED * 2
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.trust.is_empty()
+    a.now += SLOW
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert !a.trust.is_empty()
+    // After a stop it asks again.
+    let a = asked_about_trust()
+    let first = marks_in(mut a)
+    let _ = update(mut a, .Resumed)
+    let _ = seen_at(mut a, 80, 24)
+    let _ = ask_gates(mut a)
+    let again = marks_in(mut a)
+    assert again.len() == 1 && again[0] != first[0]
+    // Time in the shell says nothing about the terminal.
+    a.now += UNANSWERED * 3
+    let _ = update(mut a, .Resumed)
+    assert a.gate.patience == UNANSWERED
+}

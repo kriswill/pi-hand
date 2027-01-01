@@ -1,0 +1,116 @@
+/// Search as in tui/inspector-model.ts: the exact words first, then letters in that order
+/// and near each other. Lengths are in UTF-16 units, as JavaScript counts.
+namespace studio
+
+/// Text without case, and where each unit of it comes from.
+struct Folded { units: Vec<u16>, from: Vec<u64>, to: Vec<u64> }
+
+fn push_units(mut out: Vec<u16>, c: u32) {
+    if c > 0xffff {
+        let v = c - 0x1_0000
+        out.push((0xd800 + (v >> 10)).to_u16())
+        out.push((0xdc00 + (v & 0x3ff)).to_u16())
+    } else {
+        out.push(c.to_u16())
+    }
+}
+
+/// Without case, as JavaScript does it: a dotted capital I becomes two characters.
+fn lowered(s: str) -> str { if s.is_ascii() { s.lower() } else { s.replace("\u{130}", "i\u{307}").lower() } }
+
+fn units_of(s: str) -> Vec<u16> {
+    let out: Vec<u16> = []
+    for c in lowered(s).chars() { push_units(mut out, c) }
+    out
+}
+
+/// How many units JavaScript counts.
+fn length(s: str) -> u64 {
+    if s.is_ascii() { return s.len() }
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+
+/// The first `n` units.
+fn first_units(s: str, n: u64) -> str {
+    let used: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        used += if next.c > 0xffff { 2 } else { 1 }
+        if used > n { break }
+        at += next.len
+    }
+    s[..at].clone()
+}
+
+fn folded(s: str) -> Folded {
+    let out = Folded { units: [], from: [], to: [] }
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        for c in lowered(s[at..at + next.len]).chars() {
+            let before = out.units.len()
+            push_units(mut out.units, c)
+            for _ in before..out.units.len() {
+                out.from.push(at)
+                out.to.push(at + next.len)
+            }
+        }
+        at += next.len
+    }
+    out
+}
+
+/// What the user looks for.
+struct Needle { term: Vec<u16>, exact: bool }
+
+fn Needle.of(query: str) -> Needle {
+    let s = lowered(label.trim(query))
+    let exact = s.len() > 1 && s.starts_with("\"") && s.ends_with("\"")
+    Needle { term: units_of(if exact { s[1..s.len() - 1].clone() } else { s.clone() }), exact }
+}
+
+/// `rank` 0 is the exact words.
+@derive(Copy, Eq)
+struct Hit { start: u64, length: u64, rank: u64 }
+
+fn find(text: [u16], n: Needle) -> Option<Hit> {
+    let size = n.term.len()
+    let line_end: u16 = 10
+    if size == 0 { return .Some(Hit { start: 0, length: 0, rank: 0 }) }
+    let first = n.term[0]
+    let i: u64 = 0
+    while i + size <= text.len() {
+        if text[i] == first {
+            let k: u64 = 1
+            while k < size && text[i + k] == n.term[k] { k += 1 }
+            if k == size { return .Some(Hit { start: i, length: size, rank: 0 }) }
+        }
+        i += 1
+    }
+    if n.exact { return .None }
+    // Near each other: a long build log should not match every query.
+    let from: i64 = -1
+    let index: u64 = 0
+    for j in 0..text.len() {
+        if j.to_i64() - from > (size * 3 + 8).to_i64() || text[j] == line_end {
+            index = 0
+            from = -1
+        }
+        if text[j] != n.term[index] { continue }
+        if index == 0 { from = j.to_i64() }
+        index += 1
+        if index == size { return .Some(Hit { start: from.to_u64(), length: j + 1 - from.to_u64(), rank: 1 }) }
+    }
+    .None
+}
+
+/// Where in `text`, in bytes, and how well it fits.
+fn hit_in(text: str, n: Needle) -> Option<(u64, u64, u64)> {
+    let f = folded(text)
+    let h = find(f.units.items.slice(0, f.units.len()), n)?
+    if h.length == 0 { return .Some((0, 0, h.rank)) }
+    .Some((f.from[h.start], f.to[h.start + h.length - 1], h.rank))
+}

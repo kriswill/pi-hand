@@ -1,0 +1,7 @@
+/// The list under the prompt: commands, files, sessions and prompts to pick from. No host.
+Package {
+    name: "menu"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "label" }, Dep { name: "sessions" }]
+}

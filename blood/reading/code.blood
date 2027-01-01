@@ -1,0 +1,47 @@
+/// Code in colour. The text never changes, also when it is incomplete.
+namespace reading
+
+/// Longer code is shown without colours.
+const LIMIT: u64 = 16_384
+
+fn color(tone: syntax.Tone) -> ink.Ink {
+    match tone {
+        .Keyword => .Keyword
+        .StringLit => .String
+        .Comment | .Info => .Comment
+        .Number | .Constant => .Number
+        .Type => .Type
+        .Function => .Function
+        .Property | .Parameter | .Variable => .Variable
+        .Operator | .Punctuation => .Operator
+        .Addition => .Success
+        .Deletion => .Error
+        _ => .Text
+    }
+}
+
+/// The lines of `text` in the language that `info` names first.
+pub fn code(text: str, info: str) -> Vec<ink.Styled> {
+    let words = label.words(info)
+    let language = if words.is_empty() { "" } else { words[0].lower() }
+    let lexer = syntax.start(language)
+    let out: Vec<ink.Styled> = []
+    for line in text.split("\n") {
+        if language.is_empty() || text.len() > LIMIT {
+            out.push(ink.Styled.of(line, .Text))
+            continue
+        }
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, line, mut spans)
+        let row = ink.Styled.new()
+        let at: u64 = 0
+        for s in spans {
+            if s.start > at { row.push(line[at..s.start], ink.plain(.Text)) }
+            row.push(line[s.start..s.end], ink.plain(color(s.tone)))
+            at = s.end
+        }
+        row.push(line[at..], ink.plain(.Text))
+        out.push(row)
+    }
+    move out
+}

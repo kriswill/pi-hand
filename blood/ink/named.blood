@@ -1,0 +1,24 @@
+/// Colors that a reply names itself, as in \textcolor{red}{x}. The theme makes the shades.
+namespace ink
+
+pub const NAMED: [str; 14] = ["red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "pink", "brown", "gray"]
+
+/// Where they start among the tiles.
+const FIRST: u16 = 1024
+
+/// Which of them that is. Another spelling of gray is one too.
+pub fn named(name: str) -> Option<u64> {
+    let plain = label.trim(name).lower()
+    let wanted = if plain == "grey" { "gray" } else { plain }
+    for i in 0..NAMED.len() { if NAMED[i] == wanted { return .Some(i) } }
+    .None
+}
+
+/// The same text in that color.
+pub fn Style.colored(s: Style, i: u64) -> Style { Style { tile: FIRST + i.to_u16(), ..s } }
+
+/// The name of the color, if it is one of these.
+pub fn Style.color_name(s: Style) -> Option<str> {
+    if s.tile < FIRST || (s.tile - FIRST).to_u64() >= NAMED.len() { return .None }
+    .Some(NAMED[(s.tile - FIRST).to_u64()].clone())
+}

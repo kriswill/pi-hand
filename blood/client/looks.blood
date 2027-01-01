@@ -1,0 +1,205 @@
+/// `/theme` and `/copy`. Agree with tui/theme.ts and tui/copy.ts.
+namespace client
+
+/// What was copied, for the mark on its button, and to which computer. Goes along with the request,
+/// since several can be on their way.
+@derive(std.Eq)
+pub struct Copied { pub unit: u64, pub source: u64, pub name: str, pub to: str = "" }
+
+const RECEIPT: u64 = 2_500_000_000
+const FAILURE: u64 = 3_500_000_000
+
+fn App.recolor(mut a: App) {
+    let light = match a.look.mode { .System => a.ground_light, .Light => true, .Dark => false }
+    let ground: Option<theme.Rgb> = if a.look.mode == .System { a.ground } else { .None }
+    let before = a.palette
+    a.palette = theme.Palette.new(light, a.look.accent, ground)
+    // They have the color of the text around them, and others that go with the highlight.
+    if a.maths && a.palette != before { redo_pictures(mut a) }
+}
+
+/// The terminal has said what its background is.
+fn grounded(mut a: App, light: bool, rgb: Option<u32>) {
+    a.ground_light = light
+    a.ground = match rgb { .Some(c) => .Some(theme.Rgb { r: ((c >> 16) & 255).to_u8(), g: ((c >> 8) & 255).to_u8(), b: (c & 255).to_u8() }), .None => .None }
+}
+
+fn swatch(name: str, c: theme.Rgb, note: str) -> menu.Item {
+    let item = menu.Item.new(name, "${c.hex()}$note")
+    item.swatch = .Some((c.r.to_u32() << 16) | (c.g.to_u32() << 8) | c.b.to_u32())
+    item
+}
+
+fn offer_modes(mut a: App) {
+    let items: Vec<menu.Item> = []
+    for m in [theme.Mode.System, theme.Mode.Light, theme.Mode.Dark] {
+        items.push(menu.Item.new(m.name(), if m == a.look.mode { "current" } else if m == .System { "follow terminal" } else { "" }))
+    }
+    items.push(swatch("highlight", a.look.accent, " · choose color"))
+    a.menu.choose("Theme", move items)
+    a.offer = .Theme
+}
+
+fn offer_colors(mut a: App) {
+    let items: Vec<menu.Item> = []
+    for h in theme.highlights() { items.push(swatch(h.0, h.1, if h.1 == a.look.accent { " · current" } else { "" })) }
+    items.push(menu.Item.new("custom", "#hex · rgb() · hsl()"))
+    a.menu.choose("Highlight · ${a.look.accent.hex()}", move items)
+    a.offer = .Theme
+}
+
+fn set_theme(mut a: App, value: str) {
+    let name = label.trim(value).lower()
+    if name.is_empty() { return offer_modes(mut a) }
+    if name == "highlight" { return offer_colors(mut a) }
+    if name == "custom" {
+        set_prompt(mut a, "/theme ")
+        return tell(mut a, "Enter a color: /theme #ff9500 · rgb(255, 149, 0) · hsl(35, 100%, 50%)")
+    }
+    match theme.mode(name) {
+        .Some(m) => a.look.mode = m
+        .None => match theme.highlight(name) {
+            .Some(c) => a.look.accent = c
+            .None => return fault(mut a, "Use /theme to choose, or /theme #ff9500, rgb(255, 149, 0) or hsl(35, 100%, 50%).")
+        }
+    }
+    a.asks.push(.SaveTheme { text: a.look.write() })
+}
+
+/// Everything on screen that can be copied, the newest first.
+fn copies(a: App) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let i = a.units.len()
+    while i > 0 {
+        i -= 1
+        for s in 0..a.units[i].sheet.sources.len() { out.push((i, s)) }
+    }
+    out
+}
+
+fn offer_copies(mut a: App) {
+    let all = copies(a)
+    if all.is_empty() { return tell(mut a, "Nothing to copy yet.") }
+    let items: Vec<menu.Item> = []
+    for i in 0..all.len() {
+        let s = a.units[all[i].0].sheet.sources[all[i].1].clone()
+        let start = label.cut(label.one_line(s.value), 180)
+        let item = menu.Item.new("${s.kind.name()} ${i + 1}", start)
+        item.aliases = if s.kind == .Formula { "latex svg png ${start.lower()}" } else { start.lower() }
+        items.push(item)
+    }
+    // What the rows are now, so that a later change copies nothing else.
+    a.copying = all.map { x => (x.0, x.1, a.units[x.0].sheet.sources[x.1].clone()) }
+    a.menu.choose("Copy · type to filter · expand tools for more", move items)
+    a.offer = .Copy
+}
+
+fn copy_source(mut a: App, unit: u64, source: u64) {
+    if unit >= a.units.len() || source >= a.units[unit].sheet.sources.len() { return }
+    let s = a.units[unit].sheet.sources[source].clone()
+    start_copy(mut a, unit, source, s.kind.name().lower(), s.value, s.kind)
+}
+
+/// Whether a popup would be seen, and gets the keys.
+fn can_pop_up(a: App) -> bool { a.loading == 0 && match holder(a) { .Prompt | .Popup => true, _ => false } }
+
+fn holds_formula(s: reading.Source, tex: str) -> bool { (s.kind == .Formula || s.kind == .Latex) && s.value == tex }
+
+/// The button that the popup is for. A reply that has just been finished has others before it.
+fn formula_at(a: App) -> Option<(u64, u64)> {
+    let (unit, source, tex) = a.formula.clone()?
+    if unit < a.units.len() && source < a.units[unit].sheet.sources.len() && holds_formula(a.units[unit].sheet.sources[source], tex) { return .Some((unit, source)) }
+    let i = a.units.len()
+    while i > 0 {
+        i -= 1
+        if a.units[i].sheet.sources.find_index({ s => holds_formula(s, tex) }) is .Some(s) { return .Some((i, s)) }
+    }
+    .None
+}
+
+/// Before every frame: what is not on the screen must not take the next key.
+fn close_unseen(mut a: App, width: u16, height: u16) {
+    if a.menu.mode != .Popup {
+        // Text can close one too. What its rows meant goes with it.
+        a.machines = .None
+        a.formula = .None
+        return
+    }
+    let seen = can_pop_up(a) && (a.machines.is_some() || formula_at(a).is_some()) && a.menu.rows(width.to_u64(), room_for(a, .Menu, a.width, height)).any { r => r.selected }
+    if !seen { leave_list(mut a) }
+}
+
+/// What a formula can be copied as. Again on the same button closes it.
+fn offer_formula(mut a: App, unit: u64, source: u64, tex: str) {
+    let same = a.menu.mode == .Popup && a.machines.is_none() && formula_at(a) == .Some((unit, source))
+    if same { return leave_list(mut a) }
+    if !can_pop_up(a) { return start_copy(mut a, unit, source, "LaTeX", tex, .Latex) }
+    let items = [menu.Item.new("LaTeX", "the source"), menu.Item.new("SVG", "in the color of the text")].to_vec()
+    if a.copies_pictures || !a.herdr.is_empty() {
+        items.push(menu.Item.new("PNG light", "black on white"))
+        items.push(menu.Item.new("PNG dark", "white on dark gray"))
+    }
+    leave_list(mut a)
+    // This is what the user wants now. A list of computers would come over it.
+    a.sending = .None
+    a.finder.closed = true
+    a.shows_keys = false
+    a.menu.pop_up("Copy formula as", move items)
+    a.formula = .Some((unit, source, tex.clone()))
+    close_unseen(mut a, a.width, a.height)
+    // A window this small has no room for it.
+    if a.menu.mode != .Popup { start_copy(mut a, unit, source, "LaTeX", tex, .Latex) }
+}
+
+fn copy_formula(mut a: App, i: u64) {
+    let name = a.menu.path(i)
+    let at = formula_at(a)
+    let found = std.mem.replace(mut a.formula, .None)
+    leave_list(mut a)
+    let .Some(f) = found else { return }
+    if at is .Some(now) { f = (now.0, now.1, f.2.clone()) }
+    if i == 0 { return start_copy(mut a, f.0, f.1, name, f.2, .Latex) }
+    let c = Copied { unit: f.0, source: f.1, name }
+    let ask: Ask = .CopyMaths { tex: f.2.clone(), form: if i == 1 { .Svg } else if i == 2 { .Light } else { .Dark }, to: "", of: c.clone() }
+    // As text, it reaches whoever looks.
+    if i > 1 { return copy_picture_out(mut a, c, ask) }
+    a.asks.push(ask)
+}
+
+fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str, kind: reading.Kind) {
+    if kind == .Formula { return offer_formula(mut a, unit, source, value) }
+    let c = Copied { unit, source, name: name.clone() }
+    if kind == .Image {
+        let data = picture_data(a, unit, source, value)
+        return copy_picture_out(mut a, c, .CopyImage { data, to: "", of: c.clone() })
+    }
+    a.asks.push(.Copy { text: label.copyable(if kind == .Markdown || kind == .Table { reading.github(value) } else { value }), of: .Some(c) })
+}
+
+/// The file that a unit shows, in Base64. Nothing if it has become another one since.
+fn picture_data(a: App, unit: u64, source: u64, value: str) -> str {
+    if unit >= a.units.len() || a.units[unit].from >= a.chat.entries.len() { return "" }
+    if source >= a.units[unit].sheet.sources.len() || a.units[unit].sheet.sources[source].value != value { return "" }
+    match a.chat.entries[a.units[unit].from] { .Picture { data, .. } => data.clone(), _ => "" }
+}
+
+/// A third more in Base64, and terminals drop what is over 100,000.
+const FAR: u64 = 75_000
+
+/// The original text of an entry in Context Studio.
+fn studio_copied(mut a: App, ok: bool, text: str) {
+    let far = (!ok || a.watched_from_afar) && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
+    a.studio.copied(ok || far)
+}
+
+/// Without a clipboard here, the terminal may have one: over SSH it is on another computer.
+fn copied(mut a: App, ok: bool, text: str, c: Copied) {
+    // Also when this computer has it: the user may be at another one.
+    let sent = (!ok || a.watched_from_afar) && !text.is_empty() && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
+    a.copy_far = !ok && sent
+    a.copy_here = ok && !sent && a.watched_from_afar && c.to.is_empty()
+    a.copied = .Some(c.clone())
+    a.copy_size = count_chars(text)
+    a.copy_ok = ok || a.copy_far
+    a.copied_until = a.now + if ok { RECEIPT } else { FAILURE }
+}

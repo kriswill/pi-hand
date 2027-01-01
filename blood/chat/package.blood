@@ -1,0 +1,7 @@
+/// The conversation: what Pi's records mean for the screen and what to answer. No host.
+Package {
+    name: "chat"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "pi" }, Dep { name: "label" }, Dep { name: "reading" }, Dep { name: "stage" }]
+}

@@ -1,0 +1,285 @@
+/// What a launcher sees of the client: bytes in, messages out.
+namespace wasm_client
+
+fn config(ask: str) -> Config {
+    Config {
+        cwd: "/project", home: "/home", windows: false, args: ["--model", "m"], settings: "", extension: "/ext.ts", session: "", expected: "", signed_in: .None, zones: [], theme: "", model: "", ask: ask.clone(), remote: true, forwards: false,
+        env: [Setting { name: "TERM", value: "xterm-256color" }, Setting { name: "COLORTERM", value: "truecolor" }],
+    }
+}
+
+fn opened() -> Face fails { launch.Refused } {
+    let f = open(config(""), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    f
+}
+
+/// Takes what waits, and answers the bodies of one kind.
+fn taken(mut f: Face, what: Said) -> str {
+    let all = std.mem.replace(mut f.out, std.bytes.Bytes.new())
+    let bytes = all.view_of()
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = at + 5 + std.bytes.load_u32_le(bytes, at + 1).to_u64()
+        if bytes[at] == tag(what) { out.push_bytes(bytes[at + 5..end]) }
+        at = end
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "it starts with Pi's options, and draws once it knows the size" {
+    let f = opened()?
+    let screen = f.out.clone()
+    assert taken(mut f, .Start).contains("\"--mode\",\"rpc\",\"-e\",\"/ext.ts\"")
+    f.out = screen
+    let shown = taken(mut f, .Screen)
+    assert shown.contains("Starting Pi…") || f.rt.capture_text().contains("Starting Pi…")
+    // Node and Bun would also go to the first column.
+    assert !shown.contains("\n")
+}
+
+test "keys reach the prompt, and Ctrl+C in an empty one says goodbye" {
+    let f = opened()?
+    step(mut f, 1_100_000_000, KEYS, b"hi \xc3\xbc")
+    assert f.rt.capture_text().contains("hi ü")
+    step(mut f, 1_200_000_000, KEYS, b"\x03")
+    assert !f.over
+    let _ = taken(mut f, .Screen)
+    step(mut f, 1_300_000_000, KEYS, b"\x03")
+    assert f.over && taken(mut f, .Leaving).contains("\"why\":\"quit\"")
+    // Nothing after that brings it back.
+    step(mut f, 1_400_000_000, KEYS, b"x")
+    assert taken(mut f, .Screen).is_empty()
+}
+
+test "records of Pi can come in pieces, and a damaged one ends Pi" {
+    let f = opened()?
+    let _ = taken(mut f, .Fault)
+    step(mut f, 2_000_000_000, OUTPUT, b"{\"type\":\"agent_")
+    step(mut f, 2_000_000_001, OUTPUT, b"start\"}\n")
+    assert taken(mut f, .Fault).is_empty()
+    step(mut f, 2_000_000_002, OUTPUT, b"{broken\n")
+    assert taken(mut f, .Fault) == "Pi sent a malformed record"
+    // Nothing after it counts.
+    step(mut f, 2_000_000_002, OUTPUT, b"{\"type\":\"agent_settled\"}\n{broken\n")
+    assert taken(mut f, .Fault).is_empty() && f.app.chat.running
+    step(mut f, 2_000_000_003, ENDED, b"it exited")
+    assert f.rt.capture_text().contains("Pi stopped: it exited")
+}
+
+test "nothing follows a goodbye, whatever the terminal has just answered" {
+    let f = opened()?
+    let _ = taken(mut f, .Modes)
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[?0u\x03")
+    let all = f.out.clone()
+    assert taken(mut f, .Leaving).contains("quit")
+    f.out = all
+    assert taken(mut f, .Modes).is_empty()
+}
+
+test "a mode that the terminal takes is told apart from the screen" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[?0u")
+    assert taken(mut f, .Modes) == "\x1b[>31u\x1b[?u"
+}
+
+test "another viewer's size changes nothing" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[48;24;140;528;1400t")
+    assert f.rt.cols == 80 && f.rt.rows == 24
+}
+
+test "a frame counts as written after every call" {
+    let f = opened()?
+    f.app.unwritten = true
+    step(mut f, 2_000_000_000, TICK, [])
+    assert !f.app.unwritten
+}
+
+/// The terminal has drawn all that has come, and answers what stands behind it.
+fn terminal_draws(mut f: Face, now: u64) -> str {
+    let all = f.out.clone()
+    let shown = taken(mut f, .Screen)
+    f.out = all
+    let mark = ""
+    for part in shown.split("\x1b[?") { if part.starts_with("3") && part.ends_with("$$p") { mark = part[..part.len() - 2].clone() } }
+    if !mark.is_empty() { step(mut f, now, KEYS, std.bytes.of_str("\x1b[?$mark;0$$y")) }
+    shown
+}
+
+test "a question about trust comes before Pi, and what was typed before it could be read is no answer" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    // A slow computer: the first frame takes three seconds.
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 4_000_000_000, KEYS, b"1\r")
+    assert taken(mut f, .Trust).is_empty()
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    // What stands behind the frame is answered once that has been drawn.
+    let shown = terminal_draws(mut f, 4_200_000_000)
+    assert (try std.text.rfind(shown, "$$p")).ok() is .Some(at) && (try std.text.rfind(shown, "Trust?")).ok() is .Some(title) && title < at
+    step(mut f, 4_300_000_000, KEYS, b"1\r")
+    assert taken(mut f, .Trust).is_empty()
+    // The choice and its Enter come at once: only the choice counts.
+    step(mut f, 4_700_000_000, KEYS, b"2\r")
+    assert f.rt.capture_text().contains("❯ 2.")
+    let _ = terminal_draws(mut f, 4_700_000_001)
+    let all = f.out.clone()
+    assert taken(mut f, .Trust).is_empty()
+    f.out = all
+    step(mut f, 4_700_000_002, KEYS, b"\r")
+    assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
+}
+
+test "Ctrl+Z asks to be stopped, once" {
+    for key in ["\x1a", "\x1b[122;5u", "\x1b[122;5:1u\x1b[122;5:3u"] {
+        let f = opened()?
+        let _ = taken(mut f, .Stop)
+        step(mut f, 2_000_000_000, KEYS, std.bytes.of_str(key))
+        assert taken(mut f, .Stop) == "{}"
+        step(mut f, 2_100_000_000, KEYS, b"x")
+        assert taken(mut f, .Stop).is_empty() && f.app.editor.text() == "x"
+    }
+}
+
+test "the first key after a pause answers the question about trust" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    assert due(f) != 0
+    let _ = terminal_draws(mut f, 1_010_000_000)
+    step(mut f, 2_000_000_000, KEYS, b"2")
+    assert f.rt.capture_text().contains("❯ 2.")
+    let _ = terminal_draws(mut f, 2_000_000_001)
+    step(mut f, 2_100_000_000, KEYS, b"\r")
+    assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
+}
+
+test "a key after Escape is a key of its own, also if nobody rang in between" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"?")
+    let open = f.app.shows_keys
+    assert open
+    step(mut f, 2_100_000_000, KEYS, b"\x1b")
+    step(mut f, 2_200_000_000, KEYS, b"a")
+    assert !f.app.shows_keys && f.app.editor.text() == "a"
+}
+
+test "Escape leaves the question about trust, and no key after it answers" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    let _ = terminal_draws(mut f, 1_010_000_000)
+    step(mut f, 2_000_000_000, KEYS, b"1")
+    assert f.rt.capture_text().contains("❯ 1.")
+    step(mut f, 3_000_000_000, KEYS, b"\x1b")
+    // Nobody rang in between.
+    step(mut f, 3_100_000_000, KEYS, b"\r")
+    let all = f.out.clone()
+    assert f.over && taken(mut f, .Trust).is_empty()
+    f.out = all
+    assert taken(mut f, .Leaving).contains("\"trust\":\"\"")
+    step(mut f, 3_200_000_000, KEYS, b"1\r")
+    assert f.out.is_empty()
+}
+
+test "after a stop the terminal's modes go on again" {
+    let f = opened()?
+    let _ = taken(mut f, .Modes)
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[?0u")
+    let first = taken(mut f, .Modes)
+    assert first.contains("[>31u")
+    step(mut f, 2_100_000_000, KEYS, b"\x1a")
+    step(mut f, 3_000_000_000, RESUMED, [])
+    step(mut f, 3_100_000_000, KEYS, b"\x1b[?0u")
+    assert taken(mut f, .Modes) == first
+}
+
+test "a new build waits for a pause, and hands the draft over" {
+    let c = config("")
+    c.env.push(Setting { name: "PI_HAND_DEV", value: "1" })
+    let f = open(c, 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 2_000_000_000, ENDED, b"it exited")
+    step(mut f, 3_000_000_000, KEYS, b"half")
+    step(mut f, 3_100_000_000, PARENT, b"{\"type\":\"ready\",\"text\":\"Source changed\"}")
+    assert !f.over && due(f) != 0 && due(f) <= 3_300_000_000
+    step(mut f, 3_300_000_000, TICK, [])
+    assert !f.over
+    let _ = taken(mut f, .Screen)
+    step(mut f, 3_900_000_000, TICK, [])
+    let all = f.out.clone()
+    let bye = taken(mut f, .Leaving)
+    assert f.over && bye.contains("\"why\":\"reload\"") && bye.contains("half")
+    f.out = all
+}
+
+test "/reload asks the parent for a build" {
+    let c = config("")
+    c.env.push(Setting { name: "PI_HAND_DEV", value: "1" })
+    let f = open(c, 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 2_000_000_000, KEYS, b"/reload")
+    step(mut f, 2_100_000_000, KEYS, b"\r")
+    assert taken(mut f, .Parent) == "\x1epi-hand {\"type\":\"build\"}\n"
+}
+
+test "a key that only moves the cursor is on the screen at once, and where it is" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"abc def")
+    let _ = taken(mut f, .Screen)
+    let went: Vec<str> = []
+    for key in ["\x1b[D", "\x1b[1;5D", "\x1b[H", "\x1b[C", "\x1b[H", "\x1b[D"] {
+        step(mut f, 2_100_000_000, KEYS, std.bytes.of_str(key))
+        let shown = taken(mut f, .Screen)
+        went.push("${f.app.editor.caret()}${if shown.is_empty() { "-" } else { "" }}")
+        // The row has "› " before the text.
+        assert f.rt.grid.cursor_col == 2 + f.app.editor.caret()
+    }
+    // At the start, nothing is left to do.
+    assert went == ["6", "4", "0", "1", "0", "0-"] && f.app.editor.text() == "abc def"
+}
+
+test "a click answers the question about trust no earlier than a key" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    let rows = f.rt.capture_text().lines()
+    let at = rows.find_index({ r => r.contains("1. Yes") }) ?? 0
+    step(mut f, 1_000_000_002, KEYS, std.bytes.of_str("\x1b[<0;20;${at + 1}M\x1b[<0;20;${at + 1}m"))
+    let all = f.out.clone()
+    assert taken(mut f, .Trust) == ""
+    f.out = all
+    let _ = terminal_draws(mut f, 1_100_000_000)
+    step(mut f, 2_000_000_000, KEYS, std.bytes.of_str("\x1b[<0;20;${at + 1}M\x1b[<0;20;${at + 1}m"))
+    assert taken(mut f, .Trust).contains("\"trusted\":true")
+}
+
+test "where the terminal never answers, a choice and its Enter at once confirm nothing" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 1_000_000_002, TICK, [])
+    // No reply. A first choice after the time limit, another a second later with its Enter in one read.
+    step(mut f, 3_000_000_000, KEYS, b"j")
+    step(mut f, 3_000_000_001, TICK, [])
+    step(mut f, 4_100_000_000, KEYS, b"1\r")
+    assert taken(mut f, .Trust) == ""
+}
+
+/// All by the launcher's own calls. The hint ends at 8_000_000_000.
+fn hint_face() -> Face fails { launch.Refused } {
+    let f = opened()?
+    f.app.chat.ready = true
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[I")
+    let id: u64 = 0
+    for k in f.asked.keys() { if (try f.asked.get(k)).ok() is .Some(q) && q is .Peek { id = k } }
+    step(mut f, 2_000_000_000, DONE, std.bytes.of_str("{\"id\":$id,\"ok\":true,\"names\":[],\"nested\":[],\"facts\":[],\"wall\":0,\"text\":\"7\",\"data\":\"\",\"mime\":\"\",\"keeps\":false}"))
+    f
+}
+
+test "the hint for an image goes, also if the mouse moves just then" {
+    let f = hint_face()?
+    step(mut f, 8_000_000_050, KEYS, b"\x1b[<35;6;5M")
+    step(mut f, 8_000_000_060, TICK, [])
+    step(mut f, 20_000_000_000, KEYS, b"\x1b[<35;7;5M")
+    step(mut f, 20_000_000_010, TICK, [])
+    assert !f.rt.capture_text().contains("Image on clipboard")
+}

@@ -1,0 +1,206 @@
+/// Prompts taken back from Pi, and any typed while those wait. Agrees with
+/// tui/waiting.ts. Pi's own queue holds everything else.
+namespace queue
+
+@derive(Eq, Copy)
+pub enum Lane { Steer, Later }
+/// As Pi names it.
+pub fn Lane.name(l: Lane) -> str { if l == .Steer { "steer" } else { "followUp" } }
+
+@derive(Eq)
+pub struct Item {
+    /// 0 until it waits here.
+    pub id: u64,
+    pub text: str,
+    pub lane: Lane,
+    pub pictures: Vec<chat.Staged>,
+    /// What Pi receives for a template or skill. Other prompts send their text.
+    pub message: Option<str>,
+    /// Queued by an extension. Pi returned only its text, already expanded.
+    pub foreign: bool,
+}
+
+pub fn Item.new(text: str, lane: Lane) -> Item { Item { id: 0, text: text.clone(), lane, pictures: [], message: .None, foreign: false } }
+
+@derive(Eq, Copy)
+pub enum Run { Active, Finishing, Stopped }
+
+/// Another use of the text must not make a command of it, and the prompt must be able to
+/// show it as it is.
+fn eligible(text: str) -> bool {
+    let start = label.trim_start(text)
+    !start.is_empty() && !start.starts_with("!") && !start.starts_with("/") && !text.contains("\r") && !text.contains("\t")
+}
+
+/// An open list. What changes in it is not in the queue yet.
+struct Edit { rows: Vec<Item>, previous: Vec<Vec<Item>>, size: u64 }
+
+pub struct Waiting {
+    items: Vec<Item>,
+    next: u64,
+    pub version: u64,
+    edit: Option<Edit>,
+    pub run: Run,
+    held: bool,
+    pub session: str,
+}
+
+pub fn Waiting.new() -> Waiting { Waiting { items: [], next: 1, version: 0, edit: .None, run: .Active, held: false, session: "" } }
+
+pub fn Waiting.count(w: Waiting) -> u64 { w.items.len() }
+/// After a Stop nothing goes until the user sends something.
+pub fn Waiting.blocked(w: Waiting) -> bool { w.run == .Stopped }
+pub fn Waiting.paused(w: Waiting) -> bool { w.held || w.blocked() }
+/// A list is open, or was closed without its edits.
+pub fn Waiting.editing(w: Waiting) -> bool { w.held }
+pub fn Waiting.first(w: Waiting) -> Option<Item> { if w.items.is_empty() { .None } else { .Some(w.items[0].clone()) } }
+
+/// The client is in another session now. What waited belongs to the old one.
+fn Waiting.leave(mut w: Waiting, session: str) -> Vec<Item> {
+    w.edit = .None
+    w.held = false
+    w.session = session.clone()
+    w.version += 1
+    std.mem.take(mut w.items)
+}
+
+pub fn Waiting.finish(mut w: Waiting) { if w.run == .Active { w.run = .Finishing } }
+fn Waiting.stop(mut w: Waiting) { w.run = .Stopped }
+/// A new run releases what an earlier Stop held.
+fn Waiting.resume(mut w: Waiting) { w.run = .Active }
+
+pub fn Waiting.append(mut w: Waiting, move input: Item) -> bool {
+    if w.blocked() || (input.message.is_none() && !eligible(input.text)) { return false }
+    w.version += 1
+    input.id = w.next
+    w.next += 1
+    w.items.push(move input)
+    true
+}
+
+/// What Pi returned goes ahead of anything typed since. It was accepted once, so it stays
+/// as it is.
+pub fn Waiting.load(mut w: Waiting, move inputs: Vec<Item>, busy: bool) {
+    if w.items.is_empty() {
+        w.run = if busy { .Active } else { .Finishing }
+        w.held = false
+        if !inputs.any({ x => x.id != 0 }) { w.next = 1 }
+    }
+    let rows: Vec<Item> = []
+    for x in move inputs {
+        if x.id == 0 {
+            x.id = w.next
+            w.next += 1
+        }
+        rows.push(move x)
+    }
+    rows.append_move(std.mem.take(mut w.items))
+    w.items = move rows
+    w.version += 1
+}
+
+/// Pi refused it, so it is first in line again.
+fn Waiting.put_back(mut w: Waiting, move x: Item) {
+    let rows: Vec<Item> = [move x]
+    rows.append_move(std.mem.take(mut w.items))
+    w.items = move rows
+    w.version += 1
+}
+
+fn Waiting.take(mut w: Waiting) -> Option<Item> {
+    if w.paused() || w.items.is_empty() { return .None }
+    w.version += 1
+    (try w.items.remove(0)).ok()
+}
+
+/// The only one goes back into the prompt.
+pub fn Waiting.withdraw(mut w: Waiting) -> Option<Item> {
+    if w.edit.is_some() || w.items.len() != 1 || w.items[0].foreign { return .None }
+    w.held = false
+    w.version += 1
+    (try w.items.remove(0)).ok()
+}
+
+pub fn Waiting.begin(mut w: Waiting) -> bool {
+    if w.items.is_empty() || w.edit.is_some() { return false }
+    w.version += 1
+    w.held = true
+    let rows = w.items.filter { x => x.lane == .Steer }
+    rows.append_move(w.items.filter { x => x.lane == .Later })
+    w.edit = .Some(Edit { rows: move rows, previous: [], size: w.items.len() })
+    true
+}
+
+/// The rows of the open list.
+pub fn Waiting.rows(w: Waiting) -> Vec<Item> { match w.edit { .Some(e) => e.rows.clone(), .None => [] } }
+pub fn Waiting.changes(w: Waiting) -> u64 { match w.edit { .Some(e) => e.previous.len(), .None => 0 } }
+pub fn Waiting.open(w: Waiting) -> bool { w.edit.is_some() }
+/// Those that came after the list was opened.
+pub fn Waiting.late(w: Waiting) -> u64 { match w.edit { .Some(e) => w.items.len() - std.num.min(e.size, w.items.len()), .None => 0 } }
+
+fn Waiting.replace(mut w: Waiting, move rows: Vec<Item>) {
+    let .Some(e) = std.mem.take(mut w.edit) else { return }
+    e.previous.push(std.mem.replace(mut e.rows, move rows))
+    w.edit = .Some(move e)
+}
+
+pub fn Waiting.undo(mut w: Waiting) {
+    let .Some(e) = std.mem.take(mut w.edit) else { return }
+    if (try e.previous.pop()).ok() is .Some(rows) { e.rows = move rows }
+    w.edit = .Some(move e)
+}
+
+pub fn Waiting.rewrite(mut w: Waiting, id: u64, text: str) -> bool {
+    let rows = w.rows()
+    let .Some(i) = rows.find_index({ x => x.id == id }) else { return false }
+    if rows[i].foreign { return false }
+    // Saving without a change keeps a template or skill as it was.
+    if rows[i].message.is_some() && rows[i].text == text { return true }
+    if !eligible(text) { return false }
+    rows[i].text = text.clone()
+    rows[i].message = .None
+    w.replace(move rows)
+    true
+}
+
+pub fn Waiting.remove(mut w: Waiting, id: u64) -> bool {
+    let rows = w.rows()
+    let left = rows.filter { x => x.id != id }
+    if left.len() == rows.len() { return false }
+    w.replace(move left)
+    true
+}
+
+/// Only within its lane: Pi sends all that steer first.
+pub fn Waiting.shift(mut w: Waiting, id: u64, to: u64) -> bool {
+    let rows = w.rows()
+    let .Some(from) = rows.find_index({ x => x.id == id }) else { return false }
+    if from == to || to >= rows.len() || rows[from].lane != rows[to].lane { return false }
+    let row = rows[from].clone()
+    let rest = rows.filter { x => x.id != id }
+    let out: Vec<Item> = []
+    for i in 0..rest.len() + 1 {
+        if i == to { out.push(row.clone()) }
+        if i < rest.len() { out.push(rest[i].clone()) }
+    }
+    w.replace(move out)
+    true
+}
+
+/// Closes the list and keeps what changed. Later ones follow behind.
+pub fn Waiting.commit(mut w: Waiting) -> bool {
+    let .Some(e) = std.mem.take(mut w.edit) else { return false }
+    let rows = e.rows.clone()
+    rows.append_cloned(w.items[std.num.min(e.size, w.items.len())..].to_vec())
+    w.items = move rows
+    w.held = false
+    w.version += 1
+    true
+}
+
+/// Closes it without its changes. The prompts stay held.
+pub fn Waiting.abandon(mut w: Waiting) {
+    if w.edit.is_none() { return }
+    w.edit = .None
+    w.version += 1
+}

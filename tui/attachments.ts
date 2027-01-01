@@ -26,7 +26,9 @@ export class Attachments {
 
   add(picture: Picture, name: string) {
     if (this.count >= 4) {
-      throw Error("Four images maximum. Remove one with /detach N.");
+      throw Error(
+        "Four images maximum. /detach and a number removes one, /detach all.",
+      );
     }
     if (
       this.items.reduce(
@@ -35,7 +37,7 @@ export class Attachments {
       ) > maxImageBytes
     ) {
       throw Error(
-        "Attachments exceed 10 MiB total. Remove one with /detach N.",
+        "Attachments exceed 10 MiB total. /detach and a number removes one, /detach all.",
       );
     }
     this.show([...this.items, { picture, name, id: this.next++ }]);
@@ -64,7 +66,9 @@ export class Attachments {
     this.panel.addChild(
       lines((width) => {
         const list = items.map(({ id }) => `#${id}`).join(" ");
-        const caption = ` Attached: ${clean(last.name)} · /detach N to remove`;
+        // Numbers go on after a removal, so the only one can be #2.
+        const which = items.length > 1 ? ` ${last.id}` : "";
+        const caption = ` Attached: ${clean(last.name)} · /detach${which} to remove`;
         if (!this.editor.shellMode && inlineMarker(width, marker)) {
           return [truncateToWidth(caption, width)];
         }

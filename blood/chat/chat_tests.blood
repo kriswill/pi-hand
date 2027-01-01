@@ -1,0 +1,460 @@
+namespace chat
+
+fn feed(mut c: Chat, line: str) fails { pi.FrameError } {
+    if pi.parse(line)? is .Some(f) { c.apply(f) }
+}
+
+/// The ID of the newest request of this kind.
+fn asked(c: Chat, kind: str) -> str {
+    let i = c.outbox.len()
+    while i > 0 {
+        i -= 1
+        let r = std.json.Cursor.new(c.outbox[i])
+        if text(r, "type") == kind { return text(r, "id") }
+    }
+    ""
+}
+
+/// Pi answers the newest request of this kind.
+fn reply(mut c: Chat, command: str, data: str) fails { pi.FrameError } {
+    let id = asked(c, command)
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":true,\"data\":$data}")?
+}
+
+fn session(mut c: Chat, id: str, messages: str) fails { pi.FrameError } {
+    reply(mut c, "get_state", "{\"sessionId\":\"$id\",\"sessionFile\":\"/$id\",\"sessionName\":\"name $id\",\"model\":{\"id\":\"m1\"}}")?
+    reply(mut c, "get_messages", "{\"messages\":[$messages]}")?
+    reply(mut c, "get_commands", "{\"commands\":[{\"name\":\"standalone-hand\",\"source\":\"extension\"},{\"name\":\"hand\",\"source\":\"prompt\"},{\"name\":\"plan\",\"source\":\"prompt\"}]}")?
+}
+
+fn user(text: str) -> str { "{\"role\":\"user\",\"content\":\"$text\"}" }
+
+fn ready() -> Chat fails { pi.FrameError } {
+    let c = Chat.new("")
+    c.start()
+    session(mut c, "s", "")?
+    c.outbox.clear()
+    move c
+}
+
+test "nothing is sent before Pi is ready, and a prompt is sent once" {
+    let c = Chat.new("")
+    assert !c.submit("hello")
+    let c = ready()?
+    assert c.model == "m1"
+    assert !c.submit("  ")
+    assert c.submit("say \"hi\"\n")
+    assert !c.submit("again")
+    assert c.outbox.len() == 1
+    assert c.outbox[0] == "{\"id\":\"hand-4\",\"type\":\"prompt\",\"message\":\"say \\\"hi\\\"\\n\",\"streamingBehavior\":\"steer\"}"
+}
+
+test "a streamed reply is replaced by its finished message" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hel\"}}")?
+    assert c.partial == "Hel"
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]}}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert c.partial.is_empty() && !c.busy()
+    assert c.entries.len() == 2 && c.entries[1] is .Finished { outcome: .Completed, .. } && c.entries[0] == .Reply { text: "Hello", whole: "Hello" }
+}
+
+test "a result lands on its own call" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"a\",\"name\":\"bash\",\"arguments\":{\"description\":\"List files\"}},{\"type\":\"toolCall\",\"id\":\"b\",\"name\":\"bash\",\"arguments\":{}}]}}")?
+    c.changed = c.entries.len()
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolName\":\"bash\",\"toolCallId\":\"a\",\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}}")?
+    assert c.entries[0] is .Tool { id: "a", call } && call.label == "List files" && call.intent && call.output == .Some("no") && call.failed
+    assert c.changed == 0
+    assert c.entries[1] is .Tool { id: "b", call } && call.label == "No Bash description" && call.output.is_none()
+}
+
+test "only one question is on screen, and only its answer goes to Pi" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"p\",\"method\":\"select\",\"options\":[],\"title\":\"Name?\"}")?
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"p\",\"cancelled\":true}"]
+    c.outbox.clear()
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"confirm\",\"title\":\"Delete?\",\"message\":\"m\"}")?
+    assert c.outbox.is_empty() && c.asked.is_some()
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"r\",\"method\":\"confirm\",\"title\":\"Other?\",\"message\":\"m\"}")?
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"r\",\"cancelled\":true}"]
+    c.outbox.clear()
+    c.answer(.Some(1))
+    c.answer(.Some(1))
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":true}"]
+}
+
+test "a refused prompt comes back and can be sent again" {
+    let c = ready()?
+    assert c.submit("x")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"hand-4\",\"command\":\"prompt\",\"success\":false,\"error\":\"No model\"}")?
+    assert c.returned == "x"
+    assert c.entries.len() == 1 && c.entries[0] is .Note { error: true, .. }
+    assert c.submit("x")
+}
+
+test "private and slash commands never reach the model" {
+    let c = ready()?
+    for s in ["!!cat secret", " !ls", "/login"] {
+        assert !c.submit(s)
+    }
+    assert c.outbox.is_empty() && !c.hint.is_empty()
+}
+
+test "a handled prompt ends its wait and asks which session is open" {
+    let c = ready()?
+    assert c.submit("x")
+    reply(mut c, "prompt", "{\"disposition\":\"handled\"}")?
+    assert !c.busy() && !c.ready && !c.submit("y")
+    session(mut c, "s", "")?
+    assert c.submit("y")
+}
+
+test "escape sends nothing while idle" {
+    let c = ready()?
+    c.abort()
+    assert c.outbox.is_empty()
+}
+
+test "errors from startup stay after the history" {
+    let c = Chat.new("")
+    c.start()
+    feed(mut c, "{\"type\":\"extension_error\",\"event\":\"session_start\",\"error\":\"broken\"}")?
+    session(mut c, "s", user("old"))?
+    assert c.entries.len() == 2
+    assert c.entries[0] == .You { text: "old" } && c.entries[1] == .Note { text: "broken", error: true }
+}
+
+test "a stale reply changes nothing" {
+    let c = ready()?
+    c.start()
+    let old = asked(c, "get_state")
+    c.start()
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$old\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionId\":\"other\"}}")?
+    assert c.place.id == "s" && !c.ready
+    session(mut c, "s", "")?
+    assert c.ready
+}
+
+test "an extension opens another session: the draft stays with its own" {
+    let c = ready()?
+    assert c.submit("/hand go")
+    assert c.outbox[0].contains("/standalone-hand go")
+    reply(mut c, "prompt", "{\"disposition\":\"handled\"}")?
+    session(mut c, "t", user("there"))?
+    assert c.left == "s" && c.arrived == .None
+    c.hold("s", "draft")
+    assert c.recover(false).is_none()
+    c.start()
+    session(mut c, "s", "")?
+    assert c.recover(true).is_none()
+    assert c.recover(false) is .Some(h) && h.text == "draft"
+}
+
+test "a prompt overtaken by another session is held, and said to be uncertain" {
+    let c = ready()?
+    assert c.submit("first")
+    c.start()
+    session(mut c, "t", "")?
+    assert !c.starting && c.held.len() == 1 && c.held[0].uncertain && c.held[0].session == "s"
+}
+
+test "a chosen session must be the one that opens" {
+    let c = ready()?
+    c.open("/t", "t")
+    assert !c.ready
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"u\",\"sessionFile\":\"/t\"}")?
+    assert c.failed && !c.submit("x")
+    let c = ready()?
+    c.open("/t", "t")
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    session(mut c, "t", user("there"))?
+    assert c.ready && c.arrived == .Resumed && c.left.is_empty()
+    assert c.entries.len() == 1
+}
+
+test "--resume must open the session it found" {
+    let c = Chat.new("wanted")
+    c.start()
+    reply(mut c, "get_state", "{\"sessionId\":\"other\"}")?
+    assert c.failed && !c.ready
+}
+
+test "a cancelled fork stays, and a finished one names its original and its prompt" {
+    let c = ready()?
+    c.fork_before("e1")
+    reply(mut c, "fork", "{\"cancelled\":true}")?
+    session(mut c, "s", "")?
+    assert c.ready && c.arrived == .None
+    c.fork_before("e1")
+    reply(mut c, "fork", "{\"cancelled\":false,\"text\":\"TWO\"}")?
+    session(mut c, "t", "")?
+    assert c.arrived is .Forked { from, back } && from.name == "name s" && back == .Some("TWO")
+}
+
+test "what is on screen stays when the same session is read again" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":${user("hi")}}")?
+    feed(mut c, "{\"type\":\"extension_error\",\"event\":\"e\",\"error\":\"kept\"}")?
+    c.start()
+    session(mut c, "s", user("hi"))?
+    assert c.entries.len() == 2
+    c.start()
+    session(mut c, "s", user("edited"))?
+    assert c.entries.len() == 1 && c.entries[0] == .You { text: "edited" }
+}
+
+test "notes stay when a session with calls is read again" {
+    for failed in [false, true] {
+        let c = ready()?
+        let call = "{\"role\":\"assistant\",\"stopReason\":\"toolUse\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}"
+        let out = "{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"bash\",\"isError\":$failed,\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}"
+        feed(mut c, "{\"type\":\"message_end\",\"message\":$call}")?
+        feed(mut c, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"1\",\"toolName\":\"bash\",\"isError\":$failed}")?
+        feed(mut c, "{\"type\":\"message_end\",\"message\":$out}")?
+        feed(mut c, "{\"type\":\"extension_error\",\"event\":\"e\",\"error\":\"kept\"}")?
+        c.start()
+        session(mut c, "s", "$call,$out")?
+        assert c.entries.len() == 2
+    }
+}
+
+test "a call that was cut off is the same in the history" {
+    let c = ready()?
+    let call = "{\"role\":\"assistant\",\"stopReason\":\"aborted\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"bash\",\"arguments\":{}}]}"
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":$call}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    let n = c.entries.len()
+    c.start()
+    session(mut c, "s", call)?
+    assert c.entries.len() == n && c.entries.any({ e => e is .Finished { .. } })
+}
+
+test "history that comes during a run is read again after it" {
+    let c = ready()?
+    c.start()
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    session(mut c, "t", user("a"))?
+    assert c.ready && c.entries.is_empty()
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert !c.ready
+    session(mut c, "t", user("a"))?
+    assert c.ready && c.entries.len() == 2
+}
+
+test "a session that does not load takes no prompt until it is read again" {
+    let c = ready()?
+    c.start()
+    let id = asked(c, "get_state")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"get_state\",\"success\":false,\"error\":\"no\"}")?
+    assert c.failed && !c.submit("x") && c.hint.contains("/sync")
+    c.start()
+    session(mut c, "s", "")?
+    assert c.submit("x")
+}
+
+test "settling clears the partial reply, and failures are shown" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hal\"}}")?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"aborted\",\"content\":[],\"errorMessage\":\"lost\"}}")?
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hal\"}}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert c.partial.is_empty() && c.entries.len() == 2
+    assert c.entries[0] == .Note { text: "lost", error: true } && c.entries[1] is .Finished { outcome: .Interrupted, .. }
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert c.entries.len() == 3
+}
+
+test "a prompt can follow another during a run, once Pi has answered that one" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    assert c.submit("one") && !c.submit("two") && c.hint.contains("has not answered")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"hand-4\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"queued\"}}")?
+    assert c.submit("two") && c.outbox.len() == 2 && c.running
+}
+
+test "the working line knows what the run does and has used" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    assert c.doing() == "Thinking"
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{\"input\":5,\"output\":2,\"cacheRead\":1,\"cacheWrite\":0},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"x\"}}")?
+    assert c.doing() == "Writing" && c.tokens() == Tokens { fresh: 5, cached: 1, written: 0, output: 2 }
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input\":6,\"output\":3,\"cacheRead\":1,\"cacheWrite\":0}}}")?
+    feed(mut c, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"t\",\"toolName\":\"bash\",\"args\":{}}")?
+    assert c.doing() == "Running" && c.tokens() == Tokens { fresh: 6, cached: 1, written: 0, output: 3 }
+    feed(mut c, "{\"type\":\"compaction_start\",\"reason\":\"threshold\"}")?
+    feed(mut c, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"t\",\"toolName\":\"bash\",\"result\":{},\"isError\":false}")?
+    assert c.doing() == "Compacting" && c.compacting()
+    feed(mut c, "{\"type\":\"compaction_end\"}")?
+    assert c.doing() == "Thinking" && !c.compacting()
+}
+
+test "drafts of a session that was left come back in their order" {
+    let c = ready()?
+    c.hold("a", "composer")
+    c.hold("b", "other")
+    let left: Vec<Held> = []
+    for s in ["one", "two", "three"] { left.push(Held { session: "a", text: s.clone(), uncertain: false, pictures: [], sent: s.clone() }) }
+    c.park("a", left)
+    c.claimed("two")
+    let order: Vec<str> = []
+    while c.recover(true) is .Some(h) { order.push(h.text) }
+    assert order == ["composer", "one", "three", "other"]
+}
+
+test "what cannot be shown yet is cancelled" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"options\":[\"a\"]}")?
+    for method in ["select\",\"options\":[],\"x\":\""] {
+        feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"t\",\"method\":\"$method\"}")?
+    }
+    assert c.outbox.len() == 2 && c.asked.is_none()
+}
+
+fn refuse(mut c: Chat, command: str) fails { pi.FrameError } {
+    let id = asked(c, command)
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":false,\"error\":\"no\"}")?
+}
+
+test "a private command behind any white space is not sent" {
+    let c = ready()?
+    for s in ["\u{a0}!!cat secret", "\u{feff}!!cat secret", "\u{3000}/nonsense"] { assert !c.submit(s) }
+    assert c.outbox.is_empty()
+}
+
+test "a wrong session stays wrong when it is read again" {
+    let c = ready()?
+    c.open("/t", "t")
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"u\",\"sessionFile\":\"/u\"}")?
+    assert c.mistaken()
+    c.start()
+    reply(mut c, "get_state", "{\"sessionId\":\"u\",\"sessionFile\":\"/u\"}")?
+    assert c.mistaken() && !c.submit("x")
+}
+
+test "a chosen session must also open from its own file" {
+    let c = ready()?
+    c.open("/t", "t")
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"t\",\"sessionFile\":\"/copy\"}")?
+    assert c.mistaken()
+}
+
+test "a prompt refused after another run started comes back" {
+    let c = ready()?
+    assert c.submit("hello")
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    refuse(mut c, "prompt")?
+    assert c.returned == "hello" && c.running
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert !c.busy()
+}
+
+test "after a cancelled switch, a session of an extension takes no draft with it" {
+    let c = ready()?
+    c.clone_all()
+    reply(mut c, "clone", "{\"cancelled\":true}")?
+    // The answer that says nothing changed was overtaken.
+    session(mut c, "t", "")?
+    assert c.left == "s"
+}
+
+test "nothing is read while a switch is on its way" {
+    let c = ready()?
+    c.fresh()
+    c.outbox.clear()
+    c.start()
+    assert c.outbox.is_empty() && !c.ready
+}
+
+test "a command refused in another session is held for its own" {
+    let c = ready()?
+    assert c.submit("/hand go")
+    let id = asked(c, "prompt")
+    // Its run in the new session is what tells us.
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"t\"}")?
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"prompt\",\"success\":false,\"error\":\"no\"}")?
+    assert c.returned.is_empty() && c.held.len() == 1 && c.held[0].session == "s" && c.held[0].text == "/hand go"
+}
+
+test "a session with a held draft is not left" {
+    let c = ready()?
+    c.hold("s", "mine")
+    assert !c.free(false) && c.hint.contains("/recover")
+    let _ = c.recover(false)
+    assert c.free(false)
+}
+
+fn decline(mut c: Chat, command: str) fails { pi.FrameError } {
+    let id = asked(c, command)
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":false,\"error\":\"no $command\"}")?
+}
+
+fn notes(c: Chat) -> str {
+    let out = ""
+    for e in c.entries { if e is .Note { text, .. } { out.push("$text\n") } }
+    out
+}
+
+test "the model of the last launch comes back before a prompt can go out" {
+    let c = Chat.new("")
+    c.wish.model = .Some(("p", "other"))
+    c.wish.effort = "high"
+    c.start()
+    let fresh = "{\"sessionId\":\"s\",\"messageCount\":0,\"model\":{\"id\":\"m1\",\"provider\":\"p\"}}"
+    reply(mut c, "get_state", fresh)?
+    assert asked(c, "get_messages").is_empty() && c.outbox[c.outbox.len() - 1].contains("\"modelId\":\"other\"")
+    reply(mut c, "set_model", "{\"id\":\"other\",\"provider\":\"p\"}")?
+    assert !c.ready && c.outbox[c.outbox.len() - 1].contains("\"level\":\"high\"")
+    let id = asked(c, "set_thinking_level")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"set_thinking_level\",\"success\":true}")?
+    session(mut c, "s", "")?
+    // Not a choice made now, so nothing is saved. This Pi did not say its effort.
+    assert c.ready && c.chosen.is_none() && notes(c).contains("Could not apply --thinking high")
+    // It is gone now: the session goes on with Pi's own, and says so.
+    let c = Chat.new("")
+    c.wish.model = .Some(("p", "gone"))
+    c.start()
+    reply(mut c, "get_state", fresh)?
+    decline(mut c, "set_model")?
+    session(mut c, "s", "")?
+    assert c.ready && notes(c).contains("Saved model unavailable.")
+    // A session that has messages keeps its model.
+    let c = Chat.new("")
+    c.wish.model = .Some(("p", "other"))
+    c.start()
+    reply(mut c, "get_state", "{\"sessionId\":\"s\",\"messageCount\":2,\"model\":{\"id\":\"m1\",\"provider\":\"p\"}}")?
+    assert asked(c, "set_model").is_empty() && !asked(c, "get_messages").is_empty()
+}
+
+test "a model that the user chooses is reported once Pi uses it" {
+    let c = ready()?
+    c.set_model("p", "x")
+    assert c.unsettled() == "wait for settings"
+    decline(mut c, "set_model")?
+    assert c.chosen.is_none() && c.unsettled().is_empty() && c.ready
+    c.set_model("p", "x")
+    reply(mut c, "set_model", "{\"id\":\"x\",\"provider\":\"p\"}")?
+    assert c.chosen == .Some(("p", "x")) && notes(c).contains("Model: p/x")
+}
+
+test "the model's question is taken back by its token alone" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"timeout\":5000,\"options\":[\"t1\",\"{\\\"text\\\":\\\"Which?\\\",\\\"choices\\\":[\\\"a\\\",\\\"b\\\"]}\"]}")?
+    assert c.asked is .Some(q) && q.kind == .Model && q.title == "Which?" && q.options == ["a", "b"] && q.limit == 5000
+    // Another waits for it, and its model learns why.
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"r\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"options\":[\"t2\",\"{}\"]}")?
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"r\",\"value\":\"\\u0000busy\"}"]
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"s\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:question-v1\",\"statusText\":\"t2\"}")?
+    assert c.asked.is_some()
+    c.outbox.clear()
+    c.answer_text("b")
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"b\"}"] && c.asked.is_none()
+}

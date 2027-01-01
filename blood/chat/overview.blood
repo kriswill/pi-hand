@@ -1,0 +1,179 @@
+/// What `/status` and `/usage` say about a session. Agrees with tui/status.ts.
+namespace chat
+
+/// From Pi's state and its count, asked for one after the other.
+@derive(Eq)
+pub struct Overview {
+    pub command: str,
+    pub session: str,
+    pub name: str,
+    pub file: str,
+    model: str,
+    provider: str,
+    effort: str,
+    window: u64,
+    compacts: bool,
+    replies: u64,
+    calls: u64,
+    tokens: Tokens,
+    /// In dollars, as Pi reckons it.
+    cost: f64,
+    /// None if Pi cannot tell, as after a compaction.
+    used: Option<u64>,
+    saved_at: str,
+}
+
+/// What our extension says of the account. None if it does not.
+@derive(Eq)
+pub struct Profile { pub account: Option<str>, pub auth: Option<str>, pub mcp: Option<str> }
+
+fn Profile.none() -> Profile { Profile { account: .None, auth: .None, mcp: .None } }
+
+/// What only the host knows.
+pub struct Around {
+    pub runtime: str,
+    pub frontend: str,
+    pub skills: u64,
+    pub home: str,
+    /// The short ID of a session that has a file.
+    pub id: str,
+    /// Where it comes from, and what that is called.
+    pub from: Option<(str, str)>,
+}
+
+pub fn Overview.of(command: str, state: std.json.Cursor) -> Overview {
+    let o = Overview {
+        command: command.clone(), session: text(state, "sessionId"), name: text(state, "sessionName"), file: text(state, "sessionFile"),
+        model: "", provider: "", effort: text(state, "thinkingLevel"), window: 0, compacts: flag(state, "autoCompactionEnabled"),
+        replies: 0, calls: 0, tokens: Tokens.none(), cost: 0.0, used: .None, saved_at: "",
+    }
+    if field(state, "model") is .Some(m) {
+        o.model = text(m, "id")
+        o.provider = text(m, "provider")
+        o.window = number(m, "contextWindow")
+    }
+    o
+}
+
+pub fn Overview.count(mut o: Overview, stats: std.json.Cursor) {
+    o.replies = number(stats, "assistantMessages")
+    o.calls = number(stats, "toolCalls")
+    o.saved_at = text(stats, "sessionFile")
+    if field(stats, "cost") is .Some(c) { o.cost = std.json.Cursor.as_f64(c) ?? 0.0 }
+    if field(stats, "tokens") is .Some(t) { o.tokens = Tokens { fresh: counted(t, "input"), cached: counted(t, "cacheRead"), written: counted(t, "cacheWrite"), output: counted(t, "output") } }
+    if field(stats, "contextUsage") is .Some(u) {
+        if number(u, "contextWindow") > 0 { o.window = number(u, "contextWindow") }
+        if field(u, "tokens") is .Some(n) { o.used = (try std.json.Cursor.as_u64(n)).ok() }
+    }
+}
+
+/// 1,234,567.
+fn grouped(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+fn percent(part: u64, whole: u64) -> str { "${std.text.fmt_f64_fixed(100.0 * part.to_f64() / whole.to_f64(), 1)}%" }
+
+/// Six digits that count, without zeros at the end.
+fn dollars(x: f64) -> str {
+    let short = std.text.fmt_f64_sci(x, 5)
+    let out = ""
+    std.text.push_f64_shortest_compact(mut out, std.num.parse_f64(short) ?? x)
+    out
+}
+
+fn Overview.context(o: Overview) -> str {
+    if o.used is .Some(n) && o.window > 0 { return "${grouped(n)} tokens of ${grouped(o.window)} (${percent(n, o.window)})" }
+    if o.window > 0 { "unknown of ${grouped(o.window)}" } else { "unknown" }
+}
+
+fn Overview.usage(o: Overview) -> str {
+    let t = o.tokens
+    let read = t.fresh + t.cached + t.written
+    if read == 0 && t.output == 0 { return "no usage reported" }
+    let hit = if read > 0 { " (${percent(t.cached, read)} cached)" } else { "" }
+    let cost = if std.f64.is_finite(o.cost) && o.cost > 0.0 { "~$$${dollars(o.cost)}" } else { "cost unknown" }
+    "in ${grouped(read)}$hit · out ${grouped(t.output)} · $cost"
+}
+
+fn unreported(s: Option<str>) -> str {
+    let said = s ?? ""
+    if said.is_empty() { "not reported by Pi" } else { said.clone() }
+}
+
+/// Format characters could turn the words around.
+fn unformatted(s: str) -> str {
+    let out = ""
+    for c in s.chars() { if label.is_format(c) { out.push(" ") } else { out.push_char(c) } }
+    out
+}
+
+pub fn Overview.rows(o: Overview, p: Profile, a: Around) -> Vec<(str, str)> {
+    let rows: Vec<(str, str)> = [("Model", if o.model.is_empty() { "none" } else { "${o.model} · ${o.effort} · ${o.provider}" }), ("Runtime", a.runtime.clone())]
+    if !o.name.is_empty() { rows.push(("Title", unformatted(o.name))) }
+    if !a.id.is_empty() { rows.push(("ID", a.id.clone())) }
+    if a.from is .Some(f) { rows.push((f.0.clone(), f.1.clone())) }
+    let home = "${a.home}/"
+    let file = if o.saved_at.is_empty() { "in memory" } else if !a.home.is_empty() && o.saved_at.starts_with(home) { "~/${o.saved_at[home.len()..]}" } else { o.saved_at.clone() }
+    rows.push(("Frontend", a.frontend.clone()))
+    rows.push(("Account", unreported(p.account)))
+    rows.push(("Credentials", unreported(p.auth)))
+    rows.push(("Context", o.context()))
+    rows.push(("This session", "replies ${grouped(o.replies)} · tool calls ${grouped(o.calls)}"))
+    rows.push(("Tokens", o.usage()))
+    rows.push(("Extras", "${p.mcp ?? "?"} MCP registered at start · ${a.skills} skill commands · auto-compaction ${if o.compacts { "on" } else { "off" }}"))
+    rows.push(("Session", file))
+    rows
+}
+
+/// Asks Pi for it. A later question replaces an earlier one.
+pub fn Chat.ask_overview(mut c: Chat, command: str) {
+    c.overview = .None
+    c.overview_from = .None
+    c.overview_for = command.clone()
+    c.ask_about = ask(mut c, "get_state", "")
+}
+
+/// Whether the reply belongs to that question.
+fn overviewed(mut c: Chat, r: std.json.Cursor) -> bool {
+    if c.ask_about.is_empty() || text(r, "id") != c.ask_about { return false }
+    c.ask_about = ""
+    if !flag(r, "success") {
+        c.overview_from = .None
+        note(mut c, text(r, "error"), true)
+        return true
+    }
+    let .Some(data) = field(r, "data") else { return true }
+    if text(r, "command") == "get_state" {
+        c.overview_from = .Some(Overview.of(c.overview_for, data))
+        c.ask_about = ask(mut c, "get_session_stats", "")
+        return true
+    }
+    let .Some(o) = std.mem.replace(mut c.overview_from, .None) else { return true }
+    stats(mut c, data)
+    if o.session == c.place.id && text(data, "sessionId") == o.session {
+        o.count(data)
+        c.overview = .Some(o)
+    } else {
+        note(mut c, "Session changed. Retry ${o.command}.", true)
+    }
+    true
+}
+
+const FULL: f64 = 85.0
+const EASED: f64 = 75.0
+
+/// Once after a run, until there is room again. Agrees with tui/pressure.ts.
+fn warn(mut c: Chat, percent: f64) {
+    if percent < 0.0 || c.running { return }
+    if percent < EASED { c.warned = false }
+    if percent < FULL || c.warned { return }
+    c.warned = true
+    c.entries.push(.Alert { text: "The context is ${(percent + 0.5).floor().to_u64()}% full. ${if c.commands.any({ x => x.name == "hand" }) { "Open /context and press z to sort by size." } else { "Use /status to check usage." }}" })
+}

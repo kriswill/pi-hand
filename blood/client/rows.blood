@@ -1,0 +1,84 @@
+/// How the rows of the window are shared out. Worked out once for each frame: drawing and the
+/// mouse read the same numbers.
+namespace client
+
+/// What asks for room in a window that may be small.
+@derive(Copy, Eq)
+enum Wants { Keys, Menu, List, Panel, Offer, Working, Thumb }
+
+/// How many rows each may use. Who gives way is decided here and nowhere else. The prompt or the
+/// question in its place comes first, with its lines and the status. Then comes what is there only
+/// for a while, then the shortcuts, the list of waiting prompts or that of the menu. At least a row
+/// of the conversation stays, except below a question that has to be read whole.
+fn room_for(a: App, who: Wants, width: u16, height: u16) -> u64 {
+    let high = height.to_u64()
+    match who {
+        .Keys => less(high, usual_rows(a, height) + passing_rows(a, width, height) + foot_rows(height) + 1)
+        // Its place in the list and the status are among its rows.
+        .Menu => less(high, editor_rows(a, height) + staged_rows(a) + passing_rows(a, a.width, height) + foot_rows(height))
+        // Not much more than half of the window.
+        .List => std.num.min(less(high, usual_rows(a, height) + key_rows(a, width.to_u64(), high) + passing_rows(a, width, height) + 1), 1 + std.num.max(LEAST, high / 2))
+        .Panel => less(high, 5)
+        .Offer => less(high, 4 + badge_rows(a) + edit_rows(a))
+        // What has to be read before it can be answered comes first.
+        .Working => {
+            let first = if beside_chat(a) { panel_height(a, a.width).to_u64() } else if a.offered.is_some() { offer_rows(a, a.width.to_u64()).len() + badge_rows(a) + edit_rows(a) } else { return high }
+            less(high, first + frame_rows(height) + 1)
+        }
+        // With a list, a long draft and some of the history. None in a window of less than 16 rows.
+        .Thumb => if high < 16 { 0 } else { less(high, editor_rows(a, height) + if a.menu.active() { 13 } else { 7 }) }
+    }
+}
+
+struct Rows {
+    /// The conversation gets what is left.
+    history: u64,
+    working: u64,
+    /// The bar of an edit, the list of waiting prompts or what stands for it, and the notice.
+    edits: u64, waits: u64, badge: u64, notice: u64,
+    /// Pictures, the prompt or the question in its place, and its two lines with the status.
+    staged: u64, editor: u64, frame: u64,
+    /// The shortcuts, and the line below them or below the list of the menu.
+    keys: u64, listed: Vec<menu.Row>, foot: u64,
+    newer: u64,
+}
+
+/// For a window of this size, which `a` need not have yet.
+fn share_rows(mut a: App, width: u16, height: u16) -> Rows {
+    let last = std.mem.replace(mut a.width, width)
+    let wide = width.to_u64()
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(wide, room_for(a, .Menu, width, height)) }
+    let keys = key_rows(a, wide, height.to_u64())
+    let foot = if keys > 0 || !listed.is_empty() { foot_rows(height) } else { 0 }
+    let r = Rows {
+        history: 0, working: working_rows(a, height), edits: edit_rows(a), waits: waiting_rows(mut a, width, height),
+        badge: if beside_chat(a) || a.waiting.open { 0 } else { badge_rows(a) }, notice: notice_rows(a, height),
+        staged: staged_rows(a), editor: editor_rows(a, height), frame: frame_rows(height), keys, listed, foot, newer: newer_rows(a, width, height),
+    }
+    a.width = last
+    // Where nothing else can give way, what was copied does, then the bar of an edit, and the room around the working line.
+    if r.fills(height) { r.notice = 0 }
+    if r.fills(height) { r.edits = 0 }
+    if r.fills(height) && r.working > 1 { r.working = 1 }
+    // Below the list the draft is only to be read.
+    if r.fills(height) && a.waiting.open { r.staged = 0 }
+    if r.fills(height) && a.waiting.open && !beside_chat(a) { r.editor = std.num.max(less(r.editor, r.taken() + 1 - height.to_u64()), 1) }
+    r.history = std.num.max(less(height.to_u64(), r.taken()), if height < 4 { 0 } else { 1 })
+    move r
+}
+
+/// All but the conversation.
+fn Rows.taken(r: Rows) -> u64 { r.above() + r.notice + r.staged + r.editor + r.frame + r.keys + r.listed.len() + r.foot + r.newer }
+
+/// Nothing is left for the conversation.
+fn Rows.fills(r: Rows, height: u16) -> bool { height >= 4 && r.taken() >= height.to_u64() }
+
+/// Between the conversation and the notice.
+fn Rows.above(r: Rows) -> u64 { r.working + r.edits + r.waits + r.badge }
+
+/// The first row of the list of waiting prompts that can be chosen: below its heading.
+fn Rows.first_waiting(r: Rows) -> u64 { r.history + r.working + r.edits + 1 }
+
+/// The first row of the prompt. What stands below it is its line, the shortcuts or the list of the
+/// menu, the status and a newer version.
+fn Rows.first_of_prompt(r: Rows, height: u64) -> u64 { less(height, r.editor + less(r.frame, 2) + r.keys + r.listed.len() + r.foot + std.num.min(r.frame, 1) + r.newer) }

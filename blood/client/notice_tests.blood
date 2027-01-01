@@ -1,0 +1,117 @@
+namespace client
+
+test "a line above the prompt says how much was copied" {
+    let a = with_prompt("one two 👩‍👩‍👧")?
+    hit(mut a, 'a', CTRL)
+    hit(mut a, 'c', CTRL)
+    copy_answered(mut a, true, sent_copy(a))
+    let rows = rows_seen(mut a)
+    assert rows[a.view.at - 2] == " ✓ Copied 9 chars to clipboard" && rows[a.view.at - 1].starts_with("───")
+    assert !rows[29].contains("Copied")
+    // It goes by itself, and a small window has it in the status.
+    assert seen_at(mut a, 60, 11).lines()[10].contains("✓ Copied 9 chars")
+    a.now = a.copied_until
+    let _ = update(mut a, .Alarm)
+    assert !seen_at(mut a, 60, 30).contains("Copied")
+    assert chars(1) == "1 char" && chars(999) == "999 chars" && chars(1234567) == "1,234,567 chars"
+}
+
+fn peeks_of(a: App) -> u64 { a.asks.filter({ y => y is .Peek }).len() }
+
+test "coming back with an image on the clipboard says so once" {
+    let a = with_prompt("")?
+    let _ = on_event(mut a, .Focus(false), [])
+    assert peeks_of(a) == 0
+    let _ = on_event(mut a, .Focus(true), [])
+    let _ = on_event(mut a, .Focus(true), [])
+    assert peeks_of(a) == 1
+    peeked(mut a, .Some("7"))
+    assert rows_seen(mut a)[a.view.at - 2] == " Image on clipboard · ctrl+v attaches it"
+    a.now = a.image_until
+    let _ = update(mut a, .Alarm)
+    assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+    // The same one is not news. Another one is.
+    peeked(mut a, .Some("7"))
+    assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+    peeked(mut a, .Some("8"))
+    assert seen_at(mut a, 60, 30).contains("Image on clipboard")
+    peeked(mut a, .Some(""))
+    assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+}
+
+test "looking for an image cannot go around in circles, and a failed look changes nothing" {
+    let a = with_prompt("")?
+    a.now = 5_000_000_000
+    for i in 0..5u64 {
+        let _ = on_event(mut a, .Focus(true), [])
+        peeked(mut a, .Some("7"))
+        a.now += 100_000_000
+    }
+    assert peeks_of(a) == 1
+    a.now += AGAIN
+    let _ = on_event(mut a, .Focus(true), [])
+    assert peeks_of(a) == 2 && a.peeking
+    a.image_until = 0
+    peeked(mut a, .None)
+    peeked(mut a, .Some("7"))
+    assert notice(a).is_empty()
+    peeked(mut a, .Some("8"))
+    from_clipboard(mut a)
+    a.loading = 0
+    assert notice(a).is_empty()
+    a.windows = true
+    a.now += AGAIN * 2
+    let _ = on_event(mut a, .Focus(true), [])
+    assert !a.peeking
+}
+
+test "an answer of the terminal in the middle of a paste is no part of it" {
+    let s = sift(std.bytes.of_str("ab\x1b[?30001;0$$yc"))
+    assert s.marks.len() == 1 && s.marks[0] == 30_001 && std.text.from_utf8_lossy(s.plain.view_of()) == "abc"
+}
+
+test "the question that opens in the middle of a paste hears the terminal's answer in it" {
+    let a = with_prompt("")?
+    a.gate.shut(5, a.now)
+    let _ = ask_gates(mut a)
+    let mark = marks_in(mut a)[0]
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 0 }), std.bytes.of_str(""))
+    let _ = take_piece(mut a, std.bytes.of_str("ab\x1b[?$mark;0$$yc"), true)
+    assert a.gate.drawn.is_some() && a.gate.patience == SLOW && a.editor.text() == "abc"
+}
+
+fn copy_of(x: Ask) -> Option<Copied> {
+    match x {
+        .Copy { of, .. } => of.clone()
+        .CopyMaths { of, .. } | .CopyImage { of, .. } => .Some(of.clone())
+        _ => .None
+    }
+}
+
+/// The last one that was asked for.
+fn copy_on_its_way(a: App) -> Option<Copied> {
+    let out: Option<Copied> = .None
+    for x in a.asks { if copy_of(x) is .Some(c) { out = .Some(c) } }
+    out
+}
+
+fn copy_answered(mut a: App, ok: bool, text: str) {
+    let of = copy_on_its_way(a)
+    assert of.is_some()
+    let _ = update(mut a, .Copied { ok, text: text.clone(), of })
+}
+
+test "each answer is about its own copy, in whatever order they come" {
+    for (first, works) in [(0u64, true), (0, false), (1, true), (1, false)] {
+        let a = with_prompt("draft")?
+        send_picture(mut a, Sending { copied: Copied { unit: 0, source: 0, name: "PNG dark" }, ask: .CopyMaths { tex: "x", form: .Dark, to: "", of: Copied { unit: 0, source: 0, name: "PNG dark" } } }, "laptop")
+        hit(mut a, 'a', CTRL)
+        hit(mut a, 'c', CTRL)
+        assert a.asks.len() == 2
+        for i in [first, 1 - first] {
+            let of = copy_of(a.asks[i])
+            let _ = update(mut a, .Copied { ok: i == 1 || works, text: if i == 1 { "draft" } else { "" }, of })
+            assert notice(a) == (if i == 1 { "✓ Copied 5 chars to clipboard" } else if works { "✓ Copied PNG dark to laptop" } else { "Copy failed · no clipboard for pictures on laptop" })
+        }
+    }
+}

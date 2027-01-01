@@ -1,0 +1,10 @@
+/// Pure drawing and layout for pi-hand's terminal client, built to `tui/hand.wasm`.
+/// `caps: []`: no files, network, clock, environment or terminal. `ffi` only names
+/// the exports that `tui/blood.ts` calls.
+Package {
+    name: "hand"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "theme" }, Dep { name: "image", source: .Blood, caps: [] }]
+    ffi: Ffi { symbols: ["hand_wordmark", "hand_activity", "hand_thumbnail", "hand_png"] }
+}

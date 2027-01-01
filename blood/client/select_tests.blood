@@ -1,0 +1,325 @@
+namespace client
+
+fn with_prompt(text: str) -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.mono = true
+    set_prompt(mut a, text)
+    let _ = seen_at(mut a, 60, 30)
+    a
+}
+
+fn hit(mut a: App, code: u32, mods: u8) { let _ = on_event(mut a, .Key { code, mods, kind: terminal.KEY_PRESS }, []) }
+
+fn chosen_text(a: App) -> str { match marked(a) { .Some(m) => a.editor.text()[m.0..m.1].clone(), .None => "" } }
+
+/// What the last thing sent to the clipboard was.
+fn sent_copy(a: App) -> str {
+    let out = ""
+    for x in a.asks { if x is .Copy { text, .. } { out = text.clone() } }
+    out
+}
+
+const SHIFT: u8 = terminal.MOD_SHIFT
+const CTRL: u8 = terminal.MOD_CTRL
+
+test "Shift and the arrows select, also by words, lines and all of it" {
+    let a = with_prompt("one two\nthree four")?
+    hit(mut a, terminal.KEY_LEFT, SHIFT)
+    hit(mut a, terminal.KEY_LEFT, SHIFT)
+    assert chosen_text(a) == "ur"
+    hit(mut a, terminal.KEY_RIGHT, SHIFT)
+    assert chosen_text(a) == "r"
+    hit(mut a, terminal.KEY_LEFT, SHIFT | CTRL)
+    assert chosen_text(a) == "four"
+    hit(mut a, terminal.KEY_LEFT, SHIFT | terminal.MOD_ALT)
+    assert chosen_text(a) == "three four"
+    hit(mut a, terminal.KEY_UP, SHIFT)
+    assert chosen_text(a) == "one two\nthree four"
+    hit(mut a, terminal.KEY_END, SHIFT)
+    assert chosen_text(a) == "\nthree four"
+    hit(mut a, terminal.KEY_HOME, SHIFT)
+    assert chosen_text(a) == "one two\nthree four"
+    hit(mut a, terminal.KEY_END, SHIFT | CTRL)
+    assert chosen_text(a) == ""
+    hit(mut a, terminal.KEY_HOME, SHIFT | CTRL)
+    assert chosen_text(a) == "one two\nthree four"
+    // An arrow alone ends it, on its side.
+    hit(mut a, terminal.KEY_RIGHT, 0)
+    assert chosen_text(a) == "" && a.editor.caret() == 18
+    hit(mut a, terminal.KEY_LEFT, SHIFT | CTRL)
+    hit(mut a, terminal.KEY_LEFT, 0)
+    assert chosen_text(a) == "" && a.editor.caret() == 14
+    // Beyond the last row there is the end.
+    hit(mut a, terminal.KEY_DOWN, SHIFT)
+    assert chosen_text(a) == "four"
+    // Ctrl+A selects all of it, from wherever the cursor is.
+    hit(mut a, terminal.KEY_UP, 0)
+    hit(mut a, 'a', CTRL)
+    assert chosen_text(a) == "one two\nthree four"
+    hit(mut a, 'x', 0)
+    assert a.editor.text() == "x"
+    set_prompt(mut a, "")
+    hit(mut a, 'a', CTRL)
+    assert chosen_text(a) == "" && a.editor.is_empty()
+}
+
+test "Shift and the page keys select by what is in view, and scroll where there is no prompt" {
+    let a = with_long_prompt()?
+    hit(mut a, terminal.KEY_PAGE_UP, SHIFT)
+    let _ = rows_seen(mut a)
+    assert chosen_text(a).starts_with("\nline 32") && chosen_text(a).ends_with("line 40")
+    hit(mut a, terminal.KEY_PAGE_DOWN, SHIFT)
+    assert chosen_text(a) == ""
+    for i in 0..9 { hit(mut a, terminal.KEY_PAGE_UP, SHIFT) }
+    assert chosen_text(a) == a.editor.text() && rows_seen(mut a)[a.view.at].starts_with("› line 1")
+    set_prompt(mut a, "")
+    hit(mut a, terminal.KEY_PAGE_UP, SHIFT)
+    assert a.view.anchor is .None
+}
+
+test "typing, pasting and deleting take the place of the selection, as one step to undo" {
+    for how in 0..4u64 {
+        let a = with_prompt("one two")?
+        hit(mut a, terminal.KEY_LEFT, SHIFT | CTRL)
+        if how == 0 { hit(mut a, 'x', 0) } else if how == 1 { hit(mut a, terminal.KEY_BACKSPACE, 0) } else if how == 2 { hit(mut a, terminal.KEY_DELETE, 0) } else {
+            let text = "2\r\n3"
+            let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: text.len().to_u32() }), std.bytes.of_str("$text\x1b[201~"))
+        }
+        assert a.editor.text() == ["one x", "one ", "one ", "one 2\n3"][how] && chosen_text(a) == ""
+        hit(mut a, 'z', CTRL)
+        assert a.editor.text() == "one two" && !a.stops
+        hit(mut a, 'y', CTRL)
+        assert a.editor.text() == ["one x", "one ", "one ", "one 2\n3"][how]
+    }
+}
+
+test "Ctrl+C copies what is selected, and only then has its usual meaning again" {
+    let a = with_prompt("one two")?
+    hit(mut a, terminal.KEY_LEFT, SHIFT | CTRL)
+    let seen = seen_at(mut a, 80, 30)
+    assert seen.contains("ctrl+c copies")
+    hit(mut a, 'c', CTRL)
+    assert sent_copy(a) == "two" && a.editor.text() == "one two" && chosen_text(a) == ""
+    copy_answered(mut a, true, "two")
+    assert seen_at(mut a, 80, 30).contains("✓ Copied 3 chars to clipboard")
+    hit(mut a, 'c', CTRL)
+    assert a.editor.is_empty()
+    // On Windows it goes on doing nothing else.
+    let b = with_prompt("one two")?
+    b.windows = true
+    hit(mut b, terminal.KEY_HOME, SHIFT)
+    hit(mut b, 'c', CTRL)
+    hit(mut b, 'c', CTRL)
+    assert sent_copy(b) == "one two" && b.editor.text() == "one two"
+}
+
+test "Ctrl+X cuts, and Escape only ends the selection" {
+    let a = with_prompt("one two")?
+    hit(mut a, 'x', CTRL)
+    assert a.editor.text() == "one two" && sent_copy(a) == ""
+    hit(mut a, terminal.KEY_LEFT, SHIFT | CTRL)
+    hit(mut a, terminal.KEY_ESCAPE, 0)
+    assert chosen_text(a) == "" && a.editor.text() == "one two"
+    hit(mut a, terminal.KEY_HOME, SHIFT)
+    hit(mut a, 'x', CTRL)
+    assert sent_copy(a) == "one " && a.editor.text() == "two"
+    hit(mut a, 'z', CTRL)
+    assert a.editor.text() == "one two"
+}
+
+test "undo goes by words, also for more than a few, and redo comes back" {
+    let a = with_prompt("")?
+    let long = std.text.repeat("word ", 40)
+    type_in(mut a, "${long}last")
+    hit(mut a, 'z', CTRL)
+    assert a.editor.text() == long
+    hit(mut a, 'z', CTRL)
+    assert a.editor.text() == std.text.repeat("word ", 39)
+    hit(mut a, 'y', CTRL)
+    hit(mut a, 'z', CTRL | SHIFT)
+    assert a.editor.text() == "${long}last" && a.editor.caret() == a.editor.text().len()
+    for i in 0..4 { hit(mut a, terminal.KEY_BACKSPACE, 0) }
+    hit(mut a, 'z', CTRL)
+    assert a.editor.text() == "${long}last"
+    for i in 0..41 { hit(mut a, 'z', CTRL) }
+    assert a.editor.is_empty() && !a.stops
+    // Once too often does not stop the client. Again does.
+    hit(mut a, 'z', CTRL)
+    assert !a.stops && a.chat.hint.contains("Nothing left to undo")
+    hit(mut a, 'z', CTRL)
+    assert a.stops
+}
+
+test "a word can be deleted, and Command does what it does on a Mac" {
+    let a = with_prompt("one two three")?
+    hit(mut a, terminal.KEY_BACKSPACE, terminal.MOD_ALT)
+    assert a.editor.text() == "one two "
+    hit(mut a, terminal.KEY_LEFT, terminal.MOD_SUPER)
+    assert a.editor.caret() == 0
+    hit(mut a, terminal.KEY_DELETE, CTRL)
+    assert a.editor.text() == " two "
+    hit(mut a, 'z', terminal.MOD_SUPER)
+    assert a.editor.text() == "one two "
+    hit(mut a, terminal.KEY_RIGHT, terminal.MOD_SUPER | SHIFT)
+    assert chosen_text(a) == "one two "
+}
+
+test "the mouse puts the cursor somewhere, and selects by letters, words and lines" {
+    let a = with_prompt("one two\nthree four")?
+    let y = a.view.at
+    mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
+    mouse_at(mut a, terminal.MOUSE_RELEASE, 6, y)
+    assert a.editor.caret() == 4 && chosen_text(a) == ""
+    // The letters at both ends are in it, whichever way.
+    a.now += DOUBLE
+    mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 6, y)
+    assert chosen_text(a) == ""
+    mouse_at(mut a, terminal.MOUSE_DRAG, 8, y)
+    assert chosen_text(a) == "two"
+    mouse_at(mut a, terminal.MOUSE_DRAG, 4, y + 1)
+    assert chosen_text(a) == "two\nthr"
+    mouse_at(mut a, terminal.MOUSE_DRAG, 2, y)
+    assert chosen_text(a) == "one t"
+    mouse_at(mut a, terminal.MOUSE_RELEASE, 2, y)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 9, y)
+    assert chosen_text(a) == "one t" && sent_copy(a) == ""
+    let rows = rows_seen(mut a)
+    assert rows[y].starts_with("› one two") && rows[y + 1].starts_with("  three four")
+    a.now += DOUBLE
+    for i in 1..4u64 {
+        mouse_at(mut a, terminal.MOUSE_PRESS, 9, y + 1)
+        mouse_at(mut a, terminal.MOUSE_RELEASE, 9, y + 1)
+        assert chosen_text(a) == ["", "four", "three four"][i - 1]
+    }
+    // Beyond the end of a line is its end.
+    a.now += DOUBLE
+    mouse_at(mut a, terminal.MOUSE_PRESS, 40, y)
+    assert a.editor.caret() == 7
+}
+
+test "dragging beyond a long prompt goes on through it, and a click does not move the view" {
+    let a = with_long_prompt()?
+    for i in 0..3 { wheel(mut a, true, a.view.at) }
+    let top = rows_seen(mut a)[a.view.at].clone()
+    mouse_at(mut a, terminal.MOUSE_PRESS, 7, a.view.at + 4)
+    assert rows_seen(mut a)[a.view.at] == top
+    for i in 0..5u64 {
+        mouse_at(mut a, terminal.MOUSE_DRAG, 2 + i % 2, a.view.at - 1)
+        let _ = rows_seen(mut a)
+    }
+    assert rows_seen(mut a)[a.view.at] != top && chosen_text(a).starts_with("line 17\n") && chosen_text(a).ends_with("\nline 2")
+    // On its bar, a press is not for the text.
+    mouse_at(mut a, terminal.MOUSE_RELEASE, 2, 0)
+    let caret = a.editor.caret()
+    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.view.at + 9)
+    assert a.editor.caret() == caret && !a.view.pick.held
+}
+
+test "wide letters and a command select like others, and nothing is selected under a question" {
+    let a = with_prompt("日本 go")?
+    let y = a.view.at
+    mouse_at(mut a, terminal.MOUSE_PRESS, 5, y)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 7, y)
+    assert chosen_text(a) == "本 g"
+    let b = with_prompt("!ls -la")?
+    mouse_at(mut b, terminal.MOUSE_PRESS, 1, b.view.at)
+    mouse_at(mut b, terminal.MOUSE_DRAG, 2, b.view.at)
+    assert chosen_text(b) == "ls"
+    asks(mut b, "input", "\"title\":\"Name?\"")?
+    assert marked(b).is_none()
+}
+
+test "Ctrl and Shift by themselves, as some terminals report them, leave the selection" {
+    let a = with_prompt("one two")?
+    hit(mut a, 57441, SHIFT)
+    hit(mut a, terminal.KEY_LEFT, SHIFT)
+    let _ = on_event(mut a, .Key { code: 57441, mods: 0, kind: terminal.KEY_RELEASE }, [])
+    hit(mut a, 57441, SHIFT)
+    hit(mut a, terminal.KEY_LEFT, SHIFT)
+    assert chosen_text(a) == "wo"
+    hit(mut a, 57442, CTRL)
+    hit(mut a, 'c', CTRL)
+    assert sent_copy(a) == "wo" && a.editor.text() == "one two"
+}
+
+test "a drag ends with the text that it was in" {
+    let a = with_prompt("hello world")?
+    let y = a.view.at
+    mouse_at(mut a, terminal.MOUSE_PRESS, 12, y)
+    for i in 0..3 { hit(mut a, terminal.KEY_BACKSPACE, 0) }
+    mouse_at(mut a, terminal.MOUSE_DRAG, 4, y)
+    let _ = seen_at(mut a, 60, 30)
+    assert chosen_text(a) == ""
+    // The button is let go over a question, and then the prompt is another one.
+    mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
+    asks(mut a, "input", "\"title\":\"Name?\"")?
+    mouse_at(mut a, terminal.MOUSE_RELEASE, 6, y)
+    assert !a.view.pick.held
+    a.chat.asked = .None
+    mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
+    set_prompt(mut a, "hi")
+    mouse_at(mut a, terminal.MOUSE_DRAG, 2, y)
+    let _ = seen_at(mut a, 60, 30)
+    assert chosen_text(a) == ""
+    // Pressed elsewhere, it is not for the prompt.
+    mouse_at(mut a, terminal.MOUSE_PRESS, 3, y)
+    mouse_at(mut a, terminal.MOUSE_PRESS, 3, 2)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 2, 3)
+    assert chosen_text(a) == ""
+}
+
+test "an empty paste takes nothing away, and the same text again puts the cursor behind it" {
+    let a = with_prompt("one two")?
+    hit(mut a, terminal.KEY_LEFT, SHIFT | CTRL)
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 0 }), std.bytes.of_str("\x1b[201~"))
+    assert chosen_text(a) == "two" && a.editor.text() == "one two"
+    let b = with_prompt("one a")?
+    hit(mut b, terminal.KEY_LEFT, SHIFT)
+    type_in(mut b, "ab")
+    assert b.editor.text() == "one ab"
+}
+
+test "deleting a word leaves a picture its keys, and undo comes back to where it was" {
+    let a = with_prompt("")?
+    stage(mut a, dot("x.png"))
+    hit(mut a, terminal.KEY_BACKSPACE, terminal.MOD_ALT)
+    assert a.chat.staged.is_empty()
+    stage(mut a, dot("x.png"))
+    hit(mut a, 'z', CTRL)
+    assert a.chat.staged.is_empty() && !a.stops
+    hit(mut a, 'z', CTRL)
+    assert !a.stops
+    hit(mut a, 'z', CTRL)
+    assert a.stops
+    let b = with_prompt("one two")?
+    hit(mut b, terminal.KEY_HOME, 0)
+    hit(mut b, terminal.KEY_DELETE, CTRL)
+    hit(mut b, 'z', CTRL)
+    assert b.editor.text() == "one two" && b.editor.caret() == 0
+}
+
+test "the view goes back to the cursor for good, and a lost release does not hold the bar" {
+    let a = with_long_prompt()?
+    wheel(mut a, true, a.view.at)
+    hit(mut a, terminal.KEY_HOME, CTRL)
+    hit(mut a, terminal.KEY_END, CTRL)
+    assert rows_seen(mut a)[a.view.at].starts_with("› line 31")
+    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.view.at + 9)
+    mouse_at(mut a, terminal.MOUSE_PRESS, 4, a.view.at + 2)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 6, a.view.at + 2)
+    assert chosen_text(a) == "ne " && a.view.held == false
+}
+
+test "Ctrl+Z undoes from a popup too, and a late paste takes the place of the selection" {
+    let a = with_prompt("")?
+    type_in(mut a, "word")
+    a.menu.pop_up("Copy formula as", [menu.Item.new("LaTeX", "")].to_vec())
+    hit(mut a, 'z', CTRL)
+    assert !a.stops && a.editor.is_empty()
+    let b = with_prompt("one two")?
+    hit(mut b, terminal.KEY_LEFT, SHIFT | CTRL)
+    asks(mut b, "input", "\"title\":\"Name?\"")?
+    let _ = deliver(mut b, "prompt", b"NEW")
+    assert b.editor.text() == "one NEW"
+}

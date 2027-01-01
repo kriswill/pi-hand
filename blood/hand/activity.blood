@@ -1,0 +1,69 @@
+/// The working line's pulse and the header's gradient, as finished ANSI text.
+/// Input: flags (1 light theme, 2 animate, 4 spinner), accent red, green, blue,
+/// the elapsed seconds as a little-endian f64, then the label's UTF-8 text.
+namespace hand
+
+const LIGHT: u8 = 1
+const ANIMATE: u8 = 2
+const SPINNER: u8 = 4
+const HEADER: u64 = 12
+
+@derive(Copy)
+struct Frame { light: bool, animate: bool, spinner: bool, accent: theme.Rgb, seconds: f64 }
+
+fn frame_of(input: [u8]) -> Frame {
+    Frame {
+        light: input[0] & LIGHT != 0,
+        animate: input[0] & ANIMATE != 0,
+        spinner: input[0] & SPINNER != 0,
+        accent: theme.Rgb { r: input[1], g: input[2], b: input[3] },
+        seconds: std.f64.from_bits(std.bytes.load_u64_le(input, 4)),
+    }
+}
+
+/// JavaScript's Math.round, which rounds halves up.
+fn round(x: f64) -> f64 { (x + 0.5).floor() }
+
+fn paint(mut out: std.bytes.Bytes, text: str, c: theme.Rgb) {
+    out.push_str("\x1b[38;2;")
+    out.push_u64(c.r.to_u64())
+    out.push_byte(';')
+    out.push_u64(c.g.to_u64())
+    out.push_byte(';')
+    out.push_u64(c.b.to_u64())
+    out.push_byte('m')
+    out.push_str(text)
+    out.push_str("\x1b[39m")
+}
+
+@export("hand_wordmark")
+pub fn hand_wordmark(input: [u8], mut output: [u8]) -> u32 {
+    let f = frame_of(input)
+    let name = theme.NAME
+    let out = std.bytes.Bytes.with_capacity(256)
+    paint(mut out, "π", theme.faded(f.light, f.accent, 0.0))
+    out.push_str("   ")
+    let seconds: Option<f64> = if f.animate { .Some(f.seconds) } else { .None }
+    for i in 0..name.len() { paint(mut out, name[i..i + 1], theme.letter(f.light, f.accent, i, seconds)) }
+    reply(out.view_of(), mut output)
+}
+
+@export("hand_activity")
+pub fn hand_activity(input: [u8], mut output: [u8]) -> u32 {
+    let f = frame_of(input)
+    let label = std.text.from_utf8_slice(input[HEADER..input.len()]) ?? ""
+    let out = std.bytes.Bytes.with_capacity(512)
+    // Today's client asks for this only while it moves.
+    paint(mut out, "${if f.spinner { theme.spinner(f.seconds) } else { "●" }} ", theme.beat(f.light, f.accent, f.seconds))
+    let count: u64 = 0
+    for _ in label.chars() { count += 1 }
+    let from: u64 = 0
+    let index: u64 = 0
+    while from < label.len() {
+        let to = from + std.text.decode_char(label, from).len
+        paint(mut out, label[from..to], theme.phase(f.light, f.seconds, count, index))
+        from = to
+        index += 1
+    }
+    reply(out.view_of(), mut output)
+}

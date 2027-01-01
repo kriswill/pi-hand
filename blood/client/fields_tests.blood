@@ -1,0 +1,169 @@
+/// Text that is longer than the window, and what the terminal may do to it on the way. How it
+/// wraps is compared with Pi's editor in tests/wasm-lists.ts.
+namespace client
+
+fn paste_in(mut a: App, bytes: [u8]) {
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(bytes)
+    all.push_str("\x1b[201~")
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: bytes.len().to_u32() }), all.view_of())
+}
+
+test "a long prompt wraps, and the cursor stays in view" {
+    let a = ready()?
+    for i in 0..60u64 { keys(mut a, "word$i ") }
+    let seen = seen_at(mut a, 40, 20)
+    assert seen.contains("word59") && !seen.contains("word0 ") && seen.contains("↑") && seen.contains("more")
+    // Up and down by what is on screen.
+    let end = a.editor.caret()
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert a.editor.caret() < end && a.editor.caret() > 0
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    assert a.editor.caret() == end
+    for _ in 0..40u64 { let _ = on_event(mut a, key(terminal.KEY_UP), []) }
+    assert seen_at(mut a, 40, 20).contains("› word0 ") && seen_at(mut a, 40, 20).contains("↓")
+}
+
+test "a long answer shows its end" {
+    let a = ready()?
+    a.width = 60
+    a.height = 24
+    asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Why?\\\"}\"]")?
+    let _ = seen_at(mut a, 60, 24)
+    for i in 0..20u64 { keys(mut a, "word$i ") }
+    assert seen_at(mut a, 60, 24).contains("word19")
+}
+
+test "a paste keeps its lines and its indentation" {
+    let a = ready()?
+    paste_in(mut a, b"if x:\r\tfoo()\r\n\tbar()")
+    assert a.editor.text() == "if x:\n    foo()\n    bar()"
+    let b = ready()?
+    paste_in(mut b, b"caf\xe9 x")
+    assert b.editor.text() == "caf\u{fffd} x"
+}
+
+test "a line feed is Ctrl+J, and a return is Enter" {
+    let a = ready()?
+    keys(mut a, "one")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), b"\n")
+    assert a.editor.text() == "one\n" && a.chat.outbox.is_empty()
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), b"\r")
+    assert a.editor.is_empty() && !a.chat.outbox.is_empty()
+}
+
+test "a window can be as small as it likes" {
+    for w in 1..16u64 {
+        for h in 1..8u64 {
+            let a = running()?
+            keys(mut a, "see @")
+            let _ = seen_at(mut a, w.to_u16(), h.to_u16())
+            asks(mut a, "select", "\"title\":\"Which?\",\"options\":[\"a\",\"b\"]")?
+            let _ = seen_at(mut a, w.to_u16(), h.to_u16())
+        }
+    }
+    let a = running()?
+    keys(mut a, "draft")
+    assert seen_at(mut a, 30, 3).contains("› draft") && seen_at(mut a, 30, 1).contains("› draft")
+}
+
+fn told(a: App) -> str { std.text.from_utf8_lossy(a.for_terminal.view_of()) }
+
+test "the terminal hears what goes on, once for each change" {
+    let a = ready()?
+    a.tells = true
+    tell_terminal(mut a, false)
+    tell_terminal(mut a, false)
+    assert told(a) == "\x1b]7501;state=idle:app=pi-hand\x1b\\"
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    tell_terminal(mut a, false)
+    asks_sure(mut a)?
+    tell_terminal(mut a, false)
+    a.chat.asked = .None
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    tell_terminal(mut a, false)
+    tell_terminal(mut a, true)
+    let all = told(a)
+    assert all.contains("state=working") && all.contains("state=blocked") && all.contains("state=done") && all.ends_with("state=clear:app=pi-hand\x1b\\")
+}
+
+test "a link is opened by the terminal, or printed" {
+    for clicks in [true, false] {
+        let a = ready()?
+        a.clicks = clicks
+        say(mut a, "assistant", "see [the docs](https://example.org/d) and [a file](x.md)")?
+        let seen = seen_at(mut a, 90, 20)
+        assert seen.contains("(https://example.org/d)") == !clicks && seen.contains("a file (x.md)")
+    }
+}
+
+const CTRL_V: terminal.Event = .Key { code: 'v', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+
+test "text from the clipboard goes where Ctrl+V was pressed, whatever has opened since" {
+    let a = ready()?
+    a.reads_text = true
+    let _ = on_event(mut a, CTRL_V, [])
+    let _ = update(mut a, .Record { kind: "extension_ui_request", line: "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"input\",\"title\":\"Name?\",\"placeholder\":\"\"}" })
+    assert seen_at(mut a, 100, 24).contains("Name?")
+    let owner = a.chat.place.id.clone()
+    let id = a.loading
+    words_loaded(mut a, id, owner, "secret")
+    assert a.answer.text() == "" && a.editor.text() == "secret"
+}
+
+test "the clipboard has the limit of a paste" {
+    for (size, fits) in [(LARGEST, true), (LARGEST + 1, false)] {
+        let a = ready()?
+        a.reads_text = true
+        let _ = on_event(mut a, CTRL_V, [])
+        let owner = a.chat.place.id.clone()
+        let id = a.loading
+        words_loaded(mut a, id, owner, std.text.repeat("x", size))
+        assert a.editor.text().len() == (if fits { size } else { 0 }) && a.loading == 0
+        assert a.chat.hint.contains("more than 1 MB") == !fits
+    }
+}
+
+test "without text to read, Ctrl+V in a command does nothing, and nowhere once Pi has stopped" {
+    for (reads, draft, ended, asks) in [(false, "/rename x", false, false), (false, "! ls", false, false), (false, "see ", false, true), (true, "/rename x", false, true), (true, "see ", true, false)] {
+        let a = ready()?
+        a.reads_text = reads
+        set_prompt(mut a, draft)
+        if ended { let _ = update(mut a, .Ended { reason: "it exited" }) }
+        a.asks.clear()
+        let _ = on_event(mut a, CTRL_V, [])
+        assert (a.loading != 0) == asks && (a.asks.len() == 1) == asks
+    }
+}
+
+test "a prompt right after /clone waits for the new session" {
+    let a = ready()?
+    a.chat.place.file = "/s/a.jsonl"
+    a.asks.clear()
+    set_prompt(mut a, "/clone")
+    let _ = enter(mut a)
+    let ask = a.asks[0].clone()
+    a.chat.outbox.clear()
+    set_prompt(mut a, "hello")
+    let _ = enter(mut a)
+    send_later(mut a)
+    assert a.chat.outbox.is_empty() && a.editor.text() == "hello" && a.chat.hint == MOVING && a.queue.total() == 0
+    let .Some(d) = done_in("{\"id\":1,\"ok\":true,\"names\":[],\"nested\":[],\"facts\":[],\"wall\":0,\"text\":\"\",\"data\":\"\",\"mime\":\"\",\"keeps\":false}") else { return assert false }
+    done(mut a, ask, d)
+    assert !a.moving && a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("clone")
+}
+
+test "an answer that cannot be read still ends the wait" {
+    let .Some(d) = done_in("{\"id\":7,\"ok\":\"yes\"}") else { return assert false }
+    assert d.id == 7 && !d.ok && !d.text.is_empty()
+    assert done_in("{").is_none() && done_in("{\"ok\":true}").is_none()
+}
+
+test "a winter without an offset is one all the same" {
+    let zones: Vec<(i64, i64)> = [(0, 0), (1_000_000, 60), (2_000_000, 0), (3_000_000, 60)]
+    let hour: i64 = 3_600_000
+    let moved: Vec<(i64, i64)> = [(500_000, 0), (1_000_000, hour), (2_500_000, 0), (3_000_000, hour)]
+    for (at, ahead) in moved { assert local_in(zones, at) == at + ahead }
+    // Before the first change that is known, and without any.
+    assert local_in([(1_000_000, 60)], 5) == 5 + hour && local_in([], 5) == 5
+}

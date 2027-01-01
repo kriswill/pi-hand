@@ -29,6 +29,13 @@ jobs:
           tool: zip
       - name: Smoke test
         run: bun run ci:pr
+      # The committed modules need no Blood. Ctrl+Z is not on Windows, the other platform here.
+      - name: The new client in Bun and Node
+        run: |
+          for test in wasm-client wasm-failures wasm-stop; do
+            bun --no-env-file "tests/$test.ts" wasm
+            bun --no-env-file "tests/$test.ts" wasm-node
+          done
 
   qualification:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
