@@ -248,12 +248,12 @@ try {
   }
   const commands = zip ? [zipLauncher] : [launcher("node"), launcher("bun")];
   commands.forEach(quick);
-  await Promise.all([
-    ...commands.map(session),
-    ...commands.map(setting),
-    ...commands.map(unguided),
-    ...commands.map(demo),
-  ]);
+  // At most four clients at once: GitHub's small machine starts no more in time.
+  await Promise.all([...commands.map(session), ...commands.map(demo)]);
+  await Promise.all(commands.map(setting));
+  for (const [index, command] of commands.entries()) {
+    await unguided(command, index);
+  }
   assert.equal(requests.length, 12 * commands.length);
   assert.deepEqual(strays, []);
   assert.ok(!readdirSync(home).some((x) => x.startsWith("pi-hand-demo-")));
