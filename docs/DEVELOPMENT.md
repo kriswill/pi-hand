@@ -55,6 +55,20 @@ PI_HAND_WORKTREE_LAUNCH=herdr
 
 Run `bun tests/dev-worktrees.ts` to exercise two simultaneous checkout sessions, isolated automatic reload and request history with a loopback provider.
 
+### In the herdr app
+
+`bun start setup herdr` adds an entry `pi-hand dev` to the + menu of [the herdr app](CLIENT.md#the-herdr-app), beside the one for the installed `pi-hand`. It starts the code of this checkout, in this checkout, with live reload: `"run": ["bun", "--cwd=/path/to/checkout", "start"]`. The app needs to find `bun`.
+
+There is one such entry. To point it to another checkout or worktree, run the same command there:
+
+```sh
+cd ../wt/pi-hand/feat-search && bun start setup herdr
+```
+
+It shows the old and the new folder and asks. Only the folder in `run` changes; a `run` that you wrote in another form stays, and it prints what to put there. After you remove the worktree that the entry starts, run the command again in another one: removal does not change the entry.
+
+`bun start` refuses, also from the menu and after a live reload, if the installed version of a direct dependency is not the one in `package.json`, as after a pull. It prints the command that installs them. Run that in the checkout.
+
 ### Live reload
 
 `bun start` watches its checkout’s `src/`, `tui/` and `dev/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and never replays the previous prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
