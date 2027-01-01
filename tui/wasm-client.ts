@@ -8,6 +8,7 @@ import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { readChanged } from "../src/config/flags.ts";
+import { reopening } from "../src/config/source.ts";
 import { repeated } from "../src/config/trusted.ts";
 import { agentFolder } from "./wasm-asks.ts";
 import { cleanEnv, given, piCommand } from "./wasm-env.ts";
@@ -95,14 +96,19 @@ function offerResume(
     return;
   }
   // As resumeFlags in launch.ts.
-  const { added, typed } = readChanged(given("SETTINGS"));
+  const pin = given("SETTINGS");
+  const settings = pin && reopening(pin);
+  if (settings === undefined) {
+    return;
+  }
+  const { added, typed } = readChanged(pin);
   const command = again(
     folder,
     sessions,
     { file: path, id },
     {
       command: given("COMMAND"),
-      settings: given("SETTINGS"),
+      settings,
       windows: process.platform === "win32",
       args: args.filter((arg) => !added.includes(arg)),
     },

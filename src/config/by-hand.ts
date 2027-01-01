@@ -34,11 +34,16 @@ function found(text: string, table: string, key: string) {
 function unknown(table: string, key: string, value: Value) {
   return value === undefined
     ? `To do it by hand, take ${key} out of [${table}].`
-    : `To do it by hand: if the file has ${key} under ${table}, change its value to ${literal(value)}. If not, put this line below [${table}], with that header above it if the file has none:\n${key} = ${literal(value)}`;
+    : `To do it by hand: if the file has ${key} under ${table}, change its value to ${literal(value)}. If not, put this line below [${table}], with that header above it if the file has none. In a table written as ${table} = { ... }, put it between the braces, with a comma only between two entries:\n${key} = ${literal(value)}`;
 }
-function added(text: string, table: string, key: string, value: string) {
+function added(
+  text: string,
+  table: string,
+  key: string,
+  value: string | boolean,
+) {
   const at = found(text, table, key);
-  const line = `${key} = ${value}`;
+  const line = `${key} = ${literal(value)}`;
   if (!at) {
     return unknown(table, key, value);
   }
@@ -46,7 +51,10 @@ function added(text: string, table: string, key: string, value: string) {
     return `To do it by hand, put this line below [${table}]:\n${line}`;
   }
   if (at.inline) {
-    return `To do it by hand, put this between the braces of ${table}, with a comma to what is there:\n${line}`;
+    const comma = at.inline.inner?.length
+      ? ", with a comma between two entries"
+      : "";
+    return `To do it by hand, put this between the braces of ${table}${comma}:\n${line}`;
   }
   return at.dotted
     ? `To do it by hand, put this line next to the one that starts with ${table}. and a name:\n${table}.${line}`
@@ -76,6 +84,6 @@ export async function byHand(
     return `To do it by hand, take ${table}.${key} out of the file.`;
   }
   return old === undefined
-    ? added(text, table, key, literal(value))
+    ? added(text, table, key, value)
     : `To do it by hand, change the value that the file has for ${key} under ${table} to this:\n${literal(value)}`;
 }

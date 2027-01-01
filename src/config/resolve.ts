@@ -9,7 +9,6 @@ import { ConfigProblem, printable, readConfig, sha256 } from "./file.ts";
 import type { Kind } from "./file.ts";
 import { parseSettings } from "./schema.ts";
 import type { Settings } from "./schema.ts";
-import { isProjectFile } from "./source.ts";
 import type { Files, Layered } from "./source.ts";
 
 export { printable };
@@ -89,12 +88,14 @@ export function ignoredIn({ settings: { ignored } }: Layer) {
     : "";
   return `${names}${more}${why}.`;
 }
-async function load(path: string, origin: Kind): Promise<Layer | Row> {
+async function load(
+  path: string,
+  origin: Kind,
+  speaker: Kind = origin,
+): Promise<Layer | Row> {
   try {
     const text = readConfig(path, origin);
-    // Whoever selects it, a project's file does not speak for the user.
-    const from = isProjectFile(path) ? "project" : origin;
-    const settings = await parseSettings(text, undefined, from);
+    const settings = await parseSettings(text, undefined, speaker);
     const digest = digestOf(text, settings.ignored);
     return { origin, path, digest, settings };
   } catch (error) {
@@ -164,7 +165,9 @@ export async function resolvePin(
   access: Access,
 ): Promise<Resolution> {
   if ("explicit" in pin) {
-    const value = await load(pin.explicit, "selected");
+    // Whoever selects it, a project's file does not speak for the user.
+    const speaker = pin.project ? "project" : "selected";
+    const value = await load(pin.explicit, "selected", speaker);
     const note = `${pin.via} selects one complete file`;
     const others = (["personal", "project"] as const).map((name) => ({
       name,

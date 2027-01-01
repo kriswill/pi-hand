@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { readChanged } from "../src/config/flags.ts";
-import { pinFlag } from "../src/config/source.ts";
+import { pinFlag, reopening } from "../src/config/source.ts";
 import { strategies } from "../src/context/strategy.ts";
 import type { Options } from "./rpc.ts";
 import { noModel } from "./login.ts";
@@ -125,11 +125,14 @@ function pinOf(args: Array<string>) {
   return at < 0 ? undefined : (args[at + 1] ?? "");
 }
 // An explicit file is part of what makes a session reproducible. Print its
-// absolute path, or no hint at all if a terminal could misread it.
+// absolute path, or no hint at all if a terminal could misread it or it opens another file now.
 function selectedFile(args: Array<string>, windows: boolean) {
-  const pin = pinOf(args);
-  const file =
-    pin === undefined ? undefined : field(objectJSON(pin), "explicit");
+  const settled = pinOf(args);
+  const pin = settled === undefined ? "{}" : reopening(settled);
+  if (pin === undefined) {
+    return undefined;
+  }
+  const file = field(objectJSON(pin), "explicit");
   if (typeof file !== "string") {
     return [];
   }

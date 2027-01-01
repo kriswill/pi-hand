@@ -2,7 +2,7 @@
 // whether it can edit context without asking, and the command printed at the end. Run by
 // wasm-launch.ts.
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { personalFile } from "../src/config/source.ts";
 import type { configure, fixture, messageText, requests } from "./fixture.ts";
@@ -123,6 +123,55 @@ async function idle(box: Box, { model, fixture, requests }: Fixture) {
     }
   }
 }
+const words = (name: string) => `Words from ${name}.`;
+/** The folder behind a link is settled when the session starts. The command that opens it
+ * again names the file as the project's, or is left out if that is another one now. */
+async function relinked(box: Box, lab: Fixture) {
+  if (process.platform === "win32") {
+    return;
+  }
+  const { model, fixture, messageText, requests } = lab;
+  const folder = dirname(box.project);
+  for (const name of ["first", "second"]) {
+    mkdirSync(join(box.cwd, name));
+    const text = `[pictx]\nintroduction = "${words(name)}"\n`;
+    writeFileSync(join(box.cwd, name, "config.toml"), text);
+  }
+  const point = (name: string) => {
+    rmSync(folder, { recursive: true, force: true });
+    symlinkSync(name, folder);
+  };
+  const talked = async (terminal: Running, later: string) => {
+    for (const text of ["One.", "Two."]) {
+      fixture.reply = `REPLY ${text}`;
+      await terminal.waitFor(ready);
+      terminal.keys(text, "Enter");
+      await terminal.waitFor(fixture.reply);
+      const told = messageText(required(requests.at(-1)?.messages[0]));
+      assert.ok(told.includes(words("first")), text);
+      assert.ok(!told.includes(words("second")), text);
+      point(later);
+      await Bun.sleep(300);
+    }
+    await terminal.waitFor(ready);
+    await quit(terminal);
+    const screen = terminal.screen().replaceAll(/\s/gu, "");
+    return /resume[0-9a-f]{8}(.*)$/u.exec(screen)?.[1];
+  };
+  fixture.sequence = [];
+  for (const start of bothClients(box)) {
+    for (const [named, later, printed] of [
+      [".pi-hand/config.toml", "second", undefined],
+      ["first/config.toml", "first", `--config'${box.project}'--no-mcp`],
+    ] as const) {
+      point("first");
+      const args = [...model, "--config", named];
+      await during(await start(args), async (terminal) => {
+        assert.equal(await talked(terminal, later), printed);
+      });
+    }
+  }
+}
 /** A cloned project cannot let the model edit without asking, whoever names its file. */
 async function planted(box: Box, session: Session) {
   mkdirSync(dirname(box.project), { recursive: true });
@@ -146,6 +195,7 @@ export function settingScenes(lab: Fixture) {
         JSON.stringify({ [box.cwd]: true }),
       );
       await idle(box, lab);
+      await relinked(box, lab);
     },
     async switches(box: Box) {
       await lab.configure(box.agent);

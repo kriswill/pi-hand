@@ -11,6 +11,8 @@ afterAll(t.remove);
 const replace = (name: string, value: string) =>
   `change the value that the file has for ${name} under client to this:\n${value}`;
 const row = "telemetry = true";
+const either =
+  "with that header above it if the file has none. In a table written as client = { ... }, put it between the braces, with a comma only between two entries:";
 // The file, the command, and how the advice ends.
 const table: Array<[string, string, string]> = [
   [
@@ -51,7 +53,18 @@ const table: Array<[string, string, string]> = [
   [
     "client = { wasm = true }\n",
     "set telemetry on",
-    `between the braces of client, with a comma to what is there:\n${row}`,
+    `between the braces of client, with a comma between two entries:\n${row}`,
+  ],
+  [
+    "client = {}\n",
+    "set telemetry on",
+    `put this between the braces of client:\n${row}`,
+  ],
+  // The tables are found by reading, but not by the scanner that edits.
+  [
+    '"c\\U0000006c" = 1\n[client]\nwasm = true\n',
+    "set telemetry on",
+    `${either}\n${row}`,
   ],
   [
     "client.wasm = true\n[pictx]\n",
@@ -69,11 +82,7 @@ const table: Array<[string, string, string]> = [
     "set telemetry on",
     "client is not a table in this file. Correct that first.",
   ],
-  [
-    "broken =\n",
-    "set telemetry on",
-    `with that header above it if the file has none:\n${row}`,
-  ],
+  ["broken =\n", "set telemetry on", `${either}\n${row}`],
   [
     "client.edits = 'off'\n",
     "unset edits",

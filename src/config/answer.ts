@@ -11,7 +11,6 @@ import { printable, resolvePin } from "./resolve.ts";
 import type { Access } from "./resolve.ts";
 import { clientSettings, merge, parseSettings } from "./schema.ts";
 import { report } from "./show.ts";
-import { isProjectFile } from "./source.ts";
 import type { Files } from "./source.ts";
 
 /** The value that applies in this folder. */
@@ -35,7 +34,7 @@ function target(files: Files): { path: string; kind: Kind } {
   if (!path) {
     throw Error("There is no absolute user directory for a settings file.");
   }
-  if (isProjectFile(path)) {
+  if ("explicit" in files && files.project) {
     throw Error(
       `${printable(path)} is a project’s file. Only an editor changes it.`,
     );

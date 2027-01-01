@@ -2,7 +2,7 @@
 // The project is the folder pi-hand was started in, never one of its parents.
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, posix, relative, resolve, win32 } from "node:path";
+import { basename, dirname, join, posix, resolve, win32 } from "node:path";
 import type { Changed } from "./flags.ts";
 import { field, objectJSON } from "../values.ts";
 
@@ -19,6 +19,9 @@ export const currentHost = (): Host => ({
 export type Explicit = {
   explicit: string;
   via: "--config" | "PI_HAND_CONFIG";
+  /** Set if it is a project's file, whoever selects it: its path in that project. Decided
+   * once at launch, as the file can get another name or be replaced. */
+  project?: string;
 };
 // trust says how to save Pi trust, where that is not just a pi command.
 export type Layered = { personal?: string; project?: string; trust?: string };
@@ -87,10 +90,30 @@ export function repository(dir: string): string | undefined {
   const parent = dirname(dir);
   return parent === dir ? undefined : repository(parent);
 }
-/** A project's file, by its name, also if somebody names it by hand. Some systems do not
- * tell capital letters apart. */
-export const isProjectFile = (path: string) =>
-  /(?:^|[\\/])\.pi-hand[\\/]config\.toml$/iu.test(path);
+/** With the folder's links followed, so that a later change of one redirects nothing. */
+function settled(path: string) {
+  try {
+    return join(realpathSync(dirname(path)), basename(path));
+  } catch {
+    return path;
+  }
+}
+/** Also under two names. The file itself being a link is another matter: readers refuse it. */
+function sameFile(a: string, b: string) {
+  if (settled(a) === settled(b)) {
+    return true;
+  }
+  try {
+    const [x, y] = [
+      lstatSync(a, { bigint: true }),
+      lstatSync(b, { bigint: true }),
+    ];
+    return x.ino !== 0n && x.ino === y.ino && x.dev === y.dev;
+  } catch {
+    return false;
+  }
+}
+const projectFile = (folder: string) => join(folder, ".pi-hand", "config.toml");
 export function explicitPin(
   value: string,
   via: Explicit["via"],
@@ -100,17 +123,32 @@ export function explicitPin(
     throw Error(`${via} needs a file path.`);
   }
   const path = resolve(launch, value);
-  // A .pi-hand that is a link keeps its name, or the file would pass for another.
-  const fixed = isProjectFile(path) ? dirname(dirname(path)) : dirname(path);
-  try {
-    // A later directory link change must not redirect this session.
-    return { explicit: join(realpathSync(fixed), relative(fixed, path)), via };
-  } catch {
-    return { explicit: path, via };
+  const explicit = settled(path);
+  // The real path first: it is the one to print, if it says enough.
+  const project = [
+    dirname(dirname(explicit)),
+    resolve(launch),
+    dirname(dirname(path)),
+  ]
+    .map(projectFile)
+    .find((file) => sameFile(file, explicit));
+  return project ? { explicit, via, project } : { explicit, via };
+}
+/** The pin for a command that opens the session again. That launch decides anew, so a
+ * project's file goes by the name that shows it. Undefined if that is another file now. */
+export function reopening(pin: string) {
+  const value = objectJSON(pin);
+  const explicit = field(value, "explicit"),
+    project = field(value, "project");
+  if (typeof explicit !== "string" || typeof project !== "string") {
+    return pin;
   }
+  return sameFile(explicit, project)
+    ? JSON.stringify({ ...value, explicit: project })
+    : undefined;
 }
 export function layeredPin(folder: string, host = currentHost()): Layered {
-  const project = join(folder, ".pi-hand", "config.toml");
+  const project = projectFile(folder);
   return {
     personal: personalFile(host),
     // A file that appears later must not join a running session.
@@ -162,10 +200,9 @@ function readFiles(value: object): Files {
   if (
     explicit &&
     !personal &&
-    !project &&
     (via === "--config" || via === "PI_HAND_CONFIG")
   ) {
-    return { explicit, via };
+    return project ? { explicit, via, project } : { explicit, via };
   }
   throw Error("Invalid pinned configuration.");
 }

@@ -15,7 +15,7 @@ import { answer } from "../src/config/answer.ts";
 import { change } from "../src/config/change.ts";
 import { edited } from "../src/config/edit.ts";
 import { order } from "../src/config/names.ts";
-import { layeredPin } from "../src/config/source.ts";
+import { explicitPin, layeredPin } from "../src/config/source.ts";
 import type { Files } from "../src/config/source.ts";
 import { smol } from "../src/config/toml.ts";
 import { memory, tree } from "./config-fixture.ts";
@@ -324,7 +324,7 @@ test("a project's file is never changed, and set says where it wins", async () =
   );
   expect(await say("unset guide", pin(), access)).toContain("first-call");
   expect(now(project)).toBe(text);
-  const named = { explicit: t.at(project), via: "--config" as const };
+  const named = explicitPin(project, "--config", t.at());
   await expect(say("set guide off", named)).rejects.toThrow("project’s file");
   expect(now(project)).toBe(text);
 });
