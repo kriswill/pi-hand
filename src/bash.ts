@@ -57,6 +57,8 @@ export type Bash = ToolDefinition<
       >["details"]["piHandReceipt"];
       piHandQuestion?: 1;
       piHandShow?: 1;
+      /** Nothing ran and nothing was edited: see context/previous.ts. */
+      piHandRefused?: 1;
       /** For the model only: see notes.ts. */
       piHandNote?: string;
     })
@@ -280,8 +282,9 @@ function executor(
       command: whole,
     };
     if ("text" in before) {
-      const { text, isError } = before;
-      return { content: [{ type: "text", text }], details: undefined, isError };
+      const { text, isError, refused } = before;
+      const details = refused ? { piHandRefused: 1 as const } : undefined;
+      return { content: [{ type: "text", text }], details, isError };
     }
     const { command } = before;
     const own =

@@ -6,7 +6,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { noteLine } from "../notes.ts";
-import { size } from "../values.ts";
+import { field, size } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { saveEdit } from "./edit-display.ts";
 import {
@@ -30,7 +30,8 @@ export type Before = (
   ctx: ExtensionContext,
   signal?: AbortSignal,
 ) =>
-  | { text: string; isError: boolean }
+  // `refused` marks a call that did nothing at all.
+  | { text: string; isError: boolean; refused?: true }
   // `note` says in one line why the edit was not made.
   | { command: string; note?: string }
   | undefined;
@@ -49,24 +50,27 @@ const factsOnly = ({ action }: FirstLine) =>
     ? "\nNo command ran. To run one, put a line that is exactly `pictx run` below the facts, and the command below that line."
     : "";
 
+const refuse = (text: string) =>
+  ({ text, isError: true, refused: true }) as const;
+
 export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
   return (command, call, ctx, signal) => {
     if (!gates.selective()) {
       return undefined;
     }
+    if (meansLate(command)) {
+      return refuse(late);
+    }
     if (!meansPrevious(command)) {
-      return meansLate(command) ? { text: late, isError: true } : undefined;
+      return undefined;
     }
     const line = firstLine(command);
     if (typeof line === "string") {
-      return { text: line, isError: true };
+      return refuse(line);
     }
     const { action, rest } = line;
-    if (meansLate(rest)) {
-      return { text: late, isError: true };
-    }
     if (/^\s*(?:pictx(?![\w-])|pi-hand:)/u.test(rest)) {
-      return { text: alone, isError: true };
+      return refuse(alone);
     }
     const done = signal?.aborted
       ? "the run was stopped"
@@ -189,8 +193,7 @@ function lastOutput(view: View, own: number): Pair | string {
 // Nothing ran in it, so the next try acts on the output before it.
 const refusedCall = (message: Row["message"]) =>
   message.role === "toolResult" &&
-  message.isError &&
-  message.content.some((p) => p.type === "text" && p.text.startsWith(nothing));
+  field(message.details, "piHandRefused") === 1;
 function answersPictx({ message }: Row, id: string) {
   const command = calls(message).find((c) => c.id === id)?.arguments?.command;
   return (

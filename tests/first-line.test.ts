@@ -87,26 +87,27 @@ test("drop has no facts, so the command follows with or without the marker", () 
     expect(meansPrevious(other)).toBe(false);
   }
 });
-test("the name is late only where the shell would take it as a command", () => {
+test("the name is late at the start of a later line and after ; or &, whatever is around it", () => {
   for (const command of [
     "ls\r\n\tpictx keep a",
     "ls & pictx drop",
-    "ls || pictx drop",
-    String.raw`printf $'it\'s'; pictx keep it's`,
-    "echo a#b'c'; pictx keep a",
-    "echo 'open\npictx keep a",
-    "cat <<EOF; pictx keep a\nx\nEOF",
+    "ls &&pictx drop",
+    "ls # then; pictx keep a",
+    "git commit -m 'a\n  pictx  keep b'",
+    "cat <<EOF\npictx drop\nEOF",
     "pictx list; pictx keep a",
+    "pictx keep a\npictx keep b",
+    "pictx drop\npictx run\nls; pictx drop",
   ]) {
     expect([command, meansLate(command)]).toEqual([command, true]);
   }
   for (const command of [
-    "git commit -m 'a\npictx keep b'",
-    "ls # then; pictx keep a",
+    "\n \npictx keep a\npictx run\nls",
     "echo pictx keep a",
+    "grep -E 'pictx drop|pictx keep|(pictx keep)' a",
     "ls; pictx keeper",
-    "ls; pictx list",
-    "cat <<-'EOF' > a\nit's\npictx keep a\nEOF",
+    "ls\npictx list",
+    "ls; my-pictx keep",
   ]) {
     expect([command, meansLate(command)]).toEqual([command, false]);
   }
