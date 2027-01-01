@@ -24,6 +24,8 @@ function inShell(tool: string, ...command: Array<string>) {
 async function failure(command: Array<string>) {
   const run = Bun.spawn(command, {
     cwd: root,
+    // Otherwise Bun hands on what this process began with, such as another PWD.
+    env: process.env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",

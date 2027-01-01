@@ -1,13 +1,21 @@
 // The checkout entry is also the execve target after a live reload. No setup,
 // build output, PATH shim or shared mutable pointer to another checkout.
 import { resolve } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { pinFlag } from "./src/config/source.ts";
+import { field, objectJSON } from "./src/values.ts";
 import { settleWords } from "./tui/words.ts";
 
 const root = import.meta.dir;
 const launch = process.cwd();
 process.chdir(root);
+if (process.platform !== "win32") {
+  // What this starts may go by it instead of asking the system.
+  process.env.PWD = root;
+}
+// A live reload of today's client starts this file again. The other clients stay in theirs.
+const reload = process.env.PI_HAND_RELOAD_ID !== undefined;
+const install = "bun install --frozen-lockfile --ignore-scripts";
 if (
   !existsSync(
     resolve(
@@ -16,8 +24,14 @@ if (
     ),
   )
 ) {
+  process.stderr.write(`Install checkout dependencies first: ${install}\n`);
+  process.exit(1);
+}
+// Only when somebody starts it: a pull must not end a session that is open.
+const old = reload ? [] : outdated();
+if (old.length) {
   process.stderr.write(
-    "Install checkout dependencies first: bun install --frozen-lockfile --ignore-scripts\n",
+    `Update checkout dependencies first: ${install}\npackage.json needs ${old.join(", ")}.\n`,
   );
   process.exit(1);
 }
@@ -44,6 +58,25 @@ if (!settleWords()) {
       ? import("./scripts/dev-windows.ts")
       : import("./tui/main.ts"));
   }
+}
+function manifest(folder: string) {
+  return objectJSON(readFileSync(resolve(folder, "package.json"), "utf8"));
+}
+function installed(name: string) {
+  try {
+    return field(manifest(resolve(root, "node_modules", name)), "version");
+  } catch {
+    return undefined;
+  }
+}
+// The direct dependencies that are not installed as package.json pins them.
+function outdated() {
+  const { dependencies, devDependencies } = manifest(root);
+  return [dependencies, devDependencies]
+    .flatMap((pins) => Object.entries(pins ?? {}))
+    .flatMap(([name, version]) =>
+      installed(name) === version ? [] : [`${name} ${String(version)}`],
+    );
 }
 // These answer and end, without a client.
 function isLocal(args: Array<string>) {
@@ -89,7 +122,7 @@ async function configured() {
       {
         launch,
         checkout: root,
-        reload: process.env.PI_HAND_RELOAD_ID !== undefined,
+        reload,
       },
     );
     // Only the option counts here, because it also builds that client.

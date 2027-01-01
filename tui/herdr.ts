@@ -23,13 +23,28 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import { field } from "../src/values.ts";
-import { addEntry, blank, entryText, iconPath } from "./herdr-programs.ts";
+import {
+  addEntry,
+  blank,
+  development,
+  iconPath,
+  programsText,
+  standard,
+} from "./herdr-programs.ts";
 import type { Edit } from "./herdr-programs.ts";
 import { root } from "./layout.ts";
-import { quotePosix, quotePowerShell } from "./platform.ts";
+import { checkoutLauncher, quotePosix, quotePowerShell } from "./platform.ts";
 
 /** The picture for menus and docks, in every kind of install. */
 export const icon = join(root, "media/pi-hand-icon-256.png");
+/** The entry to write. `bun start` has one of its own, for the checkout that it runs. */
+const program = checkoutLauncher
+  ? development(realpathSync.native(root))
+  : standard;
+const { name } = program.entry;
+const command = checkoutLauncher
+  ? "bun start setup herdr"
+  : "pi-hand setup herdr";
 
 /** A file, where its links lead, what was in it and who could read it. */
 type Spot = { path: string; real: string; bytes?: Buffer; mode?: number };
@@ -72,34 +87,48 @@ const indented = (text: string) => text.replaceAll(/^/gmu, "  ");
 
 function copyCommand(target: string) {
   const windows = process.platform === "win32";
-  if (printable(target) !== target) {
-    return `Copy the file that pi-hand icon prints to ${printable(target)}.`;
+  if (
+    printable(target) !== target ||
+    (checkoutLauncher && printable(icon) !== icon)
+  ) {
+    const which = checkoutLauncher
+      ? printable(icon)
+      : "that pi-hand icon prints";
+    return `Copy the file ${which} to ${printable(target)}.`;
   }
   const quote = windows ? quotePowerShell : quotePosix;
+  // The command may be missing, or another version.
+  const own = checkoutLauncher && quote(icon);
   const folder = quote(dirname(target));
   return windows
-    ? `New-Item -ItemType Directory -Force ${folder}; Copy-Item (pi-hand icon) ${quote(target)}`
-    : `mkdir -p ${folder} && cp "$(pi-hand icon)" ${quote(target)}`;
+    ? `New-Item -ItemType Directory -Force ${folder}; Copy-Item ${own ?? "(pi-hand icon)"} ${quote(target)}`
+    : `mkdir -p ${folder} && cp ${own ?? '"$(pi-hand icon)"'} ${quote(target)}`;
 }
 /** What is still to do, for a user who does it without us, if we know what is in the file. */
 function byHand({ programs, edit, copy, target }: Plan) {
   if (!edit.text) {
-    return ["Repair that, then run pi-hand setup herdr again."];
+    return [`Repair that, then run ${command} again.`];
   }
   const path = printable(programs.path);
-  const whole = !programs.bytes;
-  const where = whole
-    ? `make ${path} with this in it:`
-    : edit.added === entryText
-      ? `add this under "programs" in ${path}:`
-      : `add this to your own entry "pi-hand" in ${path}:`;
+  const own = `your own entry "${program.key}" in ${path}:`;
+  const where = {
+    file: `make ${path} with this in it:`,
+    top: `add this to the object in ${path}:`,
+    programs: `add this under "programs" in ${path}:`,
+    entry: `add this to ${own}`,
+    run: `put this in place of "run" in ${own}`,
+  }[edit.place];
+  const text =
+    edit.place === "file"
+      ? edit.text
+      : edit.place === "top"
+        ? programsText(program)
+        : edit.added;
   const over = copy?.spot.bytes ? " over the picture that is there" : "";
   return [
     "",
     "To do it yourself:",
-    ...(edit.added
-      ? ["", where, "", indented(whole ? edit.text : edit.added)]
-      : []),
+    ...(edit.added ? ["", where, "", indented(text)] : []),
     ...(target
       ? ["", `copy the icon${over}:`, "", indented(copyCommand(target))]
       : []),
@@ -136,7 +165,7 @@ function planned(home: string): Plan {
   try {
     plan.programs = look(path);
     const { bytes } = plan.programs;
-    plan.edit = addEntry(bytes && utf8.decode(bytes));
+    plan.edit = addEntry(bytes && utf8.decode(bytes), program);
     const { problem, added, icon: whose } = plan.edit;
     if (problem) {
       return { ...plan, problem: `${printable(path)}: ${problem}.` };
@@ -170,7 +199,7 @@ function named(does: string, { path, real }: Spot) {
     : [line, `    which is really ${printable(real)}`];
 }
 function changes({ programs, edit, copy }: Plan) {
-  const lines = ["This puts pi-hand into the + menu of the herdr app:", ""];
+  const lines = [`This puts ${name} into the + menu of the herdr app:`, ""];
   if (copy) {
     lines.push(
       `  Copy the icon ${printable(icon)}`,
@@ -181,12 +210,21 @@ function changes({ programs, edit, copy }: Plan) {
       "",
     );
   }
-  if (edit.added) {
+  if (edit.from !== undefined) {
+    lines.push(
+      ...named("Change", programs),
+      `    in your own entry ${program.key}, only the folder that it starts`,
+      "",
+      `    from ${printable(edit.from)}`,
+      `    to   ${printable(program.folder ?? "")}`,
+      "",
+    );
+  } else if (edit.added) {
     lines.push(
       ...named(programs.bytes ? "Add to" : "Create", programs),
-      ...(edit.added === entryText
-        ? []
-        : ["    in your own entry pi-hand, which keeps what it has"]),
+      ...(edit.place === "entry"
+        ? [`    in your own entry ${program.key}, which keeps what it has`]
+        : []),
       "",
       indented(indented(edit.added)),
       "",
@@ -279,9 +317,13 @@ function finish(home: string, plan: Plan) {
   const kept = left.length ? "This failed." : "Nothing was changed.";
   return why
     ? refuse(`${kept} ${why}`, ...left, ...steps)
-    : say("Done. pi-hand is in the + menu of the herdr app.", ...left);
+    : say(`Done. ${name} is in the + menu of the herdr app.`, ...left);
 }
 
+function already({ programs }: Plan) {
+  const starts = program.folder && ` and starts ${printable(program.folder)}`;
+  return `${name} is already in ${printable(programs.path)}${starts ?? ""}. Nothing was changed.`;
+}
 /** Reports by itself. */
 export async function setupHerdr() {
   const home = resolve(
@@ -294,11 +336,9 @@ export async function setupHerdr() {
     );
   }
   const plan = planned(home);
-  const { programs, edit, copy, problem } = plan;
+  const { edit, copy, problem } = plan;
   if (!problem && !edit.added && !copy) {
-    return say(
-      `pi-hand is already in ${printable(programs.path)}. Nothing was changed.`,
-    );
+    return say(already(plan));
   }
   if (problem || !process.stdin.isTTY || !process.stdout.isTTY) {
     const why = problem ?? "The question before that needs a terminal.";
