@@ -39,7 +39,9 @@ function asBefore(t: Tree, own: boolean) {
     expect(readdirSync(t.at(app, "my-icons"))).toEqual(["pi-hand.png"]);
   }
 }
-/** pi-hand with other functions for files. FAIL has the numbers of the renames that fail. */
+/** pi-hand with other functions for files. FAIL has the numbers of the renames that fail,
+ * SAVE a file that someone else saves while ours are written, and STALE the start of the name
+ * of a file that an earlier run left, with the same process number. */
 function patched(t: Tree) {
   const patch = t.write(
     "patch.ts",
@@ -61,7 +63,13 @@ fs.chmodSync = (path, mode) => {
   say("mode " + (fs.statSync(path).mode & 0o777).toString(8));
   chmodSync(path, mode);
 };
+if (process.env.STALE) {
+  fs.writeFileSync(process.env.STALE + process.pid + ".tmp", "old");
+}
 fs.fchmodSync = (file, mode) => {
+  if (process.env.SAVE) {
+    fs.writeFileSync(process.env.SAVE, "{}");
+  }
   say("mode " + (fs.fstatSync(file).mode & 0o777).toString(8));
   fchmodSync(file, mode);
 };
@@ -205,6 +213,49 @@ user("another mode, or no icon any more, is a change during the question", () =>
     }
   }),
 );
+unix("a file that is saved while ours are written keeps what was saved", () =>
+  home(list, async (t) => {
+    const { code, text } = await yes(t, {
+      start: patched(t),
+      env: { SAVE: t.at(file) },
+    });
+    expect(code).toBe(1);
+    expect(text).toContain("has changed in the meantime");
+    expect(text).not.toContain("To do it yourself");
+    expect(read(t)).toBe("{}");
+    expect(readdirSync(t.at(app))).toEqual(["programs.json"]);
+  }),
+);
+unix("a new folder for icons is no change, also behind a link", () =>
+  home(undefined, async (t) => {
+    t.write("real/programs.json", "{}");
+    symlinkSync(t.at("real"), t.at("linked"));
+    const env = { HERDR_APP_HOME: t.at("linked") };
+    expect((await yes(t, { env })).text).toContain("Done.");
+    expect(read(t, "real/programs.json")).toContain('"pi-hand"');
+    expect(existsSync(t.at("real/my-icons/pi-hand.png"))).toBe(true);
+  }),
+);
+unix("a file that an earlier run left is not in the way", () =>
+  home(list, async (t) => {
+    const env = { STALE: t.at(app, ".programs.json.") };
+    const { code } = await yes(t, { start: patched(t), env });
+    expect(code).toBe(0);
+    const [stale = "", ...more] = readdirSync(t.at(app)).filter((name) =>
+      name.startsWith("."),
+    );
+    expect(more).toEqual([]);
+    expect(read(t, join(app, stale))).toBe("old");
+  }),
+);
+unix("with another icon, nothing looks at the place of ours", () =>
+  home('{"programs":{"pi-hand":{"icon":"a.svg"}}}', async (t) => {
+    t.dir(app, "my-icons");
+    symlinkSync("nowhere", t.at(picture));
+    expect(await yes(t)).toMatchObject({ code: 0, asked: 1 });
+    expect(read(t)).toContain('"run":["pi-hand"]');
+  }),
+);
 unix("only y and yes are a yes", () =>
   home(list, async (t) => {
     for (const answer of ["ye\u017f\r", "ye\r", "yes yes\r"]) {
@@ -255,11 +306,6 @@ unix("the steps by hand fit what is there", async () => {
     const text = await steps(t);
     expect(text).toContain(entryText);
     expect(text).toContain("over the picture that is there");
-  });
-  await home('{"programs":{},}', async (t) => {
-    const text = await steps(t);
-    expect(text).toStartWith("To do it yourself, first repair that file.");
-    expect(text).toContain(entryText);
   });
   const complete = `{"programs":{${entryText}}}`;
   await home(complete, async (t) => {

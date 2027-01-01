@@ -117,7 +117,7 @@ export type Edit = {
   problem?: string;
 };
 /** As long as nothing is known about the file. */
-export const blank: Edit = { text: "", added: entryText, icon: "added" };
+export const blank: Edit = { text: "", added: "", icon: "added" };
 type Objects = { root: object; programs?: object; own?: object };
 
 /** The objects on the way to the entry, as far as they are there. */
@@ -171,7 +171,7 @@ export function addEntry(text: string | undefined): Edit {
   if (text === undefined) {
     const style = { eol: "\n", unit: "  ", tight: false };
     const all = print([["programs", { [key]: entry }]], style, "");
-    return { ...blank, text: `${all}\n` };
+    return { ...blank, text: `${all}\n`, added: entryText };
   }
   const parsed = parse(text);
   if (!parsed) {

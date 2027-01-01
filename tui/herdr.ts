@@ -17,6 +17,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -32,15 +33,17 @@ export const icon = join(root, "media/pi-hand-icon-256.png");
 
 /** A file, where its links lead, what was in it and who could read it. */
 type Spot = { path: string; real: string; bytes?: Buffer; mode?: number };
+/** The same before and after a missing folder is made. Without `native`, .. behind a link
+ * would mean the folder that has the link. */
+const placeOf = (path: string): string =>
+  existsSync(path)
+    ? realpathSync.native(path)
+    : join(placeOf(dirname(path)), basename(path));
 function look(path: string): Spot {
-  // The other realpathSync takes .. behind a link for the folder that has the link.
-  const { native } = realpathSync;
+  const real = placeOf(path);
   if (!lstatSync(path, { throwIfNoEntry: false })) {
-    const folder = dirname(path);
-    const real = existsSync(folder) ? native(folder) : folder;
-    return { path, real: join(real, basename(path)) };
+    return { path, real };
   }
-  const real = native(path);
   const mode = statSync(real).mode & 0o7777;
   return { path, real, mode, bytes: readFileSync(real) };
 }
@@ -78,10 +81,13 @@ function copyCommand(target: string) {
     ? `New-Item -ItemType Directory -Force ${folder}; Copy-Item (pi-hand icon) ${quote(target)}`
     : `mkdir -p ${folder} && cp "$(pi-hand icon)" ${quote(target)}`;
 }
-/** What is still to do, for a user who does it without us. */
+/** What is still to do, for a user who does it without us, if we know what is in the file. */
 function byHand({ programs, edit, copy, target }: Plan) {
+  if (!edit.text) {
+    return ["Repair that, then run pi-hand setup herdr again."];
+  }
   const path = printable(programs.path);
-  const whole = !programs.bytes && !!edit.text;
+  const whole = !programs.bytes;
   const where = whole
     ? `make ${path} with this in it:`
     : edit.added === entryText
@@ -90,7 +96,7 @@ function byHand({ programs, edit, copy, target }: Plan) {
   const over = copy?.spot.bytes ? " over the picture that is there" : "";
   return [
     "",
-    `To do it yourself${edit.problem ? ", first repair that file. Then" : ""}:`,
+    "To do it yourself:",
     ...(edit.added
       ? ["", where, "", indented(whole ? edit.text : edit.added)]
       : []),
@@ -99,10 +105,10 @@ function byHand({ programs, edit, copy, target }: Plan) {
       : []),
   ];
 }
-function reason(error: unknown, path: string) {
+function reason(error: unknown, path: string, known = true) {
   const code = String(field(error, "code") ?? error);
   const where = printable(String(field(error, "path") ?? path));
-  if (["EACCES", "EPERM", "EROFS"].includes(code)) {
+  if (known && ["EACCES", "EPERM", "EROFS"].includes(code)) {
     return `${where} cannot be changed (${code}). If a tool such as NixOS or Home Manager makes it, add the entry there.`;
   }
   return code === "ENOENT"
@@ -121,43 +127,37 @@ type Plan = {
   /** Why none of this is possible. */
   problem?: string;
 };
-function decoded(bytes: Buffer) {
-  try {
-    // A byte order mark stays, and JSON.parse refuses it.
-    const options = { fatal: true, ignoreBOM: true };
-    return new TextDecoder("utf-8", options).decode(bytes);
-  } catch {
-    // No JSON either.
-    return "";
-  }
-}
+/** A byte order mark stays, and JSON.parse refuses it. */
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 /** What to change, or why that is not possible. Writes nothing. */
 function planned(home: string): Plan {
   const path = join(home, "programs.json");
-  const target = join(home, iconPath);
-  const plan: Plan = { programs: { path, real: path }, edit: blank, target };
+  const plan: Plan = { programs: { path, real: path }, edit: blank };
   try {
     plan.programs = look(path);
     const { bytes } = plan.programs;
-    plan.edit = addEntry(bytes && decoded(bytes));
+    plan.edit = addEntry(bytes && utf8.decode(bytes));
     const { problem, added, icon: whose } = plan.edit;
-    const data = readFileSync(icon);
-    const spot = look(target);
-    // If the user's own entry names it, a picture that is there is theirs.
-    const kept = spot.bytes && (whose === "named" || spot.bytes.equals(data));
-    if (whose === "other" || kept) {
-      plan.target = undefined;
-    } else {
-      plan.copy = { spot, data };
-      writable(spot);
-    }
     if (problem) {
-      plan.problem = `${printable(path)}: ${problem}.`;
-    } else if (added) {
+      return { ...plan, problem: `${printable(path)}: ${problem}.` };
+    }
+    if (whose !== "other") {
+      plan.target = join(home, iconPath);
+      const data = readFileSync(icon);
+      const spot = look(plan.target);
+      // If the user's own entry names it, a picture that is there is theirs.
+      if (spot.bytes && (whose === "named" || spot.bytes.equals(data))) {
+        plan.target = undefined;
+      } else {
+        plan.copy = { spot, data };
+        writable(spot);
+      }
+    }
+    if (added) {
       writable(plan.programs);
     }
   } catch (error) {
-    plan.problem = reason(error, path);
+    plan.problem = reason(error, path, !!plan.edit.text);
   }
   return plan;
 }
@@ -218,7 +218,7 @@ function written({ spot, data }: Job, undo: Array<Undo>) {
   if (mkdirSync(folder, { recursive: true })) {
     undo.push([() => rmdirSync(folder), `A new folder is left: ${folder}`]);
   }
-  const next = join(folder, `.${basename(spot.real)}.${process.pid}`);
+  const next = join(folder, `.${basename(spot.real)}.${randomUUID()}`);
   const file = openSync(`${next}.tmp`, "wx", 0o600);
   const drop = () => rmSync(`${next}.tmp`, { force: true });
   undo.push([drop, `A temporary file is left: ${next}.tmp`]);
@@ -242,11 +242,20 @@ const takeBack = (undo: ReadonlyArray<Undo>) =>
   });
 /** All files or none. Once all are written, only renames are left. The last file is never
  * missing. One before it goes aside first, so that it can come back without being written. */
-function carryOut(jobs: ReadonlyArray<Job>) {
+function carryOut(home: string, plan: Plan) {
+  const { programs, edit, copy } = plan;
+  const entry = edit.added ? [{ spot: programs, data: edit.text }] : [];
   const undo: Array<Undo> = [];
   const aside: Array<Undo> = [];
   try {
-    const files = jobs.map((job) => written(job, undo));
+    const files = [...(copy ? [copy] : []), ...entry].map((job) =>
+      written(job, undo),
+    );
+    // As late as possible: a large file takes a while to write.
+    if (!isDeepStrictEqual(planned(home), plan)) {
+      const why = "Something has changed in the meantime. Try again.";
+      return { why, left: takeBack(undo) };
+    }
     for (const [at, { real, next, old, bytes }] of files.entries()) {
       if (bytes && at < files.length - 1) {
         renameSync(real, old);
@@ -260,25 +269,16 @@ function carryOut(jobs: ReadonlyArray<Job>) {
     }
   } catch (error) {
     // The first error is the one to show.
-    return { error, left: takeBack(undo) };
+    const steps = byHand(plan);
+    return { why: reason(error, home), steps, left: takeBack(undo) };
   }
   return { left: takeBack(aside) };
 }
 function finish(home: string, plan: Plan) {
-  const { programs, edit, copy } = plan;
-  if (!isDeepStrictEqual(planned(home), plan)) {
-    return refuse(
-      "Something has changed in the meantime. Nothing was changed. Try again.",
-    );
-  }
-  const entry = edit.added ? [{ spot: programs, data: edit.text }] : [];
-  const { error, left } = carryOut([...(copy ? [copy] : []), ...entry]);
-  return error
-    ? refuse(
-        `${left.length ? "This failed." : "Nothing was changed."} ${reason(error, home)}`,
-        ...left,
-        ...byHand(plan),
-      )
+  const { why, steps = [], left } = carryOut(home, plan);
+  const kept = left.length ? "This failed." : "Nothing was changed.";
+  return why
+    ? refuse(`${kept} ${why}`, ...left, ...steps)
     : say("Done. pi-hand is in the + menu of the herdr app.", ...left);
 }
 

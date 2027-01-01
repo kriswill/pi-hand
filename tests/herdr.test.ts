@@ -136,14 +136,15 @@ unix("a link stays one, and its target is written", () =>
     expect(readdirSync(t.at("dotfiles"))).toEqual(["herdr.json"]);
   }),
 );
-/** Refused before the question, with what to do by hand. */
-async function refused(t: Tree, why: string) {
+/** Refused before the question, with what to do by hand if it could read the file. */
+async function refused(t: Tree, why: string, known = true) {
   const { code, text, asked } = await setup(t);
   expect([code, asked]).toEqual([1, 0]);
   expect(text).toContain("Nothing was changed.");
   expect(text).toContain(why);
-  expect(text).toContain('"run": ["pi-hand"]');
-  expect(text).toContain('cp "$(pi-hand icon)"');
+  expect(text.includes('"run": ["pi-hand"]')).toBe(known);
+  expect(text.includes('cp "$(pi-hand icon)"')).toBe(known);
+  expect(text.includes("Repair that, then run")).toBe(!known);
   expect(existsSync(t.at(app, "my-icons/pi-hand.png"))).toBe(false);
 }
 user("a link to a read-only file, as on NixOS, is left alone", () =>
@@ -158,7 +159,9 @@ user("a link to a read-only file, as on NixOS, is left alone", () =>
     chmodSync(t.at("store"), 0o755);
     expect(read(t)).toBe('{"programs":{}}');
     unlinkSync(t.at("store/herdr.json"));
-    await refused(t, "leads nowhere");
+    await refused(t, "leads nowhere", false);
+    t.write("store/herdr.json", "{}", 0);
+    await refused(t, "could not be read or written (EACCES)", false);
   }),
 );
 user("a folder for icons that is read only leaves programs.json alone", () =>
@@ -181,7 +184,7 @@ unix("a file of another kind stays as it is", async () => {
     '{"programs":{"pi-hand":true}}': '"pi-hand" in it is not an object',
   })) {
     await home(text, async (t) => {
-      await refused(t, why);
+      await refused(t, why, false);
       untouched(t, text);
     });
   }
