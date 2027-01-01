@@ -17,7 +17,6 @@ import {
 import { demo } from "./options.ts";
 import { trustQuestion } from "./trust.ts";
 
-export const wasmFlag = "--wasm";
 const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
 
 /** What the user types to get this client again, or nothing if a shell could misread it. */
@@ -26,7 +25,7 @@ function again() {
     ? "bun start"
     : (resumeLauncher(npm ? "npm" : "source", process.cwd(), true) ??
       launcherCommand(npm));
-  return command && `${command} ${wasmFlag}`;
+  return command && `${command} --wasm`;
 }
 const client = (args: Array<string>) => [
   process.execPath,

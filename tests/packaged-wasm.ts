@@ -10,6 +10,7 @@ import { join } from "node:path";
 import {
   agent,
   app,
+  at,
   closeTrap,
   env,
   home,
@@ -19,6 +20,7 @@ import {
   project,
   run,
   strays,
+  write,
   zipLauncher,
 } from "./packaged-workspace.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
@@ -100,6 +102,94 @@ async function session(command: Array<string>) {
     assert.equal(await exit(8000), 0);
   });
 }
+/** The settings file chooses the client, and --no-wasm today's for one launch. */
+async function setting(command: Array<string>, index: number) {
+  const { dir } = project();
+  const config = at(`client-setting-${index}`);
+  const file = join(config, "pi-hand/config.toml");
+  const start = (...args: Array<string>) =>
+    nativeTerminal(
+      [...command, ...model, ...args],
+      dir,
+      { ...env, SSH_TTY: "/dev/pts/0", XDG_CONFIG_HOME: config },
+      size,
+    );
+  /** One question to today's client, and the command that it prints. */
+  async function today(warning = "") {
+    let printed = "";
+    await during(start("--no-wasm"), async (terminal) => {
+      const { waitFor, exit, raw } = terminal;
+      await waitFor("? for shortcuts");
+      await enter(terminal, "a question for today");
+      await waitFor(reply);
+      await waitFor(warning);
+      await waitFor("? for shortcuts");
+      await enter(terminal, "/quit");
+      assert.equal(await exit(8000), 0);
+      printed = /--resume [0-9a-f]+[^\r\n]*/u.exec(raw())?.[0] ?? "";
+    });
+    return printed;
+  }
+  assert.match(await today(), /^--resume [0-9a-f]+ --no-mcp/u);
+  // A key of a later version stops neither client, and both name it.
+  write(file, "[client]\nwasm = true\nlater = 1\n");
+  const printed = await today("client.later");
+  assert.match(printed, /^--resume [0-9a-f]+ --no-wasm --no-mcp/u);
+  const [, id = ""] = printed.split(" ");
+  await during(start("--resume", id, "--no-wasm"), async (terminal) => {
+    await terminal.waitFor("a question for today");
+    await terminal.waitFor("? for shortcuts");
+  });
+  await during(start(), async (terminal) => {
+    const { waitFor, leave, exit } = terminal;
+    await waitFor("? keys");
+    await enter(terminal, "a question for the preview");
+    await waitFor(reply);
+    await waitFor("client.later");
+    await waitFor("? keys");
+    leave();
+    assert.equal(await exit(8000), 0);
+  });
+}
+/** Ignored names are told once where the model gets no guidance either. */
+async function unguided(command: Array<string>, index: number) {
+  const config = at(`unguided-${index}`);
+  write(join(config, "pi-hand/config.toml"), "[client]\nwam = true\n");
+  const chosen = write(
+    at(`unguided-${index}.toml`),
+    "[client]\nwasm = true\nlater = 1\n",
+  );
+  const untrusted = project(false).dir;
+  const { dir } = project();
+  const scenes = [
+    [untrusted, "client.wam", ["--no-wasm"]],
+    [untrusted, "client.wam", ["--wasm"]],
+    [dir, "client.later", ["--no-tools", "--config", chosen, "--no-wasm"]],
+    [dir, "client.later", ["--no-tools", "--config", chosen]],
+  ] as const;
+  const scene = ([cwd, name, args]: (typeof scenes)[number]) =>
+    during(
+      nativeTerminal(
+        [...command, ...model, ...args],
+        cwd,
+        { ...env, SSH_TTY: "/dev/pts/0", XDG_CONFIG_HOME: config },
+        size,
+      ),
+      async (terminal) => {
+        const { waitFor, screen } = terminal;
+        const today = args.some((arg) => arg === "--no-wasm");
+        const ready = today ? "? for shortcuts" : "? keys";
+        for (const question of ["first question", "second question"]) {
+          await waitFor(ready);
+          await enter(terminal, question);
+          await waitFor(new RegExp(`${question}[^]*${reply}`, "u"));
+        }
+        await waitFor(ready);
+        assert.equal(screen().split(name).length, 2, "told once");
+      },
+    );
+  await Promise.all(scenes.map(scene));
+}
 /** The scripted demo to its end, once more when asked, and until a key is pressed. */
 async function demo(command: Array<string>) {
   const { dir } = project();
@@ -141,6 +231,9 @@ function quick(command: Array<string>) {
   const piped = say("--wasm");
   assert.match(piped.text, /interactive terminal/u);
   assert.equal(piped.code, 1);
+  const both = say("--wasm", "--no-wasm");
+  assert.match(both.text, /^Use only one of --wasm and --no-wasm\.$/mu);
+  assert.equal(both.code, 1);
 }
 const zip = process.argv[2] === "zip";
 try {
@@ -155,12 +248,17 @@ try {
   }
   const commands = zip ? [zipLauncher] : [launcher("node"), launcher("bun")];
   commands.forEach(quick);
+  // At most four clients at once: GitHub's small machine starts no more in time.
   await Promise.all([...commands.map(session), ...commands.map(demo)]);
-  assert.equal(requests.length, commands.length);
+  await Promise.all(commands.map(setting));
+  for (const [index, command] of commands.entries()) {
+    await unguided(command, index);
+  }
+  assert.equal(requests.length, 12 * commands.length);
   assert.deepEqual(strays, []);
   assert.ok(!readdirSync(home).some((x) => x.startsWith("pi-hand-demo-")));
   console.log(
-    `Packaged --wasm ${zip ? "in the Windows ZIP" : "in Node and Bun"}: a reply, files, a picture, sign-in choices, resuming and the demo passed.`,
+    `Packaged --wasm ${zip ? "in the Windows ZIP" : "in Node and Bun"}: a reply, files, a picture, sign-in choices, resuming, the setting and the demo passed.`,
   );
 } finally {
   closeTrap();

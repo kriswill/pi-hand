@@ -114,8 +114,18 @@ export class GuideSettings {
     return !!this.files(ctx);
   }
   private async input(event: InputEvent, ctx: ExtensionContext) {
-    const files = event.streamingBehavior ? undefined : this.files(ctx);
-    if (!files || (await files.refresh(operator(ctx, true)))) {
+    if (event.streamingBehavior) {
+      return undefined;
+    }
+    const files = this.files(ctx);
+    if (!files) {
+      // Only where a launcher has chosen files, and read them.
+      if (!("unread" in pinnedFiles(this.p))) {
+        await this.load(ctx).files?.warnIgnored(operator(ctx, false));
+      }
+      return undefined;
+    }
+    if (await files.refresh(operator(ctx, true))) {
       return undefined;
     }
     // Pi reports a handled prompt as success. Tell the client it was not sent.
@@ -183,7 +193,7 @@ export class GuideSettings {
       "unread" in pin
         ? `pi-hand settings are off. ${pin.unread}`
         : "explicit" in pin
-          ? "The selected pi-hand configuration has no effect here. It needs a trusted, saved session with Bash, the default prompt and context edits."
+          ? "The selected pi-hand configuration has no effect on what the model is told here. That needs a trusted, saved session with Bash, the default prompt and context edits."
           : undefined;
     if (text) {
       this.inert = true;

@@ -1,13 +1,12 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { resolvePin } from "../src/config/resolve.ts";
-import type { Access } from "../src/config/resolve.ts";
 import { ConfigSession } from "../src/config/session.ts";
 import { report } from "../src/config/show.ts";
 import { layeredPin, stateHome } from "../src/config/source.ts";
 import { personalState } from "../src/config/state.ts";
 import { merge, parseSettings } from "../src/config/schema.ts";
-import { tree } from "./config-fixture.ts";
+import { memory, operator, tree } from "./config-fixture.ts";
 import { required } from "./required.ts";
 
 const t = tree();
@@ -27,37 +26,6 @@ beforeEach(() => {
   t.dir("home");
 });
 const pin = () => layeredPin(t.at("repo"), host);
-// Answers for the two questions the resolver asks, held in memory.
-function memory(trust: boolean | null = true) {
-  const grants = new Map<string, string>();
-  const access: Access & {
-    trust: boolean | null;
-    approve: (file: string, digest: string) => void;
-    revoke: () => void;
-  } = {
-    trust,
-    trusted: () => access.trust,
-    approved: (file) => grants.get(file),
-    approve: (file, digest) => void grants.set(file, digest),
-    revoke: () => grants.clear(),
-  };
-  return access;
-}
-// Records dialogs and notices; answers in order, or refuses when none is left.
-function operator(...answers: Array<boolean>) {
-  const asked: Array<string> = [],
-    notes: Array<string> = [];
-  return {
-    asked,
-    notes,
-    note: (text: string) => void notes.push(text),
-    confirm: async (_title: string, text: string) => {
-      asked.push(text);
-      return answers.shift() ?? false;
-    },
-  };
-}
-
 const layer = async (origin: "personal" | "project", text: string) => ({
   origin,
   settings: await parseSettings(text),
@@ -123,11 +91,9 @@ test("natural pictx wording is fine; commands, markers and bad values are not", 
     ).rejects.toThrow();
   }
   for (const text of [
-    "unknown=1",
     "pictx=true",
     "pictx.guide=0",
     'pictx.guide="on"',
-    "pictx.x=1",
     "pictx.reminders=[]",
     "pictx.reminders=1979-05-27",
     'pictx.reminders.0="x"',
@@ -365,12 +331,12 @@ test("an external state root other users can write to is refused", () => {
   expect(state.claim("x")).toBe("new");
 });
 test("cold invalid stops; later invalid keeps the snapshot; missing personal is valid", async () => {
-  t.write(personal, 'pictx.unknown="SECRET"');
+  t.write(personal, 'pictx.guide="SECRET"');
   const session = new ConfigSession(pin(), memory());
   const op = operator();
   expect(await session.refresh(op)).toBe(false);
   expect(session.current).toBeUndefined();
-  expect(op.notes[0]).toMatch(/unknown key.*Nothing was sent/);
+  expect(op.notes[0]).toMatch(/guide must be.*Nothing was sent/);
   expect(op.notes[0]).not.toContain("SECRET");
   t.write(personal, 'pictx.guide="off"');
   expect(await session.refresh(op)).toBe(true);

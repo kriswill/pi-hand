@@ -6,13 +6,14 @@ import { currentHost } from "./source.ts";
 import type { Files, Host } from "./source.ts";
 import { printable, resolvePin } from "./resolve.ts";
 import type { Access, Row } from "./resolve.ts";
-import { merge } from "./schema.ts";
+import { merge, wasmSetting } from "./schema.ts";
 import type { Guide, Origin } from "./schema.ts";
 
 function sources(rows: Array<Row>) {
-  return rows.flatMap(({ name, state, path, note }) => [
+  return rows.flatMap(({ name, state, path, note, ignored }) => [
     `  ${name.padEnd(9)} ${state.padEnd(8)} ${printable(path ?? note ?? "")}`,
     ...(path && note ? [`  ${" ".repeat(18)} ${printable(note)}`] : []),
+    ...(ignored ? [`  ${" ".repeat(18)} Ignored: ${ignored}`] : []),
   ]);
 }
 function levels(reminders: Guide["reminders"], origin: Origin) {
@@ -21,16 +22,20 @@ function levels(reminders: Guide["reminders"], origin: Origin) {
   }
   return origin === "built in" ? "none" : "none (empty table)";
 }
-function values({ config, origins }: ReturnType<typeof merge>) {
+function values(
+  { config, origins }: ReturnType<typeof merge>,
+  { wasm, origin }: ReturnType<typeof wasmSetting>,
+) {
   const { guide, introduction, reminders } = config;
   const size = `${introduction.length} characters`;
-  const rows: Array<[keyof Guide, string]> = [
-    ["guide", guide],
-    ["introduction", size],
-    ["reminders", levels(reminders, origins.reminders)],
+  const rows: Array<[string, string, Origin]> = [
+    ["guide", guide, origins.guide],
+    ["introduction", size, origins.introduction],
+    ["reminders", levels(reminders, origins.reminders), origins.reminders],
+    ["wasm", String(wasm), origin],
   ];
   return rows.map(
-    ([key, text]) => `  ${key.padEnd(13)} ${text.padEnd(24)} ${origins[key]}`,
+    ([key, text, from]) => `  ${key.padEnd(13)} ${text.padEnd(24)} ${from}`,
   );
 }
 function environment(pin: Files, host: Host) {
@@ -55,7 +60,7 @@ export async function report(pin: Files, access: Access, host = currentHost()) {
   const outcome = effective
     ? [
         `Effective settings · ${effective.revision}`,
-        ...values(effective),
+        ...values(effective, wasmSetting(layers)),
         "",
         ...(pending
           ? ["The next session asks before using the project file."]

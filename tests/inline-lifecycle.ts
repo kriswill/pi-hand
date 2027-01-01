@@ -165,8 +165,10 @@ async function reload() {
     await midRun(send);
     for (const [value, label, diagnostic] of [
       [undefined, "B", false],
-      ['pictx.unknown="INVALID_SENTINEL"', "B", true],
+      ['pictx.reminders="INVALID_SENTINEL"', "B", true],
       ["bad=", "B", false],
+      // Ignored, so nothing here sets a text of its own.
+      ['pictx.unknown="INVALID_SENTINEL"', "other", false],
       [config("Guide Alpha"), "A", false],
     ] as const) {
       if (value !== undefined) {
@@ -435,7 +437,7 @@ try {
   await restrictions();
   await freshLimits();
   await lease();
-  check("COMPLETE_LIFECYCLE", requests.length, 57);
+  check("COMPLETE_LIFECYCLE", requests.length, 58);
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });

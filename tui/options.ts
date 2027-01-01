@@ -14,6 +14,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --setup           Let a global Bun install start without Node (Linux, macOS)
   --update          Check and confirm a global npm or Bun upgrade outside a session
   --wasm            Preview of the next client, which uses less memory
+  --no-wasm         Today’s client, also if wasm = true under [client] in your settings
   --demo            Scripted loopback model in a disposable project
   ${process.platform === "win32" ? "Windows: installed Pi via Node; --workspace unavailable" : "--workspace       Local one-file checkpoint, diff and undo in trusted projects"}
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST

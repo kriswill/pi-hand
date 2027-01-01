@@ -30,6 +30,7 @@ import {
   unusableApproval,
 } from "./config-rpc.ts";
 import { stablePrompt } from "./config-stable.ts";
+import { unknownKeys } from "./config-unknown.ts";
 const personal = join(home, ".config/pi-hand/config.toml"),
   project = join(checkout, ".pi-hand/config.toml"),
   selected = join(checkout, "trial.toml");
@@ -268,28 +269,28 @@ async function reload() {
 }
 async function cold() {
   for (const [name, path, pin] of [
-    ["explicit", selected, explicit],
+    ["selected", selected, explicit],
     ["personal", personal, layered],
   ] as const) {
-    write(path, 'pictx.secret = "SENTINEL"');
+    write(path, 'pictx.guide = "SENTINEL"');
     await session(pin(), async (send) => {
       const stopped = await send(neutral);
       assert.equal(stopped.calls.length, 0);
       write(path, intro("Repaired."));
       assert.ok(stopped.returned);
       const fixed = await send(neutral);
-      const origin = name === "explicit" ? "selected" : "personal";
       check(
         `COLD ${name}`,
         [stopped.notes, shown(required(fixed.calls[0]))],
         [
           [
-            `The ${origin} configuration ${path}: unknown key in [pictx]; expected guide, introduction, reminders. Nothing was sent.`,
+            `The ${name} configuration ${path}: guide must be "inline", "first-call" or "off". Nothing was sent.`,
           ],
           "Repaired.",
         ],
       );
     });
+    await unknownKeys(name, path, pin());
   }
 }
 async function reminders() {
@@ -447,8 +448,7 @@ function reports() {
     PI_HAND_CONFIG: "trial.toml",
     XDG_CONFIG_HOME: "cfg",
   });
-  assert.equal(relative.code, 0);
-  assert.equal(relative.revision, "ddfe1d7b5cc2");
+  assert.deepEqual([relative.code, relative.revision], [0, "ddfe1d7b5cc2"]);
   assert.match(
     relative.text,
     /selected +used.*trial\.toml\n +personal +ignored +PI_HAND_CONFIG.*\n +project +ignored +PI_HAND_CONFIG/u,
@@ -495,7 +495,7 @@ try {
   }
   const saved = readFileSync(join(home, "session-0.jsonl"), "utf8");
   assert.ok(!saved.includes("hand-settings") && !saved.includes("config.toml"));
-  check("PRIVATE requests", requests.length, 53);
+  check("PRIVATE requests", requests.length, 69);
   await production();
   reports();
   for (const guide of ["inline", "first-call"]) {

@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { resolvePin, savedTrust } from "./resolve.ts";
+import { wasmSetting } from "./schema.ts";
 import { report } from "./show.ts";
 import {
   currentHost,
@@ -15,6 +16,17 @@ import {
 import type { Files, Pin, Places } from "./source.ts";
 import { personalState } from "./state.ts";
 
+export const isClientFlag = (arg: string) =>
+  arg === "--wasm" || arg === "--no-wasm";
+/** Which client the command line asks for, if it does. */
+export function clientFlag(argv: ReadonlyArray<string>) {
+  const wasm = argv.includes("--wasm");
+  const today = argv.includes("--no-wasm");
+  if (wasm && today) {
+    throw Error("Use only one of --wasm and --no-wasm.");
+  }
+  return wasm || today ? wasm : undefined;
+}
 function options(argv: ReadonlyArray<string>) {
   const rest: Array<string> = [];
   let config: string | undefined;
@@ -73,7 +85,12 @@ export type Start = {
   // full command goes to config show; a session would wrap and break it.
   trust?: { show: string; session: string };
 };
-export type Settled = { args: Array<string>; pin?: string };
+export type Settled = {
+  args: Array<string>;
+  pin?: string;
+  /** What the settings say about the client. Undefined if none were read. */
+  wasm?: boolean;
+};
 
 // Bun reads .env and bunfig.toml from the current folder before our code runs.
 // Our launchers pass both flags. Without them the folder may have chosen the
@@ -194,7 +211,7 @@ async function settle(
     process.exitCode = ok ? 0 : 1;
     return undefined;
   }
-  const { problem } = await resolvePin(files, access(where));
+  const { problem, layers } = await resolvePin(files, access(where));
   if (problem) {
     throw Error(`${problem} Nothing was started.`);
   }
@@ -204,5 +221,6 @@ async function settle(
       : { ...files, trust: start.trust?.session }),
     ...where,
   };
-  return { args: rest, pin: JSON.stringify(pin) };
+  const { wasm } = wasmSetting(layers);
+  return { args: rest, pin: JSON.stringify(pin), wasm };
 }
