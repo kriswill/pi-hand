@@ -6,7 +6,8 @@ import { pathToFileURL } from "node:url";
 
 import { usesBun, root } from "./layout.ts";
 
-const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+export const quotePowerShell = (s: string) =>
+  "'" + s.replaceAll("'", "''") + "'";
 
 export const installed = import.meta.url.endsWith(".mjs");
 // Keep bun start on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
@@ -154,8 +155,8 @@ function launcherIn(
   if (windows) {
     // PowerShell treats curly quotes as syntax too.
     return npm
-      ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
-      : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
+      ? `${runtime} ${quotePowerShell(win32.join(root, "bin", "pi-hand.mjs"))}`
+      : `& ${quotePowerShell(win32.join(root, "pi-hand.ps1"))}`;
   }
   return npm
     ? `${runtime} ${quotePosix(posix.join(root, "bin", "pi-hand.mjs"))}`
@@ -188,7 +189,7 @@ export function resumeCommand(
     return;
   }
   const launcher = command ?? launcherIn(root, windows, npm, bun);
-  const quoted = windows ? quote(file) : quotePosix(file);
+  const quoted = windows ? quotePowerShell(file) : quotePosix(file);
   return `${launcher} ${key ? `resume ${key}` : `--session ${quoted}`}`;
 }
 
@@ -217,8 +218,15 @@ export function piCommand(
   if (/[\u2018-\u201b]/u.test(paths)) {
     return { unsafe: "a curly quote" };
   }
-  const env = profile ? `$env:PI_CODING_AGENT_DIR = ${quote(profile)}; ` : "";
-  const words = ["&", quote(bin), ...runtimeArgs, quote(entry)];
+  const env = profile
+    ? `$env:PI_CODING_AGENT_DIR = ${quotePowerShell(profile)}; `
+    : "";
+  const words = [
+    "&",
+    quotePowerShell(bin),
+    ...runtimeArgs,
+    quotePowerShell(entry),
+  ];
   return { command: env + words.join(" ") };
 }
 // How to save trust with that Pi. A session wraps long lines, which breaks a

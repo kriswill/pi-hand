@@ -28,6 +28,7 @@
     "src/",
     "tui/",
     "wasm/",
+    "media/pi-hand-icon-256.png",
     "pi-hand",
     "bun.lock",
     "tests/fixture.ts",

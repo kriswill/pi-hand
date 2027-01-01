@@ -92,6 +92,12 @@ if (process.argv.length === 3 && process.argv[2] === "--doctor") {
 } else if (process.argv.length === 3 && process.argv[2] === "--setup") {
   const { setup } = await import("../tui/bun-launcher.mjs");
   setup(file);
+} else if (process.argv.length === 3 && process.argv[2] === "--setup=herdr") {
+  const { setupHerdr } = await import("../tui/herdr.mjs");
+  await setupHerdr();
+} else if (process.argv.length === 3 && process.argv[2] === "--icon") {
+  const { icon } = await import("../tui/herdr.mjs");
+  console.log(icon);
 } else {
   // Resolve Pi beside this package, never via the caller's cwd.
   const cli = fileURLToPath(

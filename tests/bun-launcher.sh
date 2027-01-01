@@ -70,6 +70,18 @@ said=$(cd "$home" && start "$only_bun" bun run pi-hand --setup)
 # The direct form, from a project that has its own Bun settings.
 start "$only_bun" bun --no-env-file --config=/dev/null "$prefix/bin/pi-hand" --setup >/dev/null
 use_shell "$entry"
+# Neither does the herdr app's entry. Without a terminal it only says what to do.
+mkdir "$work/herdr"
+for path in "$only_bun" "$only_node"; do
+  icon=$(start "$path" pi-hand icon)
+  [[ $icon == "$pkg/media/pi-hand-icon-256.png" && -s $icon ]] || fail "Icon: $icon"
+  status=0
+  said=$(start "$path" pi-hand setup herdr 2>&1) || status=$?
+  [[ $status == 1 && $said == *"no folder $home/.config/herdr-app"* ]] || fail "$status: $said"
+  status=0
+  said=$(start "$path" HERDR_APP_HOME="$work/herdr" pi-hand setup herdr 2>&1) || status=$?
+  [[ $status == 1 && $said == *'"run": ["pi-hand"]'* && -z $(ls -A "$work/herdr") ]] || fail "$status: $said"
+done
 ln -s "$modules" "$pkg/node_modules"
 
 [[ $(start "$only_bun" pi-hand --version) == "pi-hand $version" ]]
@@ -80,7 +92,7 @@ for path in "$only_bun" "$only_node"; do
     [[ $(start "$path" ph "${words[@]}") == "$(start "$path" pi-hand "${words[@]}")" ]] || fail "ph $option"
   done
   # A command is the same as its option.
-  for pair in version:--version -v:--version doctor:--doctor setup:--setup help:--help -h:--help config:'config show'; do
+  for pair in version:--version -v:--version doctor:--doctor setup:--setup icon:--icon help:--help -h:--help config:'config show'; do
     read -ra words <<<"${pair#*:}"
     [[ $(start "$path" ph "${pair%%:*}") == "$(start "$path" ph "${words[@]}")" ]] || fail "ph $pair"
   done

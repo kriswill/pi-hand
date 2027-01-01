@@ -131,6 +131,8 @@ const standalone = new Set([
   "--version",
   "--doctor",
   "--setup",
+  "--setup=herdr",
+  "--icon",
   "--update",
   "--demo",
   "--help",

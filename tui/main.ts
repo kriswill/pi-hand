@@ -25,6 +25,7 @@ import { connect, HandFlagConflict } from "./rpc.ts";
 import type { Options } from "./rpc.ts";
 import { demo, options } from "./options.ts";
 import { completions } from "./completions.ts";
+import { icon, setupHerdr } from "./herdr.ts";
 import { help, mistake } from "./help.ts";
 import { Mistake, words } from "./words.ts";
 import { clean } from "./view.ts";
@@ -257,6 +258,10 @@ if (!given) {
   console.log(completions(args[0]));
 } else if (args.length === 1 && args[0] === "--setup") {
   setup(join(root, "bin/pi-hand.mjs"));
+} else if (args.length === 1 && args[0] === "--setup=herdr") {
+  await setupHerdr();
+} else if (args.length === 1 && args[0] === "--icon") {
+  console.log(icon);
 } else if (args.length === 1 && args[0] === "--update") {
   try {
     await selfUpdate(pkg.version);

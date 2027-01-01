@@ -16,18 +16,22 @@ test("both pages name every command or option and fit in 80 columns, with either
     expect(text).toContain(
       `  c, r and w are short for continue, resume and wasm: ${called} w r ID\n`,
     );
-    for (const { name, about } of commands) {
+    for (const { name, about, quiet } of commands) {
       expect(
         lines.filter(
           (line) =>
             line.startsWith(`  ${called} ${name} `) && line.includes(about),
         ),
-      ).toHaveLength(1);
+      ).toHaveLength(quiet ? 0 : 1);
     }
   }
   expect(page("ph", false)).toContain(
     "  ph wasm [COMMAND]    Use the next client, for example: ph wasm resume ID\n",
   );
+  expect(page("ph", false)).toContain(
+    "  ph setup herdr       Add pi-hand to the + menu of the herdr app\n",
+  );
+  expect(page("ph", false)).not.toContain("ph icon");
   const widths = flags(false).split("\n").map(visibleWidth);
   expect(Math.max(...widths)).toBeLessThanOrEqual(80);
   expect(page("ph", false)).toContain(
