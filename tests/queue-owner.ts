@@ -98,7 +98,7 @@ export const owning: Record<string, Scene> = {
       lab.keys("Tab");
       await lab.sees("[Commands]");
       lab.keys("g");
-      await lab.sees("Editable");
+      await lab.sees(/Working: .* Editable /u);
       lab.keys("e");
       await lab.sees("Enter reviews");
       lab.terminal.paste(wide);
@@ -193,7 +193,7 @@ export const owning: Record<string, Scene> = {
       lab.keys("Tab");
       await lab.sees("[Commands]");
       lab.keys("g");
-      await lab.sees("Editable");
+      await lab.sees(/Working: .* Editable /u);
       lab.allow("reload");
       await Bun.sleep(3 * pause);
       lab.keys("d");
@@ -213,7 +213,7 @@ export const owning: Record<string, Scene> = {
       lab.keys("Tab");
       await lab.sees("[Commands]");
       lab.keys("g");
-      await lab.sees("Editable");
+      await lab.sees(/Working: .* Editable /u);
       lab.keys("d");
       await lab.sees("[ No ]");
       await lab.sees("Context closed: its session was left.");
@@ -235,7 +235,7 @@ export const owning: Record<string, Scene> = {
       lab.keys("Tab");
       await lab.sees("[Commands]");
       lab.keys("g");
-      await lab.sees("Editable");
+      await lab.sees(/Working: .* Editable /u);
       lab.keys("d");
       await lab.sees("[ No ]");
       lab.keys("Tab", "Enter");

@@ -155,7 +155,7 @@ test("invalid snapshot data fails closed and latest Bash is grouped without acti
 test("visibility and editing permission stay pinned when the original scrolls", () => {
   const { m, screen, ui } = sample();
   expect(screen()).toContain("Working: Included");
-  expect(screen()).toContain("Protected");
+  expect(screen()).toContain("Conversation · never edited");
   m.select(3);
   const entry = m.entry;
   if (!entry) {
@@ -490,6 +490,6 @@ test("stale IDs cannot transfer actions or marks, and old snapshots need no esti
     .render(changed, 56, 20)
     .map(plain)
     .join("\n");
-  expect(screen).toContain("Protected");
+  expect(screen).toContain("Conversation · never edited");
   expect(screen).not.toContain("~0 tokens");
 });

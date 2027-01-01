@@ -1,5 +1,6 @@
 // What random sessions send to the Studio, for wasm-studio.ts.
 import type { Block, Entry } from "../src/context/inspector.ts";
+import { inLatest, neverEdited } from "../src/context/inventory.ts";
 import { pick, random, several } from "./wasm-random.ts";
 
 const bodies = [
@@ -38,6 +39,8 @@ const commands = [
   "gitlab diff",
 ];
 const reasons = [
+  inLatest,
+  neverEdited,
   "the latest turn stays as it is",
   "another edit covers it",
   "short",

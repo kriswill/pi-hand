@@ -2,6 +2,7 @@
 import { stripTerminalSequences as plain } from "@earendil-works/pi-tui";
 import { describe, expect, test } from "bun:test";
 import { readSnapshot } from "../src/context/inspector.ts";
+import { inLatest } from "../src/context/inventory.ts";
 import { snapshot } from "../src/context/picker.ts";
 import { readView } from "../src/context/projection.ts";
 import { bookmark, InspectorModel } from "../tui/inspector-model.ts";
@@ -45,7 +46,7 @@ function open(messages: Messages, find = "Bash") {
   return { m, sent, view, screen };
 }
 const cases: Array<[string, Messages]> = [
-  ["in the latest turn", [user, assistant, result, stop]],
+  [inLatest, [user, assistant, result, stop]],
   ["its turn did not finish", [user, assistant, result, user, stop]],
   [
     "the command failed",
@@ -82,13 +83,14 @@ const cases: Array<[string, Messages]> = [
 describe("a command that cannot change says why", () => {
   for (const [reason, messages] of cases) {
     test(reason, () => {
+      const word = reason === inLatest ? "Not yet" : "Protected";
+      const said = `${word} · ${reason}`;
       const { m, view, screen, sent } = open(messages);
-      const said = `Protected · ${reason}`;
       expect(m.entry?.actions).toBe("");
       for (const width of [108, 80, 56]) {
         expect(screen(width)).toContain(`│ ${said}`);
       }
-      screen();
+      expect(screen()).toMatch(new RegExp(`Working: .* ${word} │`, "u"));
       for (const key of ["s", "e", "d", "r"]) {
         m.notice = "";
         view.handleInput(key);
@@ -124,13 +126,27 @@ test("a command beside text and reasoning can change, and its preview keeps the 
   const latest = open([user, reply, result, stop], "assistant");
   expect(latest.m.snapshot.entries.every((e) => !e.actions)).toBe(true);
 });
+test("the list names what can change, and leaves conversation without a label", () => {
+  const { screen } = open([user, assistant, result, ...later]);
+  const list = screen()
+    .split("\n")
+    .slice(4, 9)
+    .map((row) => row.split("│")[1]?.replaceAll(/\s+/gu, " ").trim());
+  expect(list).toEqual([
+    "Pi FINAL_MARK ~3",
+    "You USER_MARK ~3",
+    "Pi FINAL_MARK ~3",
+    "▌ Bash No Bash description Editable ~7",
+    "You USER_MARK ~3",
+  ]);
+});
 test("what can never change says so, and an image names its turn", () => {
   expect(open([user, stop, user, stop], "user").screen()).toContain(
-    "Protected · not a command or image",
+    "Conversation · never edited",
   );
   const picture = { ...user, content: [pixel] };
   const { screen } = open([picture, stop], "Image");
-  expect(screen()).toContain("Enlarge  Protected · in the latest turn");
+  expect(screen()).toContain("Enlarge  Not yet · in the latest turn");
 });
 test("a summary that can only be restored answers a key that does not fit", () => {
   const { m, view } = open([user, assistant, result, ...later]);

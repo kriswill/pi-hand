@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- The Context Studio now says for each entry whether you can edit it: **Editable**, **Not yet** (in the latest turn), **Protected** with the reason, or **Conversation**, which is never edited. Before, it said “Protected” for everything that you could not edit, messages included. What can be edited is the same as before.
+
 ## 0.7.0
 
 - New: `pi-hand --wasm` starts a preview of the next standalone client. It is made to look and work the same, and uses less memory in long sessions. The npm download grows from 0.4 to 2.5 MB for it. It combines with the other options, and the command printed on exit keeps it. Formulas there have color: each symbol keeps one through all formulas and the sentences that explain them, in shades that go with the highlight that you chose in `/theme`. Without the option, today’s client starts as before. [#94](https://github.com/kriswill/pi-hand/pull/94)

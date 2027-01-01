@@ -28,7 +28,7 @@ const help = [
   "d   Omit command and output. A reply that also has text or reasoning stays, with its command; only the output goes.",
   "r   Restore original content",
   "u   Undo the last edit, or redo it after an undo",
-  "Only eligible older Bash results and user images can change. Private !! commands stay local.",
+  "Editable: a Bash result or your image, which you can change now. Not yet: in the latest turn, and checked again after your next message. Protected: stays, and the reason says why. Conversation: never edited. Restorable: changed already, and only r is left. Private !! commands stay local.",
   "Context hive",
   "b   Switch between list and hive. Oldest at top left; z sorts by heat.",
   "Arrows or hjkl move between matches. Click to focus; Enter expands.",

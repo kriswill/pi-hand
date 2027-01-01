@@ -185,7 +185,7 @@ fn role_name(role: str) -> str {
 fn before_dot(s: str) -> str { s[..std.text.find(s, " · ") ?? s.len()].clone() }
 
 fn status_row(e: Entry, width: u64, hive: bool) -> ink.Styled {
-    let permission = if e.actions.is_empty() { "Protected" } else if e.actions == "r" { "Restorable" } else { "Editable" }
+    let permission = standing(e)
     let room = less(width, 3 + permission.len())
     let kind = form(e)
     let words = if e.role == "Private !!" { kind.clone() } else { "Working: $kind" }

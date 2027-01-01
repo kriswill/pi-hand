@@ -30,6 +30,7 @@ import {
   besideCall,
   changedElsewhere,
   inLatest,
+  neverEdited,
   onlyCall,
   ordinaryBash,
 } from "./inventory.ts";
@@ -230,9 +231,7 @@ function reason(view: View, entry: Entry, row: Row, next?: Row) {
       : "a command you ran yourself";
   }
   return (
-    view.reasons.get(row.id) ??
-    view.reasons.get(next?.id ?? "") ??
-    "not a command or image"
+    view.reasons.get(row.id) ?? view.reasons.get(next?.id ?? "") ?? neverEdited
   );
 }
 function imageRights(target: unknown, omitted: boolean, older: boolean) {

@@ -78,9 +78,11 @@ export function countCalls(message: Message, counts: Map<string, number>) {
     counts.set(message.toolCallId, (counts.get(message.toolCallId) ?? 0) + 1);
   }
 }
-// Short enough for one row of the inspector, behind "Protected · ".
+// Short enough for one row of the inspector, behind "Protected · " or, for the
+// first and the last, a word of their own.
 export const inLatest = "in the latest turn",
-  changedElsewhere = "changed outside the Studio";
+  changedElsewhere = "changed outside the Studio",
+  neverEdited = "never edited";
 const unfinished = "its turn did not finish",
   notUnique = "its call ID is not unique";
 // Either the pairs that can change or, for each command, the rule against it.

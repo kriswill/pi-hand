@@ -15,6 +15,7 @@ import {
   actor,
   icon,
   listCost,
+  standing,
   listRule,
   sortLabel,
   form,
@@ -212,11 +213,7 @@ const roles = new Map([
   ["custom", "Extension"],
 ]);
 function status(e: Entry, width: number, hive: boolean) {
-  const permission = !e.actions
-    ? "Protected"
-    : e.actions === "r"
-      ? "Restorable"
-      : "Editable";
+  const permission = standing(e);
   const room = width - 3 - permission.length;
   const kind = form(e);
   const label = e.role === "Private !!" ? kind : "Working: " + kind;
