@@ -417,6 +417,19 @@ test("only a client that shows color in formulas gets the note about it", () => 
   const now = system(preamble() + "\n" + protections);
   expect(projectGuide([old, now])).toEqual([system(protections), now]);
 });
+test("a resumed 0.7.0 note about color is still recognized, but never written", () => {
+  const now = preamble("color") + "\n" + protections;
+  const old = now.replace(
+    /of the reply\. A symbol in a sentence .*? as plain text\./u,
+    () => "and sentence of the reply.",
+  );
+  expect(old).not.toBe(now);
+  const active = system("ACTIVE");
+  expect(projectGuide([system(old), active])).toEqual([
+    system(protections),
+    active,
+  ]);
+});
 test("a resumed 0.6.4 preamble is still recognized, but never written", () => {
   const former =
     "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. Only Pi, on its own,";

@@ -42,8 +42,15 @@ export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
 export const formulaHint = String.raw`Your replies show LaTeX: $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code.`;
 // The same for the next client, which shows color. The names are shades of its theme when it
 // draws, so this text stays the same when the theme changes. Chosen by dev/color-note.ts: with
-// Bash at hand a model skips a mere rule, and follows the reason.
-export const colorHint = String.raw`The user reads formulas by color: $$\textcolor{cyan}{E} = \textcolor{orange}{m} \textcolor{purple}{c}^2$$ by itself is set as a display formula, $\textcolor{cyan}{E}$ within text. So wrap each symbol in \textcolor, always the same color for the same symbol, in every formula and sentence of the reply. If colors run out, leave the rest plain. Not inside code. Colors, in shades of the user's theme: red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown, gray.`;
+// Bash at hand a model skips a mere rule, and follows the reason. Without the sentences about
+// dollars, a weaker model colors symbols in its prose, where nothing sets them.
+const colorNote = (rule: string) =>
+  String.raw`The user reads formulas by color: $$\textcolor{cyan}{E} = \textcolor{orange}{m} \textcolor{purple}{c}^2$$ by itself is set as a display formula, $\textcolor{cyan}{E}$ within text. So wrap each symbol in \textcolor, always the same color for the same symbol, in every formula ${rule} If colors run out, leave the rest plain. Not inside code. Colors, in shades of the user's theme: red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown, gray.`;
+export const colorHint = colorNote(
+  String.raw`of the reply. A symbol in a sentence is a formula, too, with its dollars: $\textcolor{cyan}{E}$. Outside dollars \textcolor shows as plain text.`,
+);
+// The text of 0.7.0. Resumed sessions can still contain it.
+const formerColorHint = colorNote("and sentence of the reply.");
 // Older sessions have none of it.
 export type Formulas = "none" | "plain" | "color";
 const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";
@@ -321,6 +328,9 @@ function generatedPreambles() {
     for (const prefix of [PREAMBLE, ...clients]) {
       known.add(prefix + suffix);
     }
+  }
+  for (const text of known) {
+    known.add(text.replace(colorHint, () => formerColorHint));
   }
   return { known, guided };
 }

@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { colorHint, composePrompt } from "../src/prompt.ts";
+import { field, objectJSON } from "../src/values.ts";
 import { bunFlags } from "../tui/platform.ts";
 
 const questions = [
@@ -16,6 +17,14 @@ const questions = [
   "Give the full Black-Scholes formula for calls and puts with all definitions.",
   "Show the equations of an LSTM cell.",
   "State the Kalman filter's predict and update equations.",
+];
+// A session of short answers: a weaker model that colors one symbol outside a formula goes on so.
+const session = [
+  "One bash call: seq 1 5. Then say exactly: counted",
+  "Without tools, explain the sum of the first n squares, with a table with four columns. At most 4 sentences.",
+  "Without tools, describe how a robot finds a shelf, with a code block in TypeScript. At most 6 sentences.",
+  "Without tools, write about the weather on an invented planet, with one display formula and two formulas in sentences, in LaTeX. At most 7 sentences.",
+  "Without tools, explain the sum of the first n cubes, with accents in every line. At most 5 sentences.",
 ];
 const [provider, model, replies = "3", ...files] = process.argv.slice(2);
 if (!provider || !model || !/^\d{1,2}$/u.test(replies)) {
@@ -50,7 +59,16 @@ function prompt(note: string) {
   });
   return (options.customPrompt ?? "").replace(colorHint, () => note);
 }
-async function ask(system: string, question: string) {
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+/** What the model says in one event of Pi, or nothing. */
+function textOf(line: string) {
+  const message = field(objectJSON(line), "message");
+  const parts = field(message, "content");
+  return field(message, "role") === "assistant" && Array.isArray(parts)
+    ? parts.map((part) => text(field(part, "text"))).join("")
+    : "";
+}
+async function ask(system: string, prompts: Array<string>) {
   const alone = ["session", "extensions", "skills", "context-files"];
   const run = Bun.spawn(
     [
@@ -66,8 +84,10 @@ async function ask(system: string, question: string) {
       "bash",
       "--system-prompt",
       system,
+      "--mode",
+      "json",
       "-p",
-      question,
+      ...prompts,
     ],
     { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" },
   );
@@ -78,9 +98,16 @@ async function ask(system: string, question: string) {
   if (await run.exited) {
     throw Error(errors.slice(0, 300));
   }
-  return said;
+  return said
+    .split("\n")
+    .filter((line) => line.startsWith('{"type":"message_end"'))
+    .map((line) => textOf(line))
+    .filter(Boolean);
 }
-/** A good reply colors most formulas, and each symbol always the same. */
+// What the client sets as a formula, and code, where nothing is set.
+const shown =
+  /```[\s\S]*?(?:```|$)|`[^`\n]*`|\$\$[\s\S]+?\$\$|\$[^$\n]+\$|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/gu;
+/** A good reply colors most formulas, each symbol always the same, and nothing outside them. */
 export function judge(reply: string) {
   const formulas = [...reply.matchAll(/\$\$([\s\S]+?)\$\$/gu)].map(
     (match) => match[1] ?? "",
@@ -95,25 +122,29 @@ export function judge(reply: string) {
     colors.set(key, (colors.get(key) ?? new Set()).add(color));
   }
   const clashes = [...colors.values()].filter((x) => x.size > 1).length;
-  const good = colored >= formulas.length * 0.8 && !clashes;
-  return { formulas: formulas.length, colored, clashes, good };
+  const bare =
+    reply.replaceAll(shown, "").split(String.raw`\textcolor`).length - 1;
+  const good = colored >= formulas.length * 0.8 && !clashes && !bare;
+  return { formulas: formulas.length, colored, clashes, bare, good };
 }
 async function measure(name: string, note: string) {
   const system = prompt(note);
   const all: Array<ReturnType<typeof judge>> = [];
   // A few at a time: they share one model.
-  const rest = questions.flatMap((x) => Array<string>(Number(replies)).fill(x));
+  const rest = [...questions.map((x) => [x]), session].flatMap((x) =>
+    Array<Array<string>>(Number(replies)).fill(x),
+  );
   const work = async () => {
     for (let next = rest.shift(); next; next = rest.shift()) {
-      all.push(judge(await ask(system, next)));
+      all.push(...(await ask(system, next)).map((x) => judge(x)));
     }
   };
   await Promise.all([work(), work(), work(), work()]);
-  const total = (key: "formulas" | "colored" | "clashes") =>
+  const total = (key: "formulas" | "colored" | "clashes" | "bare") =>
     all.reduce((sum, reply) => sum + reply[key], 0);
   const good = all.filter((reply) => reply.good).length;
   process.stdout.write(
-    `${name}: ${good} of ${all.length} replies good · ${total("colored")} of ${total("formulas")} formulas in color · ${total("clashes")} symbols with two colors\n`,
+    `${name}: ${good} of ${all.length} replies good · ${total("colored")} of ${total("formulas")} formulas in color · ${total("clashes")} symbols with two colors · ${total("bare")} colors outside a formula\n`,
   );
 }
 try {

@@ -5,6 +5,7 @@
 - The Context Studio now says for each entry whether you can edit it: **Editable**, **Not yet** (in the latest turn), **Protected** with the reason, or **Conversation**, which is never edited. Before, it said “Protected” for everything that you could not edit, messages included. What can be edited is the same as before.
 - Fixed in `pi-hand --wasm`: in the herdr desktop app, clicks could miss what was under the pointer, copy buttons included. pi-hand no longer asks for the pointer’s position in pixels, which herdr counted by another cell size than it reported. The line that confirms a copy also no longer moves the conversation up by a row.
 - Fixed in `pi-hand --wasm`: questions with Yes and No work as in today’s client. Only → and Tab choose Yes, and any other key, except Shift and the like by itself, or a paste goes back to No. Before, another arrow and Enter could save a context edit. Such a question and the approval of a group now also fit small windows, a pasted summary can end with a line break, and a history that cannot load says so.
+- Fixed in `pi-hand --wasm`: some models wrote the color of a symbol into an ordinary sentence, without the dollar signs around it, and you saw `\textcolor{cyan}{n}` as plain text. The note to the model now says that a symbol in a sentence needs them.
 
 ## 0.7.0
 
