@@ -29,7 +29,12 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   const wasm = native || chosen?.wasm;
   // Today's client plays its own demo below.
   const demo = wasm && chosen?.args.includes("--demo");
-  if (chosen && wasm && (demo || !isLocal(chosen.args))) {
+  if (native && demo) {
+    process.stderr.write(
+      "The native client has no demo. Use bun start --wasm --demo.\n",
+    );
+    process.exitCode = 1;
+  } else if (chosen && wasm && (demo || !isLocal(chosen.args))) {
     await startWasm(chosen.args, chosen.pin, native);
   } else if (chosen) {
     const { args, pin } = chosen;

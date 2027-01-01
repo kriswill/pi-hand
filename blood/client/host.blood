@@ -333,7 +333,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
             .Describe { session, file } => .Described { session: session.clone(), short: sessions.short(session_keys(site.sessions_at), session), origin: find_origin(site, file, { => jobs.is_closed() }) }
             .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() || listing.load(.Acquire) == 0 }) }
             .CheckUpdates { asked } => .Updates { asked, said: ask_helper(site, site.updates, if asked { [] } else { ["--quiet"] }, { => jobs.is_closed() }) }
-            .Copy { text, of } => .Copied { ok: copy_text(site, text), text: text.clone(), of: of.clone() }
+            .Copy { text, of } => .Copied { ok: copy_text(site, text, { => jobs.is_closed() }), text: text.clone(), of: of.clone() }
             .Load { id, path, said, look, owner } => .Loaded { id, look, owner: owner.clone(), found: match try named_picture(site, path, said, { => jobs.is_closed() || loading.load(.Acquire) != id }) { .Ok(p) => .Ok(p), .Err(e) => .Err(e.why) } }
             .Paste { id, pictures, owner } => pasted_here(site, id, owner, pictures, { => jobs.is_closed() || loading.load(.Acquire) != id })
             .Peek => .Peeked { found: image_stamp(site, { => jobs.is_closed() }) }
@@ -341,10 +341,10 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
             .ListMachines => .Machines { names: match output_from_herdr(site, { => jobs.is_closed() }) { .Some(s) => machine_names(s), .None => [] } }
             .AskMachines { names } => .Reached { names: names.clone(), said: ask_all(site, names, { => jobs.is_closed() }) }
             .CopyMaths { tex, form, to, of } => {
-                let (ok, text) = copy_maths(site, tex, form, to)
+                let (ok, text) = copy_maths(site, tex, form, to, { => jobs.is_closed() })
                 .Copied { ok, text, of: .Some(of.clone()) }
             }
-            .CopyImage { data, to, of } => .Copied { ok: copy_image(site, data, to), text: "", of: .Some(of.clone()) }
+            .CopyImage { data, to, of } => .Copied { ok: copy_image(site, data, to, { => jobs.is_closed() }), text: "", of: .Some(of.clone()) }
             .Draw { key, data, room } => .Drawn { picture: draw_picture(key, data, room) }
             _ => continue
         }
@@ -353,42 +353,78 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
     }
 }
 
-/// Answers the quick questions, and hands the others to `work`: those that wait for a
-/// server go to `far`, so that they hold up nothing here.
-pub fn settle(mut a: App, sessions_at: str, theme_at: str, model_at: str, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>) needs { std.sys.Fs, std.os.Libc } {
+/// Answers the quick questions, and hands the others to `work`. A server goes to `far` and
+/// other computers to `away`: they can take long, and hold up nothing else.
+pub fn settle(mut a: App, sessions_at: str, theme_at: str, model_at: str, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>, away: std.sync.Channel<Ask>) needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
     for ask in std.mem.take(mut a.asks) {
         match ask {
             .Fork { file, kind } => can_fork(mut a, std.sys.Fs.exists(file) ?? false, kind)
             .Open { saved } => can_open(mut a, saved, unchanged(saved))
-            .SaveTheme { text } => if (try std.sys.Fs.write_atomic(theme_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Could not save theme preference.") }
-            .SaveModel { text } => if text.len() > 8192 || (try std.sys.Fs.write_atomic(model_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
+            .SaveTheme { text } => if !save_private(theme_at, text) { fault(mut a, "Could not save theme preference.") }
+            .SaveModel { text } => if text.len() > 8192 || !save_private(model_at, text) { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
             .OnFile { command, arg } => on_file(mut a, command, arg)
             .Report { arrival, file } => report(mut a, arrival, session_keys(sessions_at), file.is_empty() || (std.sys.Fs.exists(file) ?? false))
             .CheckUpdates { .. } | .Peek => { let _ = far.try_send(ask.clone()) }
+            .ListMachines | .AskMachines { .. } => { let _ = away.try_send(ask.clone()) }
+            .CopyMaths { to, .. } | .CopyImage { to, .. } => if to.is_empty() { let _ = jobs.try_send(ask.clone()) } else { let _ = away.try_send(ask.clone()) }
             _ => { let _ = jobs.try_send(ask.clone()) }
         }
     }
 }
 
-/// Runs a clipboard program. Its text goes to its input, never through a shell.
-fn send_to(env: Vec<str>, program: str, args: Vec<str>, bytes: [u8]) -> bool needs { std.sys.Process } {
+/// At once: what the screen says next is that it is done. Only for the user, as in
+/// tui/wasm-asks.ts.
+fn save_private(path: str, text: str) -> bool needs { std.sys.Fs, std.sys.Process, std.os.Libc } {
+    let next = "$path.${std.sys.Process.pid()}"
+    let _ = (try std.sys.Fs.remove(next)).is_ok()
+    let .Ok(fd) = try std.sys.Fs.open(next, .CreateNew) else { return false }
+    let kept = (std.os.windows() || (try std.os.fchmod(fd.borrow().raw_fd(), 0o600)).is_ok()) && (try std.sys.Fs.write_all(fd, std.bytes.of_str(text))).is_ok()
+    std.sys.Fs.close_quiet(move fd)
+    kept && (try std.sys.Fs.rename(next, path)).is_ok()
+}
+
+/// Runs a clipboard program. Its text goes to its input, never through a shell. Once `stop`
+/// answers true, the user is leaving, and it has little time left.
+fn send_to(env: Vec<str>, program: str, args: Vec<str>, bytes: [u8], limit: u64, stop: () -> bool) -> bool needs { std.sys.Clock, std.sys.Process } {
     let command = std.sys.command(program)
     command.args = args.clone()
     command.env = .Some(env.clone())
     let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return false }
-    let sent = (try std.sys.IoChild.write_all(mut child, bytes)).is_ok()
-    std.sys.IoChild.close_stdin(mut child)
-    let ended = std.sys.IoChild.wait_within(mut child, CLIPBOARD) ?? .None
-    if ended.is_none() {
-        std.sys.IoChild.abort(move child)
-        return false
+    let end = std.sys.Clock.now() + limit
+    let at: u64 = 0
+    let sent = true
+    let leaving = false
+    if bytes.is_empty() { std.sys.IoChild.close_stdin(mut child) }
+    loop {
+        let waits = false
+        if sent && at < bytes.len() {
+            match try std.sys.IoChild.write_some(mut child, bytes[at..bytes.len()]) {
+                .Ok(n) => at += n
+                .Err(e) => if e.kind is .WouldBlock { waits = true } else { sent = false }
+            }
+            if !sent || at == bytes.len() { std.sys.IoChild.close_stdin(mut child) }
+        }
+        // A program can end without reading all of it.
+        let pause = if !sent || at == bytes.len() { 20_000_000u64 } else if waits { 2_000_000u64 } else { 0u64 }
+        if pause > 0 && (std.sys.IoChild.wait_within(mut child, pause) ?? .None).is_some() { break }
+        let now = std.sys.Clock.now()
+        if !leaving && stop() {
+            leaving = true
+            end = std.num.min(end, now + PARTING)
+        }
+        if now >= end {
+            std.sys.IoChild.abort(move child)
+            return false
+        }
     }
     // On Linux it leaves a process that holds the text. Ending its group would lose it.
     let code: Option<std.sys.Exit> = try std.sys.IoChild.wait(move child)
-    sent && code is .Some(.Code(0))
+    sent && at == bytes.len() && code is .Some(.Code(0))
 }
 
 const CLIPBOARD: u64 = 5_000_000_000
+/// Less than HELPER in main.blood.
+const PARTING: u64 = 1_500_000_000
 
 /// A Mac's clipboard programs take and give text as the locale says, and as something else
 /// without one.
@@ -399,7 +435,7 @@ fn in_utf8(env: Vec<str>) -> Vec<str> {
 }
 
 /// Puts text on the clipboard of this computer. False if there is none, as over SSH.
-fn copy_text(site: Site, text: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+fn copy_text(site: Site, text: str, stop: () -> bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if site.remote { return false }
     let bytes = std.bytes.of_str(text)
     if std.os.windows() {
@@ -412,12 +448,12 @@ fn copy_text(site: Site, text: str) -> bool needs { std.sys.Fs, std.sys.Process 
             wide.push_byte((u & 255).to_u8())
             wide.push_byte((u >> 8).to_u8())
         }
-        return send_to(site.env, join(join(site.windows_at, "System32"), "clip.exe"), [], wide.view_of())
+        return send_to(site.env, join(join(site.windows_at, "System32"), "clip.exe"), [], wide.view_of(), CLIPBOARD, stop)
     }
     // A Wayland session counts on any system.
-    if !site.clipboards.any({ c => c.0 == "wl-copy" }) && runs("/usr/bin/pbcopy") { return send_to(in_utf8(site.env), "/usr/bin/pbcopy", [], bytes) }
+    if !site.clipboards.any({ c => c.0 == "wl-copy" }) && runs("/usr/bin/pbcopy") { return send_to(in_utf8(site.env), "/usr/bin/pbcopy", [], bytes, CLIPBOARD, stop) }
     for (name, args) in site.clipboards.clone() {
-        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, bytes) { return true }
+        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, bytes, CLIPBOARD, stop) { return true }
     }
     false
 }

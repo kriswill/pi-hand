@@ -18,9 +18,8 @@ fn clipboard_words(site: Site, stop: () -> bool) -> str needs { std.sys.Clock, s
 }
 
 fn words_there(site: Site, stop: () -> bool) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    // A Wayland session counts on any system, and then no other clipboard is touched.
-    if site.clipboards.any({ x => x.0 == "wl-copy" }) {
-        let paste = find_program(site.cwd, site.path, "wl-paste")?
+    // A Wayland session counts on any system.
+    if site.clipboards.any({ x => x.0 == "wl-copy" }) && find_program(site.cwd, site.path, "wl-paste") is .Some(paste) {
         let kinds = std.text.from_utf8_lossy(output_of(site, stop, paste, ["--list-types"])?.view_of())
         if !kinds.split("\n").any({ x => x.starts_with("text/plain") }) { return .None }
         return .Some(std.text.from_utf8_lossy(output_of(site, stop, paste, ["--no-newline", "--type", "text"])?.view_of()))

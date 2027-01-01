@@ -4,11 +4,11 @@ namespace client
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.ProcSys, std.sys.Stdio, std.os.Libc } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>, away: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc } {
     if !leaving { want_pictures(mut a) }
     loading.store(a.loading, .Release)
     listing.store(if a.awaiting == .Providers { 1 } else { 0 }, .Release)
-    settle(mut a, sessions_at, theme_at, model_at, jobs, far)
+    settle(mut a, sessions_at, theme_at, model_at, jobs, far, away)
     // While the terminal still shows this screen: the pictures belong to it.
     if leaving { forget_pictures(mut a) } else if !a.places_late() { place_pictures(mut a) }
     if !leaving { a.chat.sample() }
@@ -77,6 +77,23 @@ fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, s
     if wakes { alarm.store(a.now, .Release) }
 }
 
+/// The runtime asks the terminal to say in its input how large it is. The system says that too,
+/// so this switches it off again: see `believes`.
+const NO_SIZES: [u8] = b"\x1b[?2048l"
+
+fn packed(cols: u32, rows: u32) -> u64 { (cols.to_u64() << 32) | rows.to_u64() }
+
+/// Nothing is drawn in a size that the system does not know: all would stand in the wrong
+/// places, and what is open would close. The real size is on its way.
+fn is_strange(strange: std.sync.Atomic<u64>, width: u16, height: u16) -> bool needs { std.os.Libc } {
+    let told = strange.load(.Acquire)
+    if told == 0 { return false }
+    let real = match try std.os.term_winsize(1) { .Ok(w) => packed(w.cols.to_u32(), w.rows.to_u32()), .Err(_) => told }
+    if told == packed(width.to_u32(), height.to_u32()) && told != real { return true }
+    strange.store(0, .Release)
+    false
+}
+
 /// Whoever shows this terminal can say in its input how large it is. Several can at once,
 /// each with a size of its own, as when herdr is open on two computers. Only the system
 /// knows the real one. The runtime has already believed the report, so this has it look.
@@ -94,8 +111,30 @@ fn canvas(usual: Canvas) -> Canvas needs { std.os.Libc } {
     Canvas { cell_w: (w.x_pixels / w.cols).to_u64(), cell_h: (w.y_pixels / w.rows).to_u64(), ..usual }
 }
 
+/// Ends the process while a helper hangs, as on a disk that has gone. The user still gets what
+/// follows a run, except another one.
+fn leave_now(g: Given, l: launch.Launch, site: Site, end: Ended) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if end.status != 0 { std.sys.Process.exit(1) }
+    match end.leaving {
+        .Quit => if end.session is .Some(s) { let _ = (try offer_resume(g, l, site, s)).is_ok() }
+        .Reload => {
+            std.sys.Stdio.eprintln(end.handover)
+            std.sys.Process.exit(RELOADED)
+        }
+        .SignIn { .. } => {
+            std.sys.Stdio.eprintln("A program that pi-hand had started does not end. Start pi-hand again to sign in.")
+            std.sys.Process.exit(1)
+        }
+        .Conflict { line } => {
+            std.sys.Stdio.eprintln(label.one_line(line))
+            std.sys.Process.exit(1)
+        }
+    }
+    std.sys.Process.exit(0)
+}
+
 /// One run of the client with one Pi.
-fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+fn interactive(g: Given, l: launch.Launch, args: Vec<str>, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let config = tui.RunConfig { title: "pi-hand" }
     let tmux = (std.sys.Env.var("TMUX") ?? "") != "" || (std.sys.Env.var("TERM") ?? "").starts_with("tmux")
     let rt = screen_for(mut app, config, std.os.windows(), site.remote, tmux && tmux_forwards(site), std.sys.Clock.now())
@@ -115,6 +154,8 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     defer std.sync.Channel.release(move jobs)
     let far = std.sync.Channel.new<Ask>(0)
     defer std.sync.Channel.release(move far)
+    let away = std.sync.Channel.new<Ask>(0)
+    defer std.sync.Channel.release(move away)
     // Pi starts when the user has answered.
     let gate = std.sync.Channel.new<str>(0)
     defer std.sync.Channel.release(move gate)
@@ -130,26 +171,56 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let pid = std.sync.Atomic.new(0u64)
     // When the link is to wake the screen. 0 is never.
     let alarm = std.sync.Atomic.new(0u64)
+    // Whether to tell the terminal NO_SIZES, and a size that only it has said.
+    let hush = std.sync.Atomic.new(1u64)
+    let strange = std.sync.Atomic.new(0u64)
+    let program = g.program.clone()
     let env = site.env.clone()
-    if !trust.is_empty() { env.push("PI_HAND_TRUST=$trust") }
+    if !g.trust.is_empty() { env.push("PI_HAND_TRUST=${g.trust}") }
     let dev = app.dev
-    flush(mut app, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, gate, false)
+    flush(mut app, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, away, gate, false)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move idle)
     let alone = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move alone)
+    let back = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move back)
     scope {
         let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, asks, gate, done) }
         let helper = fork { work(site, jobs, loading, listing, inbox, waker, idle) }
         let scout = fork { work(site, far, loading, listing, inbox, waker, alone) }
+        let courier = fork { work(site, away, loading, listing, inbox, waker, back) }
         let ear = fork { if dev { hear_parent(inbox, waker, outbox) } }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
-            { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, gate, next is .Quit); next } },
-            { mut s, ev, rx => { if ev is .Resize { cols, rows, .. } && !believes(cols, rows) { return .Redraw }; s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, gate, next is .Quit); next } },
+            { mut s, mut v => {
+                if hush.swap(0, .AcqRel) != 0 { let _ = write_terminal(NO_SIZES) }
+                if is_strange(strange, v.width(), v.height()) { return }
+                draw(mut s, mut v)
+                after_frame(mut s, alarm)
+            } },
+            { mut s, move m => {
+                // The runtime has asked for the sizes again.
+                if m is .Resumed { hush.store(1, .Release) }
+                s.now = std.sys.Clock.now()
+                let next = reload_now(mut s, update(mut s, move m))
+                flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, away, gate, next is .Quit)
+                next
+            } },
+            { mut s, ev, rx => {
+                if ev is .Resize { cols, rows, .. } && !believes(cols, rows) {
+                    strange.store(packed(cols, rows), .Release)
+                    // The screen has to be filled again, also with pictures.
+                    s.resized = true
+                    return .Redraw
+                }
+                s.now = std.sys.Clock.now()
+                let next = reload_now(mut s, on_event(mut s, ev, rx))
+                flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, away, gate, next is .Quit)
+                next
+            } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)
@@ -157,6 +228,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
         std.sync.Channel.close(far)
+        std.sync.Channel.close(away)
         std.sync.Channel.close(inbox)
         if !done.wait_timeout(WATCHDOG) {
             let stuck = pid.load(.Acquire)
@@ -164,12 +236,13 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
         }
         std.tasks.Task.join_ok(move link)
         std.tasks.Task.join_ok(move ear)
+        let end = Ended { status, trust: app.trust.clone(), leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }
         // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
-        if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
-        if !alone.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
+        if !idle.wait_timeout(HELPER) || !alone.wait_timeout(HELPER) || !back.wait_timeout(HELPER) { leave_now(g, l, site, end) }
         std.tasks.Task.join_ok(move helper)
         std.tasks.Task.join_ok(move scout)
-        Ended { status, trust: app.trust.clone(), leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }
+        std.tasks.Task.join_ok(move courier)
+        end
     }
 }
 
@@ -282,7 +355,7 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
             cwd: site.cwd.clone(), home: site.home.clone(), windows: std.os.windows(), expected: expected.clone(), signed_in, zones: zones(),
             look: read_theme(site.theme_at), model: read_model(site.model_at), ask: g.ask.clone(), now: std.sys.Clock.now(),
         }, l)
-        let end = interactive(g.program, args, g.trust, site, move app)
+        let end = interactive(g, l, args, site, move app)
         if end.status != 0 { return .Broken }
         if !end.trust.is_empty() {
             g.ask = ""
@@ -346,8 +419,23 @@ fn options(site: Site, argv: Vec<str>) -> (launch.Launch, str) needs { std.sys.F
     (l, id)
 }
 
+/// Why the client could not do its work. In development, `bun start` goes on after that.
+const FAILED: u8 = 70
+
 /// The whole program. blood/native gives it the system.
 pub fn start() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError, std.Malformed } {
+    if std.sys.Env.var("PI_HAND_DEV").is_none() { return begin_with_args()? }
+    let code = begin_with_args() catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("The system refused something: ${label.one_line(path)}")
+            return FAILED
+        }
+        std.Malformed { .. } => return FAILED
+    }
+    if code == 1 { FAILED } else { code }
+}
+
+fn begin_with_args() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     if args.len() == 1 && args[0] == "--check-lists" {
         check_host()?

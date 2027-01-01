@@ -2,6 +2,7 @@
 // before a push that touches the client: see docs/DEVELOPMENT.md.
 //   bun scripts/windows-check.ts BLOOTTY.exe SCREEN.wasm CHECK.wasm [WORD]
 // The programs can come from another computer. WORD picks the tests with it in their name.
+// With the native client in NATIVE_CLIENT, that plays them too.
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
@@ -44,10 +45,11 @@ const [BLOOTTY, SCREEN_WASM, CHECK_WASM] = [blootty, screen, check].map(
     return path;
   },
 );
+const native = process.env.NATIVE_CLIENT;
+const forms = ["wasm", "wasm-node", ...(native ? [resolve(native)] : [])];
 const jobs = [
-  ...everywhere.flatMap((test) =>
-    ["wasm", "wasm-node"].map((form) => ({ test, form })),
-  ),
+  ...everywhere.flatMap((test) => forms.map((form) => ({ test, form }))),
+  ...(native ? [{ test: "native-host", form: resolve(native) }] : []),
   ...compared.map((test) => ({ test, form: "" })),
 ].filter(({ test, form }) => `${test} ${form}`.includes(word));
 if (!jobs.length) {

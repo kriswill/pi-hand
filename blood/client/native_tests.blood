@@ -9,13 +9,31 @@ test "a clipboard program may leave a process behind that holds the text" {
         let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
         let file = "/tmp/pi-hand-test-${std.sys.Clock.now()}"
         let script = "cat > $file; (sleep 0.3; echo held >> $file) >/dev/null 2>&1 & exit 0"
-        assert send_to(["PATH=$path"], "/bin/sh", ["-c", script], std.bytes.of_str("text "))
+        assert send_to(["PATH=$path"], "/bin/sh", ["-c", script], std.bytes.of_str("text "), CLIPBOARD, { => false })
         let got = ""
         let end = std.sys.Clock.now() + 5_000_000_000
         while !got.contains("held") && std.sys.Clock.now() < end { got = std.sys.Fs.read_text(file) ?? "" }
         let _ = (try std.sys.Fs.remove(file)).is_ok()
         assert got == "text held\n"
-        assert !send_to([], "/bin/sh", ["-c", "exit 3"], [])
+        assert !send_to([], "/bin/sh", ["-c", "exit 3"], [], CLIPBOARD, { => false })
+    }
+}
+
+test "a clipboard program that reads nothing holds up nobody for long" {
+    if std.os.windows() { return }
+    provide { std.sys.SystemProcess, std.sys.SystemEnv, std.sys.Clock.Live } {
+        let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
+        // More than a pipe takes.
+        let much = std.bytes.Bytes.new()
+        for _ in 0..300_000 { much.push_byte('x') }
+        let began = std.sys.Clock.now()
+        assert !send_to(["PATH=$path"], "/bin/sh", ["-c", "exec sleep 20"], much.view_of(), 300_000_000, { => false })
+        // The user leaves.
+        assert !send_to(["PATH=$path"], "/bin/sh", ["-c", "exec sleep 20"], much.view_of(), 20_000_000_000, { => true })
+        assert std.sys.Clock.now() - began < 6_000_000_000
+        assert send_to(["PATH=$path"], "/bin/sh", ["-c", "sleep 0.2; cat > /dev/null"], much.view_of(), CLIPBOARD, { => false })
+        // It ends well, but has not read it.
+        assert !send_to(["PATH=$path"], "/bin/sh", ["-c", "exit 0"], much.view_of(), CLIPBOARD, { => false })
     }
 }
 

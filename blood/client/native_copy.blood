@@ -4,18 +4,21 @@ namespace client
 /// What runs that. The name comes from herdr, but must never be an option.
 fn hold_there(to: str, size: u64) -> Vec<str> { ["exec", "-i", "--timeout", "15", "--on", to.clone(), "--", "sh", "-c", HOLD, "sh", "$size"] }
 
+/// Longer than what herdr itself allows for it.
+const THERE: u64 = 20_000_000_000
+
 /// Also answers the text of an SVG, for the clipboard of the terminal.
-fn copy_maths(site: Site, tex: str, form: Form, to: str) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+fn copy_maths(site: Site, tex: str, form: Form, to: str, stop: () -> bool) -> (bool, str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if form == .Svg {
         let .Some(svg) = maths_svg(tex) else { return (false, "") }
-        return (copy_text(site, svg), svg)
+        return (copy_text(site, svg, stop), svg)
     }
-    (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file, to), .None => false }, "")
+    (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file, to, stop), .None => false }, "")
 }
 
 /// A picture of the history, in any format that it came in.
-fn copy_image(site: Site, data: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    match png_of(data) { .Some(png) => copy_picture(site, png, to), .None => false }
+fn copy_image(site: Site, data: str, to: str, stop: () -> bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    match png_of(data) { .Some(png) => copy_picture(site, png, to, stop), .None => false }
 }
 
 
@@ -72,22 +75,22 @@ fn answers_in(said: str, count: u64) -> Vec<str> {
 }
 
 /// Puts a PNG on the clipboard of this computer, or of one that herdr knows.
-fn copy_picture(site: Site, file: [u8], to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+fn copy_picture(site: Site, file: [u8], to: str, stop: () -> bool) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     if !to.is_empty() {
         let .Some((program, env)) = herdr(site) else { return false }
-        return is_png(file) && send_to(env, program, hold_there(to, file.len()), file)
+        return is_png(file) && send_to(env, program, hold_there(to, file.len()), file, THERE, stop)
     }
     if site.remote || std.os.windows() || !is_png(file) { return false }
     // A Wayland session counts on any system, as in tui/wasm-picture.ts.
     let wayland = site.clipboards.any({ c => c.0 == "wl-copy" })
     if !wayland && runs("/usr/bin/osascript") {
         let script = std.bytes.of_str("set the clipboard to «data PNGf${std.enc.hex_str(file)}»\n")
-        return send_to(site.env, "/usr/bin/osascript", ["-"], script)
+        return send_to(site.env, "/usr/bin/osascript", ["-"], script, CLIPBOARD, stop)
     }
     let ways: Vec<(str, Vec<str>)> = [("wl-copy", ["--type", "image/png"]), ("xclip", ["-selection", "clipboard", "-t", "image/png", "-i"])]
     for (name, args) in ways {
         if !site.clipboards.any({ c => c.0 == name }) { continue }
-        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, file) { return true }
+        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, file, CLIPBOARD, stop) { return true }
     }
     false
 }

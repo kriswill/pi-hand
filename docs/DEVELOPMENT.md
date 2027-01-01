@@ -265,7 +265,7 @@ To make it easy to bring up to date, it is a layer on `main`: merge `main` into 
 
 If `main` gets a new request in `seam.blood`, `work` or `settle` in `host.blood` must answer it too. `bun run blood:build` plays the terminal tests of the modules with the program as well, and `tests/native-host.ts`, `tests/native-checkpoint.ts` and `tests/wasm-reload.ts` for what only it does.
 
-Blood’s own host runs it, which cannot do all that `tui/wasm-terminal.ts` can. Mouse reports that arrive after Ctrl+Z reach the shell. `kill %1` does not end a stopped client. If another program stops and continues it, the terminal’s keyboard mode stays off.
+Blood’s own host runs it, which cannot do all that `tui/wasm-terminal.ts` can. Mouse reports that arrive after Ctrl+Z, or after the client has quit, reach the shell. `kill %1` does not end a stopped client. If another program stops and continues it, the terminal’s keyboard mode stays off. If the client is ended from outside, or its terminal closes, Pi only learns it from its closed input: one that hangs goes on.
 
 ## Checks and evaluations
 

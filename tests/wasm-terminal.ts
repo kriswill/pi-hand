@@ -81,8 +81,10 @@ export const idle =
 // A cold Windows runner has needed more than ten seconds to start Pi.
 const patience = process.platform === "win32" ? 40_000 : 10_000;
 
-/** One emulator leaves out empty rows at the end, and so miscounts those at the top. */
-const inner = (text: string) => text.replaceAll(/^\n+|\n+$/gu, "");
+/** One emulator leaves out empty rows at the end, and so miscounts those at the top. It also
+ * leaves out spaces at the end of a row, which half a frame can have. */
+const inner = (text: string) =>
+  text.replaceAll(/ +$/gmu, "").replaceAll(/^\n+|\n+$/gu, "");
 function watch(readers: Array<Reader>, listeners: Set<() => void>) {
   let last = "";
   function screen() {

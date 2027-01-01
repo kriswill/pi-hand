@@ -24,6 +24,7 @@ import { isolatedEnv } from "../tui/platform.ts";
 import { resolveShortSession } from "../tui/resume.ts";
 import { projectSessions } from "../tui/sessions.ts";
 import { nativeTerminal } from "./wasm-terminal.ts";
+import type { NativeTerminal } from "./wasm-terminal.ts";
 
 const [given] = process.argv.slice(2);
 if (!given) {
@@ -198,41 +199,95 @@ async function saved() {
   );
 }
 
-/** herdr can be open on several computers, each with its own size of window and cell. Only the
- * system knows the real one, and the mouse is never asked for pixels. */
-async function sizes() {
-  const cwd = join(temp, "sizes");
-  mkdirSync(cwd);
-  const terminal = await nativeTerminal(
-    [client],
-    cwd,
-    {
-      ...isolatedEnv(temp, agent),
-      PI_HAND_PI: process.execPath,
-      PI_HAND_PI_ENTRY: join(import.meta.dir, "fake-pi.ts"),
-      PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
-      FAKE_LOG: join(temp, "log"),
-      SSH_TTY: "/dev/pts/0",
-    },
-    { cols: 100, rows: 30 },
-  );
-  const { keys, raw, screen, waitFor } = terminal;
+async function during(
+  name: string,
+  more: NodeJS.ProcessEnv,
+  scene: (terminal: NativeTerminal, home: string) => Promise<void>,
+) {
+  const home = join(temp, name);
+  const cwd = join(home, "project");
+  mkdirSync(cwd, { recursive: true });
+  const env = {
+    ...isolatedEnv(home, agent),
+    PI_HAND_PI: process.execPath,
+    PI_HAND_PI_ENTRY: join(import.meta.dir, "fake-pi.ts"),
+    PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
+    FAKE_LOG: join(home, "log"),
+    SSH_TTY: "/dev/pts/0",
+    ...more,
+  };
+  const size = { cols: 100, rows: 30 };
+  const terminal = await nativeTerminal([client], cwd, env, size);
   try {
-    await waitFor("Ask anything");
-    keys("\u001b[?1016;2$y", "\u001b[48;12;40;216;360t");
-    keys("hello");
-    await waitFor("› hello");
-    const rows = screen().split("\n");
-    assert.ok(rows.includes("─".repeat(100)), screen());
-    const row = rows.findLastIndex((line) => line.startsWith("› "));
-    keys(`\u001b[<0;3;${row + 1}M\u001b[<0;3;${row + 1}m`, "X");
-    await waitFor("› Xhello");
-    assert.ok(!raw().includes("\u001b[?1016h"), "asked for pixels");
+    await terminal.waitFor("Ask anything");
+    await scene(terminal, home);
   } catch (error) {
-    throw Error(`${String(error)}\n${screen()}`, { cause: error });
+    throw Error(`${String(error)}\n${terminal.screen()}`, { cause: error });
   } finally {
     await terminal.close();
   }
+}
+function click({ keys, screen }: NativeTerminal, what: string) {
+  const rows = screen().split("\n");
+  const row = rows.findLastIndex((line) => line.includes(what));
+  const at = `${(rows[row] ?? "").indexOf(what) + 1};${row + 1}`;
+  keys(`\u001b[<0;${at}M\u001b[<0;${at}m`);
+}
+/** herdr can be open on several computers, each with its own size of window and cell. Only the
+ * system knows the real one: nothing is ever drawn in another, and the mouse is never asked
+ * for pixels. */
+async function sizes(terminal: NativeTerminal) {
+  const { keys, raw, screen, waitFor } = terminal;
+  const from = raw().length;
+  keys("\u001b[?1016;2$y", "\u001b[48;40;216;720;2160t");
+  keys("hello");
+  await waitFor("› hello");
+  assert.ok(screen().split("\n").includes("─".repeat(100)), screen());
+  click(terminal, "hello");
+  keys("X");
+  await waitFor("› Xhello");
+  assert.ok(!raw().slice(from).includes("─".repeat(101)), "a wrong size");
+  assert.ok(!raw().includes("\u001b[?1016h"), "asked for pixels");
+}
+/** Another computer never answers. That holds up nothing here, nor the end. */
+async function stuck(terminal: NativeTerminal) {
+  const { keys, leave, press, waitFor } = terminal;
+  keys("look", "Enter");
+  await waitFor("image ⧉");
+  click(terminal, "image ⧉");
+  const question = "Copy the picture to the clipboard of";
+  await waitFor(question);
+  await press("Enter", question, true);
+  keys("@zeb");
+  await waitFor("zebra.txt", false, 3000);
+  keys("Escape");
+  await waitFor("zebra.txt", true);
+  terminal.clear();
+  await waitFor("Ask anything");
+  leave();
+  assert.equal(await terminal.exit(6000), 0);
+}
+function farAway() {
+  const [home, bin] = [join(temp, "stuck"), join(temp, "bin")];
+  write(join(home, "project"), ["zebra.txt"]);
+  mkdirSync(bin);
+  const machines = [{ name: "laptop", state: "connected" }];
+  const lines = [
+    'case "$*" in',
+    `  "machine ls") echo '${JSON.stringify({ machines })}'; exit;;`,
+    '  *" --timeout 3 "*) echo open; exit;;',
+    "esac",
+    "exec sleep 20",
+  ];
+  writeFileSync(join(bin, "hc"), `#!/bin/sh\n${lines.join("\n")}\n`, {
+    mode: 0o755,
+  });
+  return {
+    FAKE_PI: "picture",
+    FAKE_PICTURE: join(import.meta.dir, "assets/footer.png"),
+    HC_TERMINAL_ID: "t1",
+    PATH: `${bin}:${process.env.PATH}`,
+  };
 }
 
 try {
@@ -240,9 +295,17 @@ try {
   await Promise.all([
     folders(),
     saved(),
-    ...(posix ? [planted(), sizes()] : []),
+    ...(posix
+      ? [
+          planted(),
+          during("sizes", {}, sizes),
+          during("stuck", farAway(), stuck),
+        ]
+      : []),
   ]);
-  console.log("Native host: files, sessions and sizes passed.");
+  console.log(
+    "Native host: files, sessions, sizes and a computer that hangs passed.",
+  );
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }
