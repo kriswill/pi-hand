@@ -1,83 +1,66 @@
 # pi-hand
 
-[Project website and terminal demo](https://pi-hand.dev/)
-
 [![npm](https://img.shields.io/npm/v/%40kriswill%2Fpi-hand)](https://www.npmjs.com/package/@kriswill/pi-hand)
 [![Pi Package Catalog](https://img.shields.io/badge/Pi-Package%20Catalog-8062be)](https://pi.dev/packages/@kriswill/pi-hand)
 [![CI](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/kriswill/pi-hand/blob/main/LICENSE.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
-pi-hand is a FreeHand-inspired coding terminal and extension for [Pi](https://pi.dev/). **Keep long build logs out of the model’s next request without losing them from your session history.**
+A coding terminal for [Pi](https://pi.dev/). **Long command output leaves the model’s context when it is no longer needed, and stays in your history.**
 
-Each Bash check has a purpose and its own outcome. In the standalone client, `$` marks a pending command, `✓` a successful result, `⊘` a failure or rejection, and `■` an interruption. The spinner shows elapsed time and reported turn tokens (↑ fresh input, cached reads, cache writes when present, ↓ output), not shell token costs. Click a purpose to see the command and its output, or use **Ctrl+O** to expand all. The model can browse eligible earlier checks with `pictx` alone. Separate calls keep independent results distinct; a pipeline or script has one combined result. [Evidence and permissions](docs/M3.md#default-evidence-view-and-bash-results)
+![pi-hand finds a layout failure, repairs it, sets 300 old measurements aside and passes all checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
 
-![The standalone pi-hand terminal reproduces a footer failure, repairs it, trims 300 measurements from working context, compacts the session and passes all three layout checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
+## Install
 
-## Standalone terminal
-
-**Copy without the rail.** Click `md ⧉` for a completed assistant message’s Markdown, `code ⧉` for a top-level code block (including folded lines), or `table ⧉` for its Markdown table. Expand a command to copy the input and output separately. Use `/copy` to filter and choose by keyboard, including at narrow widths. Hover highlights the controls where supported; ordinary selection is unchanged.
-
-Text uses Pi’s clipboard support. `image ⧉` copies the original displayed attachment (up to 10 MiB) on Wayland with `wl-copy` or X11 with `xclip`. Copy never opens a path or retrieves missing output. A check mark means the clipboard helper accepted the copy; remote terminal clipboard delivery cannot be confirmed.
-
-> pi-hand does not require installation scripts. Our installation, update and release tests run with dependency lifecycle scripts disabled.
-
-Choose **one** installer and keep `--ignore-scripts`. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)). npm installs need Node.js 24. Bun installs on Linux and macOS do not need Node.
-
-**npm**
+With npm, on Node.js 24:
 
 ```sh
 npm install -g --ignore-scripts @kriswill/pi-hand
 ```
 
-**Bun** (Linux and macOS, from your home folder)
+Or with Bun, on Linux and macOS:
 
 ```sh
 bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-The second command lets `pi-hand` start without Node. Repeat it after every manual `bun add -g`. If it ends with `Script not found`, add the folder that Bun names to your PATH and run it again. [More about Bun installs](docs/CLIENT.md#bun-global-installs).
+On Windows, use npm and [Git Bash](docs/WINDOWS.md). [Updates, checks and problems](docs/features/install.md)
 
-**Windows PowerShell**
-
-```powershell
-npm.cmd install -g --ignore-scripts @kriswill/pi-hand
-```
-
-From the release after 0.7.1, `ph` is short for `pi-hand`. If npm stops with `EEXIST`, [something else has that name](docs/CLIENT.md#the-short-name-ph).
-
-Verify the installation with `pi-hand --self-test` (`pi-hand.cmd --self-test` in PowerShell). See [how we check dependency scripts](docs/PUBLISHING.md#dependency-lifecycle-policy).
-
-Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell) for an offline demo with real Bash commands and scripted replies in a temporary project. No account needed.
-
-From the release after 0.7.1, the first word says what to do: `pi-hand demo`, `pi-hand continue`, `pi-hand resume`, `pi-hand login`, `pi-hand update`. `pi-hand help` shows [all commands](docs/CLIENT.md#commands) on one page.
-
-Type `!` to see the shell prompt and its privacy hint before you run anything. Use `!git status` to run Bash now and share the result with your next message, or `!!git status` to keep it out of model context. Pick a shell for one command with `!zsh: pwd` or `!!pwsh: Get-Location`. [Both forms can be saved in the local session.](docs/CLIENT.md#running-bash-yourself)
-
-Run `pi-hand` in a trusted project. Bash can change files. See [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)
-
-`main` ships JavaScript for Node and Bun. Compiled frontends are an [opt-in experiment on `native-bun`](docs/CLIENT.md#javascript-and-experimental-releases).
-
-**First time?** In a fresh standalone session, type `/login` to [connect a provider](docs/CLIENT.md#connect-a-provider), then `/model` to choose a model. No separate Pi installation is required.
-
-`pi-hand` and `pi --hand` can send [context, usage, cost and timing counters](docs/M2.md#m2c--per-call-telemetry) to compatible models with each request in trusted projects. This is off by default. Add `--hand-telemetry` at launch, or use `/hand telemetry on` for a temporary comparison. The counters in your terminal do not need it.
-
-Developing pi-hand itself? In a trusted source checkout, run `bun install --frozen-lockfile --ignore-scripts` and `bun start`. See [live reload and parallel worktrees](docs/DEVELOPMENT.md#live-checkout).
-
-## Already using Pi?
-
-To keep Pi’s own interface, install the extension instead. If you installed it from the Pi catalog, skip the first command.
+## Start
 
 ```sh
-pi install npm:@kriswill/pi-hand
-pi --hand
+pi-hand --demo   # offline, no account needed
+pi-hand          # in a project you trust: the model can change files
 ```
 
-With the default prompt, trusted native interactive and standalone pi-hand sessions let the model exclude, summarize and restore eligible earlier Bash exchanges without prompting. History stays intact. Use `/hand context undo` to reverse an edit, or launch with `--hand-confirm-edits` to preview and approve edits. Selective recall needs separate consent. Use `--hand-read-only` to disable both model edits and recall. Raw RPC and custom prompts are read-only by default. [Context policy and recovery](docs/M3.md#discovery) · [pressure and accounting](docs/M2.md#context-signals).
+The first time, type `/login` to connect a provider and `/model` to choose a model.
 
-Without `--hand`, Pi keeps its normal tools and prompt. In either interface, use `/hand context` to review, exclude or restore older Bash results.
+## Features
 
-[Terminal guide](docs/CLIENT.md) · [Pi extension](docs/EXTENSION.md) · [Context controls](docs/M3.md) · [Development](docs/DEVELOPMENT.md)
+- [Command results](docs/features/command-results.md): every command has a purpose, an outcome and one line that unfolds.
+- [Working context](docs/features/context.md): the model sets old output aside. You can look, undo, or be asked first.
+- [Sessions](docs/features/sessions.md): continue, resume, fork and compact.
+- [Waiting prompts](docs/features/waiting-prompts.md): write the next prompt while the model works.
+- [Your own commands](docs/features/shell.md): `!git status` runs now, and the model sees the result or does not.
+- [Files and pictures](docs/features/files.md): `@` finds a file, and pictures show in the terminal.
+- [Copy](docs/features/copy.md): a reply, a code block or a table, without the decoration.
+- [Commands and Tab](docs/features/commands.md): `ph resume`, `ph help`, and completion in your shell.
+- [Settings](docs/features/settings.md): set once what you would type at every start.
+- [Themes](docs/features/themes.md): colors and motion.
+- [Counters](docs/features/counters.md): show the model its own context use. Off by default.
+- [Fast client](docs/features/fast-client.md): a preview that needs less memory.
+- [herdr](docs/features/herdr.md): pi-hand in the + menu of the herdr app.
+- [Inside Pi](docs/EXTENSION.md): the same tools as an extension, in Pi’s own interface.
 
----
+Everything in detail: [terminal guide](docs/CLIENT.md) · [website](https://pi-hand.dev/) · [context controls](docs/M3.md) · [changes](docs/CHANGELOG.md)
 
-Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) (MIT). Built on [Pi](https://github.com/earendil-works/pi) with AI assistance. Independent of both projects, with no endorsement implied. [MIT license](LICENSE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## Development
+
+`bun install --frozen-lockfile --ignore-scripts`, then `bun start`. [Development guide](docs/DEVELOPMENT.md) · [Specification](docs/SPEC.md) · [Plan](docs/PLAN.md)
+
+## Acknowledgements
+
+Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) and built on [Pi](https://github.com/earendil-works/pi), with AI assistance. Independent of both projects, with no endorsement implied.
+
+## License
+
+[MIT](LICENSE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
