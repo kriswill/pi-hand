@@ -14,4 +14,6 @@ if [ ! -d "$root/node_modules/@earendil-works/pi-tui" ]; then
   exit 1
 fi
 # The current folder is someone's project. Its .env and bunfig.toml are not ours.
+# An install from source has no start.ts.
+if [ "$*" = --self-test ] && [ -f "$root/start.ts" ]; then exec bun --no-env-file --config=/dev/null "$root/start.ts" "$@"; fi
 exec bun --no-env-file --config=/dev/null "$root/tui/main.ts" "$@"

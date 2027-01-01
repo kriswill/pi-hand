@@ -121,6 +121,27 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
+test("doctor knows our own ph on Windows by the pi-hand file beside it", () => {
+  const bin = mkdtempSync(join(tmpdir(), "pi hand shims "));
+  try {
+    for (const extension of ["cmd", "exe"]) {
+      const short = join(bin, `ph.${extension}`);
+      const said = [
+        `The command ph does not start this pi-hand · ${JSON.stringify(short)}`,
+      ];
+      writeFileSync(short, "ours", { mode: 0o755 });
+      expect(foreignShort(bin, bin, true)).toEqual(said);
+      writeFileSync(join(bin, `pi-hand.${extension}`), "ours", { mode: 0o755 });
+      expect(foreignShort(bin, bin, true)).toEqual([]);
+      writeFileSync(short, "another", { mode: 0o755 });
+      expect(foreignShort(bin, bin, true)).toEqual(said);
+      rmSync(short);
+    }
+  } finally {
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
 test("doctor flags checkout plus catalog, not disabled or repeated package references", () => {
   const dir = mkdtempSync(join(tmpdir(), "hand-settings-"));
   try {

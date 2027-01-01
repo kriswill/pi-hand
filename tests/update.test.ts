@@ -354,14 +354,25 @@ test("a failed installer is reduced to one code, never its log", () => {
   );
 });
 
-test("npm's EEXIST names the taken command and never suggests --force", () => {
-  const said = failed("npm error code EEXIST\nnpm error path /opt/n/bin/ph\n");
-  expect(said).toBe(
-    "Reason: npm failed with EEXIST. Another program already has a command named ph or pi-hand in npm's folder. Nothing was changed. Remove that program or move its command, then run --update again.",
-  );
-  expect(said).not.toContain("--force");
-  // Bun takes the name over without an error.
-  expect(failureReason("bun", { code: "EEXIST" })).toBe(
-    "Reason: bun failed with EEXIST.",
-  );
+test("npm's EEXIST explains a taken command, and only that", () => {
+  const code = "npm error code EEXIST\n";
+  for (const path of [
+    "/opt/n/bin/ph",
+    "/opt/n/bin/pi-hand",
+    String.raw`C:\Users\A B\npm\ph.cmd`,
+    String.raw`C:\npm\pi-hand.ps1`,
+  ]) {
+    expect(failed(`${code}npm error path ${path}\r\n`)).toBe(
+      "Reason: npm failed with EEXIST. Another program already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed. Remove that program, then run --update again.",
+    );
+  }
+  for (const log of [
+    "",
+    "npm error path /home/me/.npm/_cacache/tmp/1a2b\n",
+    "npm error path /opt/n/bin/graph\n",
+    // Our package's folder, not a command.
+    "npm error path /opt/n/lib/node_modules/@kriswill/pi-hand\n",
+  ]) {
+    expect(failed(code + log)).toBe("Reason: npm failed with EEXIST.");
+  }
 });

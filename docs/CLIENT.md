@@ -19,7 +19,15 @@ Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not 
 
 From the release after 0.7.1, npm and Bun installs also have the command `ph`. It is short for `pi-hand` and takes the same options.
 
-If another npm package already has a `ph` in the same folder, `npm install -g` and `pi-hand --update` stop with `EEXIST` and change nothing. A pi-hand that you already have keeps working. Remove the other program or move its command, then try again. Do not use `--force`: it replaces the other program’s command. Bun gives no such warning: `ph` then starts pi-hand until you remove pi-hand.
+If another npm package already has a `ph` in the same folder, `npm install -g` and `pi-hand --update` stop with `EEXIST`. A pi-hand that you already have is not changed and keeps working. Remove the other program, then try again. Do not use `--force`: it replaces the other program’s command. `--update` in 0.7.1 and earlier shows only the code `EEXIST`.
+
+Bun gives no such warning when another Bun package has a `ph`: the command then starts pi-hand. If you install the other program again, it takes `ph` back.
+
+If a file that Bun did not make is at `ph`, Bun stops with `EEXIST` after it has replaced pi-hand. `pi-hand --update` then repeats the [setup](#bun-global-installs) by itself. After a manual `bun add -g`, or if `pi-hand` asks for Node, run the setup by hand:
+
+```sh
+bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --setup
+```
 
 If another `ph` comes first on your PATH, `pi-hand --doctor` shows its path. `pi-hand` always works.
 

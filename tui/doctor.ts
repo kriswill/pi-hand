@@ -15,7 +15,14 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  resolve,
+} from "node:path";
 import pkg from "../package.json" with { type: "json" };
 
 const windows = process.platform === "win32";
@@ -160,16 +167,29 @@ function shortCommand(mode: string, active: string, cwd: string, path: string) {
 }
 
 // The short name can belong to another program. Look at the first one, never run it.
-export function foreignShort(active = root, path = process.env.PATH ?? "") {
-  const names = windows ? ["ph.com", "ph.exe", "ph.bat", "ph.cmd"] : ["ph"];
+export function foreignShort(
+  active = root,
+  path = process.env.PATH ?? "",
+  win = windows,
+) {
+  const names = win ? ["ph.com", "ph.exe", "ph.bat", "ph.cmd"] : ["ph"];
   const file = path
     .split(delimiter)
     .filter(isAbsolute)
     .flatMap((dir) => names.map((name) => join(dir, name)))
     .find(executable);
-  return !file || starts(file, active)
+  return !file || (win && twin(file)) || starts(file, active)
     ? []
     : [`The command ph does not start this pi-hand · ${display(file)}`];
+}
+// npm and Bun write the same Windows launcher for both names.
+function twin(file: string) {
+  try {
+    const long = join(dirname(file), basename(file).replace("ph", "pi-hand"));
+    return readFileSync(file).equals(readFileSync(long));
+  } catch {
+    return false;
+  }
 }
 function starts(file: string, active: string) {
   try {

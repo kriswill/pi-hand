@@ -172,6 +172,22 @@ unix(
   60_000,
 );
 unix(
+  "./pi-hand --self-test in a checkout does the same",
+  async () => {
+    const child = Bun.spawn([join(checkout, "pi-hand"), "--self-test"], {
+      cwd: t.dir("script"),
+      env: { HOME: t.dir("script"), PATH: process.env.PATH },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await new Response(child.stdout).text()).toContain(
+      "\n\n13 checks passed in ",
+    );
+    expect(await child.exited).toBe(0);
+  },
+  60_000,
+);
+unix(
   "settings that stop a launch fail the self-test, and nothing else does",
   async () => {
     const settings = "[client]\nwasm = 'SECRET'\n";
