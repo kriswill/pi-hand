@@ -18,7 +18,12 @@ bun - <<'JS'
   assert(steps("linux").every(mandatory));
   assert.equal(steps("linux").at(-2).run,"bun run ci:pr");
   // The new client, in both programs that can run it.
-  for (const part of ["wasm-client wasm-failures wasm-stop", '"tests/$test.ts" wasm\n', '"tests/$test.ts" wasm-node\n']) assert(steps("linux").at(-1).run.includes(part), part);
+  assert.deepEqual(steps("linux").at(-1).run.trim().split("\n").map(line => line.trim()), [
+    "for test in wasm-client wasm-failures wasm-stop; do",
+    'bun --no-env-file "tests/$test.ts" wasm',
+    'bun --no-env-file "tests/$test.ts" wasm-node',
+    "done",
+  ]);
   // GitHub runs a smoke test. All other suites run locally with bun run ci.
   assert.deepEqual(Object.keys(jobs).sort(), ["build","consumer","linux","qualification","qualified"]);
   assert(!jobs.consumer["continue-on-error"]);
@@ -116,14 +121,14 @@ cd "$work"
 printf 'echo login\n' > tests/installed-login.sh
 printf 'echo update\n' > tests/installed-update.sh
 printf '#!/bin/sh\nexit 85\n' > bin/npm
-printf '#!/bin/sh\ncase "$1" in tests/packaged-settings.ts|tests/packaged-wasm.ts) ;; *) exit 86 ;; esac\n' > bin/bun
+printf '#!/bin/sh\necho "bun $*"\n' > bin/bun
 chmod +x bin/*
 original_path=$PATH
 (
   unset PI_HAND_TEST_BIN
   export PATH="$work/bin:$PATH"
   result=$(bash scripts/ci.sh installed)
-  [[ $result == $'==> login\nlogin\n==> update\nupdate\n==> settings' ]]
+  [[ $result == $'==> login\nlogin\n==> update\nupdate\n==> settings\nbun tests/packaged-settings.ts\nbun tests/packaged-wasm.ts\nbun tests/packaged-wasm.ts zip' ]]
   status=0
   bash scripts/ci.sh packages || status=$?
   [[ $status == 85 ]]
