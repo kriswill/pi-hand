@@ -19,11 +19,11 @@ Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not 
 
 From the release after 0.7.1, npm and Bun installs also have the command `ph`. It is short for `pi-hand` and takes the same options.
 
-If another npm package already has a `ph` in the same folder, `npm install -g` and `pi-hand --update` stop with `EEXIST`. A pi-hand that you already have is not changed and keeps working. Remove the other program, then try again. Do not use `--force`: it replaces the other program’s command. `--update` in 0.7.1 and earlier shows only the code `EEXIST`.
+If something else already has the name `ph` in the same folder, `npm install -g` and `pi-hand --update` stop with `EEXIST`. A pi-hand that you already have is not changed and keeps working. Find out what it is: another program, or a link, file or folder that was left there. Remove it if you do not need it, then try again. Do not use `--force`: it replaces what is there. `--update` in 0.7.1 and earlier shows only the code `EEXIST`.
 
 Bun gives no such warning when another Bun package has a `ph`: the command then starts pi-hand. If you install the other program again, it takes `ph` back.
 
-If a file that Bun did not make is at `ph`, Bun stops with `EEXIST` after it has replaced pi-hand. `pi-hand --update` then repeats the [setup](#bun-global-installs) by itself. After a manual `bun add -g`, or if `pi-hand` asks for Node, run the setup by hand:
+If a file that Bun did not make is at `ph`, Bun stops with `EEXIST` after it has replaced pi-hand. `pi-hand --update` then repeats the [setup](#bun-global-installs) by itself, if you started it from the release after 0.7.1 or later. After an update from 0.7.1 or earlier, or a manual `bun add -g`, run the setup by hand:
 
 ```sh
 bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --setup

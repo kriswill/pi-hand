@@ -43,7 +43,7 @@ The second command lets `pi-hand` start without Node. Repeat it after every manu
 npm.cmd install -g --ignore-scripts @kriswill/pi-hand
 ```
 
-From the release after 0.7.1, `ph` is short for `pi-hand`. If npm stops with `EEXIST`, [another program has that name](docs/CLIENT.md#the-short-name-ph).
+From the release after 0.7.1, `ph` is short for `pi-hand`. If npm stops with `EEXIST`, [something else has that name](docs/CLIENT.md#the-short-name-ph).
 
 Verify the installation with `pi-hand --self-test` (`pi-hand.cmd --self-test` in PowerShell). See [how we check dependency scripts](docs/PUBLISHING.md#dependency-lifecycle-policy).
 

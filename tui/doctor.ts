@@ -178,15 +178,21 @@ export function foreignShort(
     .filter(isAbsolute)
     .flatMap((dir) => names.map((name) => join(dir, name)))
     .find(executable);
-  return !file || (win && twin(file)) || starts(file, active)
+  return !file || (win && twin(file, active)) || starts(file, active)
     ? []
     : [`The command ph does not start this pi-hand · ${display(file)}`];
 }
-// npm and Bun write the same Windows launcher for both names.
-function twin(file: string) {
+// npm and Bun write the same Windows launcher for both names, and for every copy.
+function twin(file: string, active: string) {
   try {
-    const long = join(dirname(file), basename(file).replace("ph", "pi-hand"));
-    return readFileSync(file).equals(readFileSync(long));
+    const dir = dirname(file);
+    const long = join(dir, basename(file).replace("ph", "pi-hand"));
+    return (
+      readFileSync(file).equals(readFileSync(long)) &&
+      ["..", "../install/global/node_modules"]
+        .map((modules) => join(dir, modules, pkg.name))
+        .some((home) => existsSync(home) && realpathSync(home) === active)
+    );
   } catch {
     return false;
   }

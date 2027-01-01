@@ -121,24 +121,37 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
-test("doctor knows our own ph on Windows by the pi-hand file beside it", () => {
-  const bin = mkdtempSync(join(tmpdir(), "pi hand shims "));
+test("doctor knows the active copy's ph on Windows, not another copy's", () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "pi hand shims ")));
   try {
-    for (const extension of ["cmd", "exe"]) {
-      const short = join(bin, `ph.${extension}`);
-      const said = [
-        `The command ph does not start this pi-hand · ${JSON.stringify(short)}`,
-      ];
-      writeFileSync(short, "ours", { mode: 0o755 });
-      expect(foreignShort(bin, bin, true)).toEqual(said);
-      writeFileSync(join(bin, `pi-hand.${extension}`), "ours", { mode: 0o755 });
-      expect(foreignShort(bin, bin, true)).toEqual([]);
-      writeFileSync(short, "another", { mode: 0o755 });
-      expect(foreignShort(bin, bin, true)).toEqual(said);
-      rmSync(short);
+    const copy = (bin: string, modules: string, extension: string) => {
+      const home = join(base, modules, "@kriswill/pi-hand");
+      const dir = join(base, bin);
+      mkdirSync(home, { recursive: true });
+      mkdirSync(dir, { recursive: true });
+      const short = join(dir, `ph.${extension}`);
+      for (const file of [short, join(dir, `pi-hand.${extension}`)]) {
+        writeFileSync(file, "the same", { mode: 0o755 });
+      }
+      const line = `The command ph does not start this pi-hand · ${JSON.stringify(short)}`;
+      return { home, dir, short, line };
+    };
+    const local = copy("a/node_modules/.bin", "a/node_modules", "cmd");
+    const other = copy("b/node_modules/.bin", "b/node_modules", "cmd");
+    const bun = copy("c/bin", "c/install/global/node_modules", "exe");
+    for (const active of [local, other, bun]) {
+      for (const { dir, line } of [local, other, bun]) {
+        expect(foreignShort(active.home, dir, true)).toEqual(
+          dir === active.dir ? [] : [line],
+        );
+      }
+    }
+    for (const { home, dir, short, line } of [local, bun]) {
+      writeFileSync(short, "another program");
+      expect(foreignShort(home, dir, true)).toEqual([line]);
     }
   } finally {
-    rmSync(bin, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true });
   }
 });
 

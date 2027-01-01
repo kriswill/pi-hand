@@ -363,7 +363,7 @@ test("npm's EEXIST explains a taken command, and only that", () => {
     String.raw`C:\npm\pi-hand.ps1`,
   ]) {
     expect(failed(`${code}npm error path ${path}\r\n`)).toBe(
-      "Reason: npm failed with EEXIST. Another program already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed. Remove that program, then run --update again.",
+      "Reason: npm failed with EEXIST. Something else already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed. Find out what it is, remove it if you do not need it, then run --update again.",
     );
   }
   for (const log of [

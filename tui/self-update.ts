@@ -137,7 +137,7 @@ export function failureReason(manager: string, error: unknown) {
     "an unknown error";
   const taken =
     reason === "EEXIST" && takenCommand.test(log)
-      ? " Another program already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed. Remove that program, then run --update again."
+      ? " Something else already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed. Find out what it is, remove it if you do not need it, then run --update again."
       : "";
   return `Reason: ${manager} failed with ${reason}.${taken}`;
 }

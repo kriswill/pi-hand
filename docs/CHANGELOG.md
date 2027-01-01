@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- New: `ph` is short for `pi-hand` after an install or update with npm or Bun. If another npm package already has a `ph` in the same folder, npm stops with `EEXIST` and your pi-hand stays as it was. An update from 0.7.1 or earlier then shows only that code: [what to do](CLIENT.md#the-short-name-ph). Updates from this release on explain it. `--doctor` shows a `ph` that is not this pi-hand, and `--help` now lists `--self-test`.
-- Fixed: if `bun add` fails during `pi-hand --update` after it has replaced the package, pi-hand repeats its setup, so that it still starts without Node.
+- New: `ph` is short for `pi-hand` after an install or update with npm or Bun. If something else already has the name `ph` in the same folder, npm stops with `EEXIST` and your pi-hand stays as it was. An update from 0.7.1 or earlier then shows only that code: [what to do](CLIENT.md#the-short-name-ph). Updates from this release on explain it. `--doctor` shows a `ph` that is not this pi-hand, and `--help` now lists `--self-test`.
+- Fixed: if `bun add` fails during `pi-hand --update` after it has replaced the package, pi-hand repeats its setup, so that it still starts without Node. This works for updates started from this release on. If an update from 0.7.1 or earlier fails like this, run `bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --setup`. [Details](CLIENT.md#the-short-name-ph)
 - Changed: `pi-hand --self-test` now shows a list with a line for each check, and goes on after a failure. A failed check says what is wrong and, where possible, what you can do. New checks cover the Pi version, Bash, the WebAssembly modules, your own settings file (read only, values are never shown), context editing, and the first screen of both clients. The exit code is 1 if a check failed; warnings leave it at 0. Scripts that looked for its last line should use the exit code. [Details](CLIENT.md#check-the-installation)
 
 ## 0.7.1

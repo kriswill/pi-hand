@@ -146,7 +146,7 @@ wait_for 'Type yes'
 tm send-keys yes Enter
 wait_for 'RESULT=1'
 screen=$(tm capture-pane -pJ)
-[[ -f install && $screen == *"Reason: npm failed with EEXIST. Another program already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed."* && $screen != *"$prefix/bin/ph"* ]] || { echo "$screen"; exit 1; }
+[[ -f install && $screen == *"Reason: npm failed with EEXIST. Something else already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed."* && $screen != *"$prefix/bin/ph"* ]] || { echo "$screen"; exit 1; }
 rm install
 echo 'Packed update: system-wide install explained, npm failure reduced to its code.'
 for stale in 1 ''; do
