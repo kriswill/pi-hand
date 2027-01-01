@@ -57,6 +57,7 @@ const table = {
   completions: "--completions",
   "completions bash": "--completions=bash",
   "completions zsh": "--completions=zsh",
+  "completions powershell": "--completions=powershell",
   "completions fish --no-wasm": "--completions=fish --no-wasm",
   version: "--version",
   "-v": "--version",

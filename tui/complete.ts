@@ -157,23 +157,36 @@ function hasSessions(
     typeof value.savedSessions === "function"
   );
 }
-/** One candidate in a line, in bash only the word. The others filter for themselves. */
+/** These do not compare the candidates with the word at the cursor. */
+const unfiltered = new Set(["bash", "powershell"]);
+/** One candidate in a line, in bash only the word. zsh and fish filter for themselves. */
 function line({ value, about }: Candidate, shell: string) {
   return shell === "bash" || !about ? value : `${value}\t${about}`;
 }
+/** The words as tui/powershell.ts sends them: a 1 for this form, then each one escaped, with
+ * spaces between them. Throws for any other form. */
+export function typedWords(sent = ""): Array<string> {
+  const [form, ...escaped] = sent.split(" ");
+  if (form !== "1" || !escaped.length) {
+    throw Error("Unknown form");
+  }
+  return escaped.map((word) => decodeURIComponent(word));
+}
 /** Answers the script. Whatever goes wrong, a prompt is no place to say it. */
-export async function complete([shell = "", ...typed]: ReadonlyArray<string>) {
+export async function complete([shell = "", ...args]: ReadonlyArray<string>) {
   try {
     if (!shells.includes(shell)) {
       return;
     }
+    const typed =
+      shell === "powershell" ? typedWords(process.env.PI_HAND_WORDS) : args;
     const found = candidates(typed);
     if (found === "files") {
       writeSync(1, ":files\n");
       return;
     }
     const all = found === "sessions" ? await sessions() : found;
-    const start = shell === "bash" ? (typed.at(-1) ?? "") : "";
+    const start = unfiltered.has(shell) ? (typed.at(-1) ?? "") : "";
     const lines = all
       .filter(({ value }) => value.startsWith(start))
       .map((candidate) => `${line(candidate, shell)}\n`);

@@ -3,14 +3,17 @@
 import {
   accessSync,
   constants,
+  existsSync,
   readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
+import { root } from "./layout.ts";
+import { powershell } from "./powershell.ts";
 import { typed } from "./words.ts";
 
-// All three run only a program with an absolute path. A relative one, such as ./pi-hand or
+// All of them run only a program with an absolute path. A relative one, such as ./pi-hand or
 // a relative folder in PATH, can belong to the project that the user is in.
 // Bun would keep a cache of what it loads: Tab writes nothing.
 const quiet = "BUN_RUNTIME_TRANSPILER_CACHE_PATH=0";
@@ -138,12 +141,25 @@ function foreign(path: string) {
   }
   return false;
 }
+/** How a PowerShell profile calls this pi-hand. Without .cmd: cmd.exe looks for node in the
+ * current folder first, which can be a project. An installed ZIP is not on PATH. PowerShell
+ * takes curly quotes for straight ones. */
+const inProfile = () =>
+  existsSync(join(root, "windows/node.txt"))
+    ? `& '${join(root, "pi-hand.ps1").replaceAll(/['\u2018-\u201b]/gu, "$&$&")}'`
+    : "pi-hand";
 const guide = (short: boolean, called: string) =>
   `Tab completion: add the line for your shell to its settings, then open a new one.
 
   bash   ~/.bashrc                   eval "$(${called} completions bash)"
   zsh    ~/.zshrc                    eval "$(${called} completions zsh)"
   fish   ~/.config/fish/config.fish  ${called} completions fish | source
+
+  PowerShell on Windows: notepad $PROFILE
+  ${inProfile()} completions powershell | Out-String | Invoke-Expression
+
+If Windows does not run scripts, $PROFILE does nothing. This allows your own:
+  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 In zsh, completion itself must be on: autoload -Uz compinit && compinit
 It works for pi-hand${short ? ", and for ph if that is not an alias, a function or a\ncompletion of your own" : ""}.
@@ -160,6 +176,7 @@ export function completions(
     ["bash", bash],
     ["zsh", zsh],
     ["fish", fish],
+    ["powershell", () => powershell],
   ]);
   return (
     scripts.get(option.split("=")[1] ?? "")?.(short) ?? guide(short, called)

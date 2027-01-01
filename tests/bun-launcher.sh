@@ -110,12 +110,13 @@ printf '{"type":"session","id":"%s","cwd":"%s"}\n{"type":"message"}\n{"type":"se
 for path in "$only_bun" "$only_node"; do
   [[ $(start "$path" ph --complete bash wasm re) == resume ]] || fail 'Tab: a command'
   [[ $(start "$path" PI_CODING_AGENT_DIR="$work/agent" ph --complete zsh resume '') == "f1234567"$'\t''Saved title · '* ]] || fail 'Tab: a session'
+  [[ $(start "$path" PI_CODING_AGENT_DIR="$work/agent" PI_HAND_WORDS='1 resume ' ph --complete powershell) == "f1234567"$'\t''Saved title · '* ]] || fail 'Tab: a session in PowerShell'
   mv "$pkg/node_modules" "$pkg/hidden"
   [[ $(start "$path" ph --complete bash wasm re) == resume ]] || fail 'Tab without Pi'
   [[ -z $(start "$path" ph --complete bash resume '' 2>&1) ]] || fail 'Tab: no sessions without Pi'
   mv "$pkg/hidden" "$pkg/node_modules"
-  for shell_name in bash zsh fish; do
-    [[ $(start "$path" ph completions "$shell_name") == *"--complete $shell_name "* ]] || fail "completions $shell_name"
+  for shell_name in bash zsh fish powershell; do
+    [[ $(start "$path" ph completions "$shell_name") == *"--complete $shell_name"* ]] || fail "completions $shell_name"
   done
 done
 # Node knows the typed name. Bun knows it only from the shell, and env says nothing.
