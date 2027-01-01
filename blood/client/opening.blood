@@ -124,12 +124,16 @@ pub fn frame_drawn(mut a: App) -> bool {
 }
 
 /// After every change, for `pi-hand resume` and `pi-hand login`: does the same as /resume or
-/// /login, once, as soon as the keyboard could. A question comes first.
+/// /login, once, as soon as the keyboard could. A question comes first. What the user has
+/// already begun to type stays: the list would take it for its filter.
 pub fn open_first(mut a: App, next: tui.Action) -> tui.Action {
     if next == .Quit || a.opens.is_empty() || !a.greeted || a.ended.is_some() || a.moving || a.chat.asked.is_some() || !a.chat.unsettled().is_empty() { return next }
-    if std.mem.take(mut a.opens) == "login" { sign_in(mut a) } else if can_leave(mut a) { browse(mut a) }
+    let what = std.mem.take(mut a.opens)
+    if prompt_used(a) { tell(mut a, "The prompt is in use, so nothing opened. Type /$what when you are done.") } else if what == "login" { sign_in(mut a) } else if can_leave(mut a) { browse(mut a) }
     .Redraw
 }
+
+fn prompt_used(a: App) -> bool { !a.editor.is_empty() || !a.chat.staged.is_empty() || a.pasting.is_some() || a.loading != 0 || a.offered.is_some() }
 
 /// The session can be opened again: it is known, and has something in it.
 fn to_resume(a: App) -> Option<(str, str)> {

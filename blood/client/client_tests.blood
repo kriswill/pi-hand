@@ -248,6 +248,37 @@ test "the list or the sign-in opens by itself once, after a question" {
     }
 }
 
+test "nothing opens over what the user has begun to type, paste or attach" {
+    for what in ["resume", "login"] {
+        for begun in ["text", "picture", "reading", "paste"] {
+            let a = App.new("/work", "/home", false, "")
+            a.opens = what.clone()
+            a.chat.start()
+            match begun {
+                "text" => keys(mut a, "half a prompt")
+                "picture" => a.chat.staged.push(chat.Staged.new("AAAA", "image/png", "a.png"))
+                "reading" => a.loading = 1
+                _ => { let _ = take_piece(mut a, b"half", false) }
+            }
+            assert open_first(mut a, .None) == .None
+            reply(mut a, "hand-1", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"model\":{\"id\":\"m\",\"provider\":\"p\"}}")?
+            reply(mut a, "hand-2", "get_messages", "{\"messages\":[]}")?
+            reply(mut a, "hand-3", "get_commands", "{\"commands\":[]}")?
+            a.chat.outbox.clear()
+            assert open_first(mut a, .None) == .Redraw && a.asks.is_empty() && !a.menu.choosing()
+            assert a.chat.entries[a.chat.entries.len() - 1] is .Note { text, .. } && text == "The prompt is in use, so nothing opened. Type /$what when you are done."
+            assert a.editor.text() == (if begun == "text" { "half a prompt" } else { "" })
+            assert a.chat.staged.len() == (if begun == "picture" { 1 } else { 0 }) && a.pasting.is_some() == (begun == "paste")
+            // Not later either.
+            set_prompt(mut a, "")
+            a.chat.staged.clear()
+            a.pasting = .None
+            a.loading = 0
+            assert open_first(mut a, .None) == .None && !a.menu.choosing() && a.chat.outbox.is_empty()
+        }
+    }
+}
+
 test "a list that was closed does not come back when it has loaded" {
     let a = ready()?
     keys(mut a, "/resume")

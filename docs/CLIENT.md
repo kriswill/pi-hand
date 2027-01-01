@@ -232,24 +232,24 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 
 | Command | The same as |
 | --- | --- |
-| `continue`, `-c` | `--continue`: go on with the latest session |
-| `resume ID`, `-r ID` | `--resume ID`: open a saved session |
-| `resume`, `-r` | a new session that opens the list of `/resume` |
+| `continue`, `c`, `-c` | `--continue`: go on with the latest session |
+| `resume ID`, `r ID`, `-r ID` | `--resume ID`: open a saved session |
+| `resume`, `r`, `-r` | a new session that opens the list of `/resume` |
 | `login` | a new session that opens `/login` |
-| `wasm` | `--wasm`: the next client. `continue`, `resume`, `login`, `demo` or options can follow: `wasm resume ID` |
+| `wasm`, `w` | `--wasm`: the next client. `continue`, `resume`, `login`, `demo` or options can follow: `wasm resume ID`, or `w r ID` |
 | `demo`, `doctor`, `self-test`, `update`, `setup` | the option with that name |
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
 | `help`, `-h`, `--help` | the short page |
 | `help flags` | the list of all options, which `--help` printed before |
 
-`resume` without an ID and `login` open their list once, as soon as the client takes commands. A question that comes first, such as whether to trust the folder, waits for your answer. Esc closes the list and leaves you in the new, empty session.
+`resume` without an ID and `login` open their list once, as soon as the client takes commands. A question that comes first, such as whether to trust the folder, waits for your answer. Esc closes the list and leaves you in the new, empty session. If you have already begun to type, paste or attach something, nothing opens, and a line says what to type later. Both start a new session, so they refuse `--continue`, `--session` and `--resume`, and `resume` also `--no-session`.
 
-Options change one launch. They follow the command: `pi-hand resume ID --model X`, `pi-hand config --config PATH`. All options of earlier releases work as before, alone and together. `bun start` and the `pi-hand` script of a checkout take the same commands.
+Options change one launch. They follow the command: `pi-hand resume ID --model X`, `pi-hand config --config PATH`. A line that starts with an option means what it did in earlier releases. `bun start` and the `pi-hand` script of a checkout take the same commands.
 
-A mistake prints a line or two on the error output, ends with exit code 1 and starts nothing. A typo gets a suggestion: `Unknown command: updtae. Did you mean "update"?`
+A mistake prints a line or two on the error output, ends with exit code 1 and starts nothing. A typo gets a suggestion: `Unknown command: updtae. Did you mean "update"?` An install from source (`install.sh`) has no `self-test`.
 
-In a terminal the help has colors: commands in your [highlight](#theme-and-highlight), adjusted to be readable. Without a terminal, or with `NO_COLOR`, it is the same text without them.
+In a terminal the help has colors: commands in your [highlight](#theme-and-highlight), which is darkened for a light terminal only if your saved theme is light, or if it follows the system and the terminal sets `COLORFGBG` to a light background. Without a terminal, or with `NO_COLOR`, it is the same text without them.
 
 ## Start and stop
 

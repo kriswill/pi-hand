@@ -1,6 +1,6 @@
 // What `ph help` prints, in both of its forms and with the user's own highlight.
 import { expect, test } from "bun:test";
-import { symlinkSync } from "node:fs";
+import { chmodSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { flags, page } from "../tui/help.ts";
@@ -8,11 +8,14 @@ import { usage } from "../tui/options.ts";
 import { commands } from "../tui/words.ts";
 import { tree } from "./config-fixture.ts";
 
-test("the page names every command and fits in 80 columns, with either name", () => {
+test("both pages name every command or option and fit in 80 columns, with either name", () => {
   for (const called of ["ph", "pi-hand"]) {
     const text = page(called, false);
     const lines = text.split("\n");
     expect(Math.max(...lines.map(visibleWidth))).toBeLessThanOrEqual(80);
+    expect(text).toContain(
+      `  c, r and w are short for continue, resume and wasm: ${called} w r ID\n`,
+    );
     for (const { name, about } of commands) {
       expect(
         lines.filter(
@@ -25,6 +28,11 @@ test("the page names every command and fits in 80 columns, with either name", ()
   expect(page("ph", false)).toContain(
     "  ph wasm [COMMAND]    Use the next client, for example: ph wasm resume ID\n",
   );
+  const widths = flags(false).split("\n").map(visibleWidth);
+  expect(Math.max(...widths)).toBeLessThanOrEqual(80);
+  expect(page("ph", false)).toContain(
+    "  ph help flags        List the options\n",
+  );
   expect(flags(false)).toBe(
     `${usage}\nType / for commands, /help for controls or ? for shortcuts.`,
   );
@@ -32,6 +40,46 @@ test("the page names every command and fits in 80 columns, with either name", ()
 
 const root = resolve(import.meta.dir, "..");
 const tangerine = "\u001b[38;2;255;149;0m";
+test.skipIf(process.platform === "win32")(
+  "an install from source has no self-test and does not offer one",
+  async () => {
+    const t = tree();
+    try {
+      // What install.sh copies.
+      const app = t.dir("app");
+      const copied = Bun.spawnSync(
+        [process.execPath, "scripts/runtime.mjs", "source", app],
+        { cwd: root },
+      );
+      expect(copied.exitCode).toBe(0);
+      chmodSync(join(app, "pi-hand"), 0o755);
+      symlinkSync(join(root, "node_modules"), join(app, "node_modules"));
+      symlinkSync(join(app, "pi-hand"), t.at("ph"));
+      for (const args of [
+        ["help"],
+        ["help", "flags"],
+        ["--self-test", "--help"],
+      ]) {
+        const { code, text } = await run(t, args, { terminal: false });
+        expect([args, code]).toEqual([args, 0]);
+        expect(text).toContain("doctor");
+        expect(text).not.toContain("self-test");
+      }
+      const none = "self-test is not part of this install. Try ph doctor.\n";
+      for (const typed of ["self-test", "--self-test"]) {
+        expect(await run(t, [typed], { terminal: false })).toEqual({
+          code: 1,
+          text: none,
+        });
+      }
+      const near = await run(t, ["selftest"], { terminal: false });
+      expect(near.text).toBe("Unknown command: selftest. See ph help.\n");
+    } finally {
+      t.remove();
+    }
+  },
+  30_000,
+);
 /** The real launcher, called ph. */
 async function run(
   t: ReturnType<typeof tree>,

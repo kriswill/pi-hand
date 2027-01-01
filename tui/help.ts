@@ -5,7 +5,7 @@ import { monochrome } from "./activity.ts";
 import { usage } from "./options.ts";
 import { systemMode, themePreference } from "./theme.ts";
 import { paint, setPalette } from "./view-style.ts";
-import { commands, typed } from "./words.ts";
+import { offered, typed } from "./words.ts";
 import type { Command, Mistake } from "./words.ts";
 
 const plain = (text: string) => text;
@@ -65,11 +65,21 @@ function row(
     ? `${line},\n${" ".repeat(column)}${sample}`
     : `${line}, ${sample}`;
 }
+/** The commands that one letter stands for, in a line. */
+function letters(called: string, { name: ink, value }: Inks) {
+  const short = offered.filter(({ letter }) => letter);
+  const list = (words: Array<string | undefined>) =>
+    words
+      .map((word = "") => ink(word))
+      .join(", ")
+      .replace(/, (?=[^,]*$)/u, " and ");
+  return `  ${list(short.map(({ letter }) => letter))} are short for ${list(short.map(({ name }) => name))}: ${ink(`${called} w r`)} ${value("ID")}`;
+}
 /** The short page, with the name that the user typed. */
 export function page(called: string, color: boolean) {
   const ink = inks(color);
   const rows = (care: boolean) =>
-    commands
+    offered
       .filter((command) => !!command.care === care)
       .map((command) => row(command, called, ink));
   return [
@@ -77,6 +87,7 @@ export function page(called: string, color: boolean) {
     "",
     row({ name: "", about: "Start a new session in this folder" }, called, ink),
     ...rows(false),
+    letters(called, ink),
     "",
     ...rows(true),
     "",

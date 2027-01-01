@@ -1,12 +1,16 @@
 // The first word after ph or pi-hand says what to do. This turns it into the option that
 // does it, before anything else looks at the arguments: what comes out goes in again
 // unchanged. bin/pi-hand.mjs needs it before Pi loads, so nothing of Pi is imported here.
-import { posix } from "node:path";
+import { existsSync } from "node:fs";
+import { join, posix } from "node:path";
+import { root } from "./layout.ts";
 
 export type Command = {
   name: string;
   /** Another way to type it. */
   short?: string;
+  /** One letter for it. */
+  letter?: string;
   /** What can follow it, for the help. */
   takes?: string;
   about: string;
@@ -26,6 +30,7 @@ export const commands: ReadonlyArray<Command> = [
   {
     name: "continue",
     short: "-c",
+    letter: "c",
     about: "Go on with the latest session",
     to: ["--continue"],
     options: true,
@@ -34,6 +39,7 @@ export const commands: ReadonlyArray<Command> = [
   {
     name: "resume",
     short: "-r",
+    letter: "r",
     takes: "[ID]",
     about: "Open a saved session; without an ID, pick from a list",
     to: ["--open=resume"],
@@ -42,6 +48,7 @@ export const commands: ReadonlyArray<Command> = [
   },
   {
     name: "wasm",
+    letter: "w",
     takes: "[COMMAND]",
     about: "Use the next client",
     example: "wasm resume ID",
@@ -103,16 +110,19 @@ export const commands: ReadonlyArray<Command> = [
     name: "help",
     short: "-h",
     takes: "flags",
-    about: "Show every option",
+    about: "List the options",
     to: ["--help"],
     care: true,
   },
 ];
-/** The word that may follow a command and belongs to it. */
-const second = new Map([
-  ["config", "show"],
-  ["help", "flags"],
-]);
+/** An install from source has no self-test. */
+export const testsItself = ["ts", "mjs"].some((type) =>
+  existsSync(join(root, `tests/native-rpc.${type}`)),
+);
+/** The commands that this install has. */
+export const offered = commands.filter(
+  ({ name }) => testsItself || name !== "self-test",
+);
 
 /** Every option, and whether a value follows it. tests/words.test.ts compares them with
  * those that the clients take. */
@@ -160,6 +170,15 @@ export const known = new Map<string, boolean>([
   ].map((name) => [name, false] as const),
 ]);
 const client = new Set(["--wasm", "--no-wasm"]);
+/** Nothing but the choice of a client can stand beside these. */
+const alone = new Set([
+  "--demo",
+  "--doctor",
+  "--self-test",
+  "--setup",
+  "--update",
+  "--version",
+]);
 
 /** What is wrong, and the part of it that is a command to type instead. */
 export class Mistake extends Error {
@@ -186,7 +205,10 @@ export function shown(typed: string) {
 }
 
 const find = (word = "") =>
-  commands.find(({ name, short = name }) => word === name || word === short);
+  commands.find(
+    ({ name, short = name, letter = name }) =>
+      word === name || word === short || word === letter,
+  );
 /** How many letters to add, drop, change or swap with their neighbor. */
 function distance(a: string, b: string) {
   const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
@@ -217,12 +239,17 @@ const meant = new Map([
 ]);
 function guess(typed: string) {
   const word = typed.slice(0, 40).toLowerCase();
-  const near = commands
+  const near = offered
     .map(({ name }) => ({ name, far: distance(word, name) }))
     .toSorted((a, b) => a.far - b.far)[0];
   // In a short word, two other letters make another word.
   const most = word.length > 4 ? 2 : 1;
-  return meant.get(word) ?? (near && near.far <= most ? near.name : undefined);
+  const other = meant.get(word);
+  return offered.some(({ name }) => name === other)
+    ? other
+    : near && near.far <= most
+      ? near.name
+      : undefined;
 }
 function unknown(word: string, called: string) {
   const near = guess(word);
@@ -238,65 +265,101 @@ function unknown(word: string, called: string) {
 }
 
 type Place = { called: string; after?: string };
-/** A word where only options can be. */
-function stray(word: string, { called, after }: Place) {
-  const command = after === undefined ? find(word) : undefined;
-  if (command) {
-    const first = `${called} ${command.name}`;
-    return new Mistake(`A command comes first: ${first}`, first);
+/** What to say about a word or an option that has no place there. */
+function refusal(arg: string, { called, after }: Place) {
+  const see = `${called} help`;
+  const command = find(arg);
+  if (command && (after === undefined || (after === "wasm" && command.wasm))) {
+    const first = [called, after, command.name, "…"].filter(Boolean).join(" ");
+    return new Mistake(
+      `Put the command first, then its options: ${first}`,
+      first,
+    );
+  }
+  if (alone.has(arg)) {
+    return new Mistake(`Use ${arg} alone. See ${see}.`, see);
+  }
+  if (arg.startsWith("-")) {
+    const all = `${see} flags`;
+    return new Mistake(`Unsupported option: ${shown(arg)}\nSee ${all}.`, all);
   }
   return new Mistake(
-    `Unexpected word${after === undefined ? "" : ` after ${after}`}: ${shown(word)}. See ${called} help.`,
-    `${called} help`,
+    `Unexpected word${after === undefined ? "" : ` after ${after}`}: ${shown(arg)}. See ${see}.`,
+    see,
   );
 }
-/** `--config PATH config show` has always worked. */
-const shows = (argv: ReadonlyArray<string>, at: number) =>
-  argv[at] === "config" &&
-  argv[at + 1] === "show" &&
-  argv
-    .slice(0, at)
-    .every(
-      (arg, i) =>
-        client.has(arg) ||
-        arg.startsWith("--config") ||
-        argv[i - 1] === "--config",
-    );
-/** Looks at options, and answers them as they are. */
-function options(argv: ReadonlyArray<string>, place: Place) {
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i] ?? "";
-    if (arg === "-h") {
-      return ["--help"];
+/** What is left without the choice of a client and of a settings file. Both can be anywhere,
+ * even in front of another option's value: src/config/launch.ts takes them out first, too.
+ * Undefined if it refuses what is said about the file. */
+function bare(argv: ReadonlyArray<string>) {
+  const rest: Array<string> = [];
+  let chosen = false;
+  const input = argv.filter((arg) => !client.has(arg)).values();
+  for (const arg of input) {
+    if (arg !== "--config" && !arg.startsWith("--config=")) {
+      rest.push(arg);
+      continue;
     }
-    if (known.get(arg)) {
-      i++;
-    } else if (shows(argv, i)) {
-      i++;
-    } else if (!arg.startsWith("-") || find(arg)) {
-      throw stray(arg, place);
-    } else if (!known.has(arg) && !/^--(?:config|hand-settings)=/u.test(arg)) {
-      const all = `${place.called} help flags`;
-      throw new Mistake(`Unsupported option: ${shown(arg)}\nSee ${all}.`, all);
+    const value = arg === "--config" ? input.next().value : "";
+    if (chosen || value === undefined || value.startsWith("-")) {
+      return undefined;
     }
+    chosen = true;
+  }
+  return rest;
+}
+/** Goes through options as tui/launch.ts does, up to the first that it does not know. What
+ * else is wrong, such as a missing value, it says itself. */
+function read(rest: ReadonlyArray<string>) {
+  const options: Array<string> = [];
+  const input = rest.values();
+  for (const arg of input) {
+    const valued = known.get(arg);
+    if (valued === undefined || alone.has(arg)) {
+      return { options, refused: arg };
+    }
+    options.push(arg);
+    const value = valued ? input.next().value : "";
+    if (value?.startsWith("-") && arg !== "--resume") {
+      break;
+    }
+  }
+  return { options };
+}
+const single = ([first = "", ...more]: ReadonlyArray<string>) =>
+  !more.length && first !== "--self-test" && alone.has(first);
+const shows = (rest: ReadonlyArray<string>) =>
+  rest.length === 2 && rest[0] === "config" && rest[1] === "show";
+/** A line that starts with an option. It goes on as it is, unless nobody would take it. */
+function plain(argv: ReadonlyArray<string>, called: string) {
+  const rest = bare(argv);
+  if (!rest || rest.includes("--help") || single(rest) || shows(rest)) {
+    return [...argv];
+  }
+  if (rest.length === 1 && rest[0] === "-v") {
+    return ["--version"];
+  }
+  const { refused } = read(rest);
+  if (refused === "-h") {
+    return ["--help"];
+  }
+  if (refused !== undefined) {
+    throw refusal(refused, { called });
   }
   return [...argv];
 }
-/** What follows a command that takes no options. Which client does not matter to it. */
-function nothing(argv: ReadonlyArray<string>, place: Place) {
-  const more = options(argv, place);
-  const extra = more.find((arg) => !client.has(arg) && arg !== "--help");
-  if (extra !== undefined) {
-    throw new Mistake(
-      `${place.after ?? ""} takes no options: ${shown(extra)}. See ${place.called} help.`,
-      `${place.called} help`,
-    );
-  }
-  return more;
-}
+
 type Ask = { rest: ReadonlyArray<string>; called: string };
 const isWord = (arg: string | undefined) =>
   arg !== undefined && !arg.startsWith("-");
+/** The options in what follows a command. */
+function following(rest: ReadonlyArray<string>, place: Place) {
+  const { options, refused } = read(bare(rest) ?? []);
+  if (refused !== undefined && refused !== "-h") {
+    throw refusal(refused, place);
+  }
+  return { options, help: refused === "-h" };
+}
 /** `wasm` and another command. */
 function preview({ rest, called }: Ask) {
   const [next = "", ...more] = rest;
@@ -304,59 +367,131 @@ function preview({ rest, called }: Ask) {
   if (!inner) {
     throw unknown(next, called);
   }
-  if (!inner.wasm && isWord(next)) {
-    throw stray(next, { called, after: "wasm" });
+  if (!inner.wasm) {
+    throw refusal(next, { called, after: "wasm" });
   }
   return ["--wasm", ...expand(inner, { rest: more, called })];
 }
-/** A command with its second word, such as `config show`. */
+/** `config show` and `help flags`, which have always been more than a word. */
 function longer({ name, to }: Command, { rest, called }: Ask) {
-  const [next = "", ...more] = rest;
-  const own = options(more, { called, after: `${name} ${next}` });
-  return name === "help" ? [...to, next] : [...to, ...own];
+  const own = bare(rest) ?? [];
+  const word = name === "help" ? "flags" : "show";
+  const both = own[0] === word;
+  const after = both ? `${name} ${word}` : name;
+  const { options, help } = following(both ? own.slice(1) : own, {
+    called,
+    after,
+  });
+  if (help) {
+    return ["--help"];
+  }
+  if (name === "help") {
+    if (options[0]) {
+      throw spare(name, options[0], called);
+    }
+    return both ? [...to, word] : [...to];
+  }
+  return both ? [name, ...rest] : [...to, ...rest];
+}
+const spare = (name: string, option: string, called: string) =>
+  new Mistake(
+    `${name} takes no options: ${option}. See ${called} help.`,
+    `${called} help`,
+  );
+/** What opens a list does so in a new session, and a list of sessions needs saved ones. */
+function clash(name: string, options: ReadonlyArray<string>, called: string) {
+  const see = `${called} help`;
+  const old = options.find((option) =>
+    ["--continue", "--session", "--resume"].includes(option),
+  );
+  if (old) {
+    const what = name === "resume" ? "resume without an ID" : name;
+    throw new Mistake(
+      `${what} starts a new session. Leave out ${old}. See ${see}.`,
+      see,
+    );
+  }
+  if (name === "resume" && options.includes("--no-session")) {
+    throw new Mistake(
+      `resume needs saved sessions. Leave out --no-session. See ${see}.`,
+      see,
+    );
+  }
 }
 function expand(command: Command, ask: Ask): Array<string> {
-  const { name, to } = command;
-  const { rest, called } = ask;
-  const place = { called, after: name };
-  const [next, ...more] = rest;
+  const { name } = command;
+  const [next, ...more] = ask.rest;
   if (name === "wasm" && (isWord(next) || find(next))) {
     return preview(ask);
   }
-  if (name === "resume" && next !== undefined && isWord(next)) {
-    return ["--resume", next, ...options(more, place)];
-  }
-  if (next !== undefined && next === second.get(name)) {
+  if (name === "config" || name === "help") {
     return longer(command, ask);
   }
-  const own = command.options ? options(rest, place) : nothing(rest, place);
-  return [...to, ...own];
+  if (name === "resume" && next !== undefined && isWord(next)) {
+    const { help } = following(more, { called: ask.called, after: name });
+    return help ? ["--help"] : ["--resume", next, ...more];
+  }
+  return simple(command, ask);
 }
+/** A command that only options can follow. */
+function simple(command: Command, { rest, called }: Ask) {
+  const { name, to } = command;
+  const { options, help } = following(rest, { called, after: name });
+  if (help) {
+    return ["--help"];
+  }
+  if (!command.options && options[0]) {
+    throw spare(name, options[0], called);
+  }
+  if (to[0]?.startsWith("--open=")) {
+    clash(name, options, called);
+  }
+  return [...to, ...rest];
+}
+const noTest = (called: string) =>
+  new Mistake(
+    `self-test is not part of this install. Try ${called} doctor.`,
+    `${called} doctor`,
+  );
 
 /** Today's options for what the user typed. Throws a `Mistake`. */
 export function words(
   argv: ReadonlyArray<string>,
   called: string = typed,
 ): Array<string> {
-  // They win over anything else.
-  const help = argv.indexOf("--help");
-  if (help >= 0) {
-    return argv[help + 1] === "flags" ? ["--help", "flags"] : ["--help"];
-  }
   const [first, ...rest] = argv;
-  // It has never looked at what follows.
+  const help = argv.includes("--help");
+  const command = find(first);
+  if (!help && !testsItself && /^(?:--)?self-test$/u.test(first ?? "")) {
+    throw noTest(called);
+  }
+  // The self-test has never looked at what follows.
   if (first === undefined || first === "--self-test") {
     return [...argv];
   }
-  const command = find(first);
-  if (!command && !first.startsWith("-")) {
+  if (!command && first.startsWith("-")) {
+    return plain(argv, called);
+  }
+  // It wins over anything else.
+  if (help) {
+    return ["--help"];
+  }
+  if (!command) {
     throw unknown(first, called);
   }
-  const all = command
-    ? expand(command, { rest, called })
-    : options(argv, { called });
-  // -h can be anywhere, too.
-  return all.includes("--help") && !all.includes("flags") ? ["--help"] : all;
+  return settled(expand(command, { rest, called }), called);
+}
+function settled(all: Array<string>, called: string) {
+  if (all.includes("--help")) {
+    return all.includes("flags") ? ["--help", "flags"] : ["--help"];
+  }
+  if (all.includes("--wasm") && all.includes("--no-wasm")) {
+    throw new Mistake(
+      `Use only one of --wasm and --no-wasm. See ${called} help.`,
+      `${called} help`,
+    );
+  }
+  return all;
 }
 /** The same in place, for a program that starts another part of pi-hand. A mistake stays
  * as it is: tui/main.ts finds it again, and says it in the user's colors. */

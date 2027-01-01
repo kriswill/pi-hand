@@ -141,6 +141,7 @@ async function start(
   try {
     await mountPreview(client);
     ui.start();
+    app.actions.watchPaste();
     ui.watchTheme(() => !session.closing);
     sync.refresh(true);
     if (packaged && !update.disabled) {

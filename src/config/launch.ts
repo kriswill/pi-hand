@@ -28,7 +28,8 @@ export function clientFlag(argv: ReadonlyArray<string>) {
   }
   return wasm || today ? wasm : undefined;
 }
-function options(argv: ReadonlyArray<string>) {
+/** Takes `--config` out, wherever it is. tui/words.ts does the same before Pi loads. */
+export function options(argv: ReadonlyArray<string>) {
   const rest: Array<string> = [];
   let config: string | undefined;
   const input = argv.values();

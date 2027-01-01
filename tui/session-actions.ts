@@ -1,4 +1,5 @@
 import { exclusive, interruption } from "./interruption.ts";
+import { openPaste } from "./paste.ts";
 import type { Client } from "./client.ts";
 import { discoverProviders } from "./login.ts";
 import type { Provider } from "./login.ts";
@@ -20,9 +21,27 @@ export class SessionActions {
   }
   readonly forks: Forks;
   login?: Provider;
+  private pasting?: ReturnType<typeof openPaste>;
 
+  /** Pi's input shows a paste only when its end is there. */
+  watchPaste(input?: Parameters<typeof openPaste>[0]) {
+    if (this.client.config.open) {
+      this.pasting = openPaste(input);
+    }
+  }
+  private promptUsed() {
+    const { pictures, paste, readingClipboard } = this.drafts;
+    return !!(
+      this.client.editor.getText() ||
+      pictures.count ||
+      paste.active ||
+      readingClipboard ||
+      this.pasting?.active
+    );
+  }
   /** For `pi-hand resume` and `pi-hand login`: does the same as /resume or /login, once,
-   * as soon as the keyboard could. A question comes first. */
+   * as soon as the keyboard could. A question comes first. What the user has already begun
+   * to type stays: the list would take it for its filter. */
   openFirst() {
     const { config, dialog } = this.client;
     const { open } = config;
@@ -31,6 +50,13 @@ export class SessionActions {
     }
     // Not again after signing in or in another session.
     config.open = undefined;
+    const used = this.promptUsed();
+    this.pasting?.stop();
+    if (used) {
+      return this.client.chat.note(
+        `The prompt is in use, so nothing opened. Type /${open} when you are done.`,
+      );
+    }
     if (open === "resume") {
       void this.browse();
     } else {
