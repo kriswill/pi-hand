@@ -214,7 +214,7 @@ try {
   step("client died");
   terminal.leave();
   assert.equal(await terminal.exit(8000), 0);
-  assert.match(screen(), /bun start --wasm --resume [0-9a-f]{8}/u);
+  assert.match(screen(), /bun start wasm resume [0-9a-f]{8}/u);
   assert.deepEqual(
     readdirSync(temporary).filter((name) => name.startsWith("pi-hand-wasm-")),
     [],

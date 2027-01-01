@@ -11,11 +11,13 @@
 import { fileURLToPath } from "node:url";
 import { existsSync, realpathSync } from "node:fs";
 import { bunPrefix, bunBinary } from "../tui/bun-prefix.mjs";
+import { settleWords, typed } from "../tui/words.mjs";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 
 const waitForFrontend = () => {};
+settleWords();
 const file = import.meta.filename;
 const prefix = bunPrefix(file);
 const globalBun =
@@ -36,7 +38,8 @@ if (binary) {
     ...process.argv.slice(2),
   ];
   if (!win && process.execve) {
-    process.execve(bun, [bun, ...args], process.env);
+    const env = { ...process.env, PI_HAND_TYPED: typed };
+    process.execve(bun, [bun, ...args], env);
   }
   // A Windows console interrupt can reach both processes. Only the
   // interactive frontend should act on it; keep waiting for its exit code.
@@ -62,7 +65,8 @@ if (binary) {
     }
     process.exit();
   }
-  const child = spawnSync(bun, args, { stdio: "inherit" });
+  const env = { ...process.env, PI_HAND_TYPED: typed };
+  const child = spawnSync(bun, args, { stdio: "inherit", env });
   if (child.error) {
     throw child.error;
   }

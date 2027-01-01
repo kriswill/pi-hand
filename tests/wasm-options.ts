@@ -35,7 +35,17 @@ const values = [
   "sizeaware",
   "12345678",
 ];
-const odd = [pinFlag, "--help", "x", "", "--model=m", "--hand"];
+const odd = [
+  pinFlag,
+  "--open=resume",
+  "--open=login",
+  "--open=x",
+  "--help",
+  "x",
+  "",
+  "--model=m",
+  "--hand",
+];
 const paths = [
   "/a/b.toml",
   "/a/it's.toml",
@@ -83,6 +93,13 @@ function parsed(args: Array<string>) {
     return error instanceof Error ? (error.message.split("\n")[0] ?? "") : "";
   }
 }
+const told = (l: ReturnType<typeof parseLaunch>) => [
+  String(l.telemetry),
+  String(l.workspace),
+  l.short ?? "none",
+  l.open ?? "",
+  ...l.args,
+];
 function flags(
   args: Array<string>,
   telemetry: boolean | undefined,
@@ -104,13 +121,8 @@ export function optionCases(
       same({ ask: "launch", args }, ["refused", l]);
       continue;
     }
-    const { telemetry, workspace } = l;
-    same({ ask: "launch", args }, [
-      String(telemetry),
-      String(workspace),
-      l.short ?? "none",
-      ...l.args,
-    ]);
+    const { telemetry } = l;
+    same({ ask: "launch", args }, told(l));
     const windows = !random(2);
     const settings = random(3)
       ? JSON.stringify({ explicit: pick(paths), via: "--config" })

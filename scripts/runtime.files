@@ -132,6 +132,7 @@ tui/follow-up.ts
 tui/forks.ts
 tui/hand.wasm
 tui/held-keys.ts
+tui/help.ts
 tui/highlight.ts
 tui/history-dialog.ts
 tui/history-plot.ts
@@ -230,6 +231,7 @@ tui/wasm-terminal.ts
 tui/wasm-tmux.ts
 tui/wasm-updates.ts
 tui/wasm-work.ts
+tui/words.ts
 wasm/client.wasm
 wasm/pictures.wasm
 wasm/sessions.wasm

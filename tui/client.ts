@@ -86,6 +86,8 @@ class Session {
   awaitingHistory = false;
   commandPending = false;
   closing = false;
+  /** After each event of Pi and each answered question. */
+  settled?: () => void;
   usage: number | null = null;
   skills = 0;
   readonly profile: Profile = {};
@@ -143,6 +145,7 @@ function createClient(
       ui.setFocus(editor);
       clock(run.working && !session.closing);
       status(run.working ? "working" : "idle");
+      session.settled?.();
       redraw();
     },
     { ...dialogExtras(session), tell: (text) => chat.note(text) },

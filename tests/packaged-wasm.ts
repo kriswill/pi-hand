@@ -54,7 +54,7 @@ async function session(command: Array<string>) {
   const { dir } = project();
   const start = (...args: Array<string>) =>
     nativeTerminal(
-      [...command, "--wasm", ...model, ...args],
+      [...command, "wasm", ...args, ...model],
       dir,
       { ...env, SSH_TTY: "/dev/pts/0" },
       size,
@@ -79,12 +79,12 @@ async function session(command: Array<string>) {
     await enter(terminal, "/quit");
     assert.equal(await exit(8000), 0);
     resume =
-      /(?:pi-hand(?:\.mjs|\.ps1)?'?) --wasm --resume ([0-9a-f]+)/u.exec(
+      /(?:pi-hand(?:\.mjs|\.ps1)?'?) wasm resume ([0-9a-f]+)/u.exec(
         raw(),
       )?.[1] ?? "";
     assert.ok(resume, `no command to resume: ${raw().slice(-300)}`);
   });
-  await during(start("--resume", resume), async ({ waitFor, exit, leave }) => {
+  await during(start("resume", resume), async ({ waitFor, exit, leave }) => {
     await waitFor("a first question");
     await waitFor("? keys");
     leave();
@@ -109,7 +109,7 @@ async function setting(command: Array<string>, index: number) {
   const file = join(config, "pi-hand/config.toml");
   const start = (...args: Array<string>) =>
     nativeTerminal(
-      [...command, ...model, ...args],
+      [...command, ...args, ...model],
       dir,
       { ...env, SSH_TTY: "/dev/pts/0", XDG_CONFIG_HOME: config },
       size,
@@ -126,17 +126,17 @@ async function setting(command: Array<string>, index: number) {
       await waitFor("? for shortcuts");
       await enter(terminal, "/quit");
       assert.equal(await exit(8000), 0);
-      printed = /--resume [0-9a-f]+[^\r\n]*/u.exec(raw())?.[0] ?? "";
+      printed = / resume ([0-9a-f]+[^\r\n]*)/u.exec(raw())?.[1] ?? "";
     });
     return printed;
   }
-  assert.match(await today(), /^--resume [0-9a-f]+ --no-mcp/u);
+  assert.match(await today(), /^[0-9a-f]+ --no-mcp/u);
   // A key of a later version stops neither client, and both name it.
   write(file, "[client]\nwasm = true\nlater = 1\n");
   const printed = await today("client.later");
-  assert.match(printed, /^--resume [0-9a-f]+ --no-wasm --no-mcp/u);
-  const [, id = ""] = printed.split(" ");
-  await during(start("--resume", id, "--no-wasm"), async (terminal) => {
+  assert.match(printed, /^[0-9a-f]+ --no-wasm --no-mcp/u);
+  const [id = ""] = printed.split(" ");
+  await during(start("resume", id, "--no-wasm"), async (terminal) => {
     await terminal.waitFor("a question for today");
     await terminal.waitFor("? for shortcuts");
   });
@@ -170,7 +170,7 @@ async function unguided(command: Array<string>, index: number) {
   const scene = ([cwd, name, args]: (typeof scenes)[number]) =>
     during(
       nativeTerminal(
-        [...command, ...model, ...args],
+        [...command, ...args, ...model],
         cwd,
         { ...env, SSH_TTY: "/dev/pts/0", XDG_CONFIG_HOME: config },
         size,
@@ -226,7 +226,7 @@ function quick(command: Array<string>) {
   const { dir } = project();
   const say = (...args: Array<string>) => run(command, args, dir);
   assert.match(say("--wasm", "--version").text, /^pi-hand \d/u);
-  assert.match(say("--help").text, /--wasm/u);
+  assert.match(say("help", "flags").text, /--wasm/u);
   assert.match(say("--wasm", "config", "show").text, /settings/iu);
   const piped = say("--wasm");
   assert.match(piped.text, /interactive terminal/u);

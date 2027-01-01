@@ -1,3 +1,4 @@
+import type { EventEmitter } from "node:events";
 import { clipboardPng } from "./bitmap.ts";
 import { drivePath } from "./platform.ts";
 import { execFile } from "node:child_process";
@@ -102,6 +103,31 @@ function imageCandidate(windows: boolean, path: string, raw: string) {
     return;
   }
   return { raw, path };
+}
+
+/** Whether a paste has begun and not ended, from the bytes of the terminal. */
+export function openPaste(
+  input: Pick<EventEmitter, "on" | "off"> = process.stdin,
+) {
+  let active = false;
+  let tail = "";
+  const look = (data: unknown) => {
+    const text = tail + String(data);
+    const starts = text.lastIndexOf("\u001b[200~");
+    const ends = text.lastIndexOf("\u001b[201~");
+    if (starts !== ends) {
+      active = starts > ends;
+    }
+    // Either can come in two pieces.
+    tail = text.slice(-5);
+  };
+  input.on("data", look);
+  return {
+    get active() {
+      return active;
+    },
+    stop: () => void input.off("data", look),
+  };
 }
 
 // A path is not image data. Require a second, distinct gesture with the entire

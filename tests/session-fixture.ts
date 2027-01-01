@@ -5,11 +5,23 @@ export function fixture(
   reloadId?: string,
   windows?: boolean,
   startup?: ReloadDraft,
+  open?: "resume" | "login",
 ) {
   const sent: Array<unknown> = [];
-  const { client, drafts, sync, submit, events, stats, restart, keys } = wire(
+  const {
+    client,
+    drafts,
+    sync,
+    submit,
+    events,
+    stats,
+    restart,
+    keys,
+    actions,
+  } = wire(
     {
-      args: ["--no-session"],
+      args: open ? [] : ["--no-session"],
+      open,
       cwd: process.cwd(),
       env: {},
       bin: "unused",
@@ -33,6 +45,7 @@ export function fixture(
   client.status = () => {};
   return {
     sent,
+    actions,
     keys,
     // As the screen delivers a key: its guard first, then the client.
     press: (data: string) =>

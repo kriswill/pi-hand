@@ -25,6 +25,8 @@ export type Options = {
   telemetry?: boolean;
   devReload?: boolean;
   resumeId?: string;
+  /** What to open as soon as the client takes commands. Gone once that is done. */
+  open?: "resume" | "login" | undefined;
   args: Array<string>;
   cwd: string;
   env: NodeJS.ProcessEnv;

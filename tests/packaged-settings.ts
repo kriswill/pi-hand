@@ -123,7 +123,7 @@ function quick(runtime: Runtime) {
     [["--config", "none.toml"], "file not found. Nothing was started."],
     [["--hand-settings", "{}"], "--hand-settings is internal"],
     [["--no-session", "--config=trial.toml"], "needs a saved session"],
-    [["config"], "Usage: config show"],
+    [["config", "get"], "Unexpected word after config: get"],
   ] as const) {
     const refused = run(command, [...args], dir);
     assert.equal(refused.code, 1);
@@ -329,7 +329,7 @@ async function selected(runtime: Runtime) {
     terminal.keys("/quit", "Enter");
     const end = await terminal.waitFor("EXIT=0");
     const line = end.replaceAll("\n", "");
-    const hint = required(/--resume (\w+).*?--config '(.*?)'/u.exec(line));
+    const hint = required(/ resume (\w+).*?--config '(.*?)'/u.exec(line));
     assert.equal(hint[2], trial);
     const args = ["--resume", required(hint[1]), "--config", trial];
     await client({ command, cwd: nested, args }, async (resumed) => {

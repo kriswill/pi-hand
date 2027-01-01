@@ -189,7 +189,7 @@ export function resumeCommand(
   }
   const launcher = command ?? launcherIn(root, windows, npm, bun);
   const quoted = windows ? quote(file) : quotePosix(file);
-  return `${launcher} ${key ? `--resume ${key}` : `--session ${quoted}`}`;
+  return `${launcher} ${key ? `resume ${key}` : `--session ${quoted}`}`;
 }
 
 // What a user types to open the Pi an npm install brought along, exactly as we

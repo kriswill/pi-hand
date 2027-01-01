@@ -348,7 +348,7 @@ await rm(special);
 keys("C-d");
 assert.doesNotMatch(
   await waitFor("EXIT=0"),
-  /--session|--resume|Ask anything|for shortcuts/,
+  /--session|resume [0-9a-f]{8}|Ask anything|for shortcuts/,
 );
 restart(launch);
 await waitFor("Read a sample");

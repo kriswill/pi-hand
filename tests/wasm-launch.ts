@@ -5,16 +5,15 @@ import assert from "node:assert/strict";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bunFlags, isolatedEnv } from "../tui/platform.ts";
-import { nativeTerminal, removeFolder } from "./wasm-terminal.ts";
+import { bothClients, during, quit, sandbox } from "./launch-box.ts";
+import type { Box, Running } from "./launch-box.ts";
+import { openScenes } from "./open-scenes.ts";
+import { removeFolder } from "./wasm-terminal.ts";
 import { required } from "./required.ts";
 
 const [client, only] = process.argv.slice(2);
@@ -28,55 +27,6 @@ const model = ["--provider", "localtest", "--model", "fixture", "--no-mcp"];
 const question = "Use this project’s pi-hand settings?";
 const toml = (text: string) => `[pictx]\nintroduction = "${text}"\n`;
 
-function sandbox() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-launch-")));
-  const cwd = join(home, "project");
-  const agent = join(home, "agent");
-  mkdirSync(join(cwd, ".pi-hand"), { recursive: true });
-  mkdirSync(join(agent, "extensions"), { recursive: true });
-  const env = { ...isolatedEnv(home, agent), LANG: "C.UTF-8" };
-  const command = [
-    process.execPath,
-    ...bunFlags,
-    join(import.meta.dir, "../dev/wasm.ts"),
-    client ?? "",
-  ];
-  const today = [
-    process.execPath,
-    ...bunFlags,
-    join(import.meta.dir, "../tui/main.ts"),
-  ];
-  const size = { cols: 130, rows: 40 };
-  return {
-    home,
-    cwd,
-    agent,
-    env,
-    project: join(cwd, ".pi-hand/config.toml"),
-    start: (args: Array<string>, more: NodeJS.ProcessEnv = {}) =>
-      nativeTerminal([...command, ...args], cwd, { ...env, ...more }, size),
-    /** Today's client asks the same before it starts. */
-    startToday: (args: Array<string>) =>
-      nativeTerminal([...today, ...args], cwd, env, size),
-    /** Without a terminal: what it says and how it ends. */
-    async refuse(args: Array<string>) {
-      const run = Bun.spawn([...command, ...args], {
-        cwd,
-        env,
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-      });
-      const said = await Promise.all([
-        new Response(run.stdout).text(),
-        new Response(run.stderr).text(),
-      ]);
-      return { code: await run.exited, said: said.join("") };
-    },
-  };
-}
-type Box = ReturnType<typeof sandbox>;
-type Running = Awaited<ReturnType<Box["start"]>>;
 /** What was typed before the question could be read does not count. That ends 0.4 seconds
  * after it is there, and a busy Windows runner has shown it to us later than that. */
 async function tooEarly({ keys, waitFor }: Running) {
@@ -97,28 +47,6 @@ async function together({ press, screen }: Running) {
   await press("1\r", "❯ 1. ");
   await Bun.sleep(300);
   assert.match(screen(), /Do you trust this folder\?/u);
-}
-/** Runs `scene` in a client that is gone afterwards. */
-async function during(
-  terminal: Running,
-  scene: (terminal: Running) => Promise<void>,
-) {
-  try {
-    await scene(terminal);
-  } catch (error) {
-    const screen =
-      terminal.screen().trim() ||
-      `Nothing. Written: ${JSON.stringify(terminal.raw().slice(-3000))}`;
-    throw Error(`${String(error)}\n${screen}`, { cause: error });
-  } finally {
-    await terminal.close();
-  }
-}
-async function quit(terminal: Running) {
-  terminal.keys("/quit");
-  await terminal.waitFor("/quit");
-  terminal.keys("Enter");
-  assert.equal(await terminal.exit(8000), 0);
 }
 /** Pi answers a stopped prompt with its session. Until that is read, Enter waits. */
 async function askAgain({ keys, waitFor }: Running) {
@@ -192,11 +120,13 @@ export default (pi) => pi.registerCommand("hop", { handler: async (_, ctx) => {
   return { ran: () => took(here), hop };
 }
 
-async function chooseKey({ keys, waitFor }: Running) {
-  await waitFor("/login · Connect provider");
-  keys("/login");
-  await waitFor("/login ");
-  keys("Enter");
+async function chooseKey({ keys, waitFor }: Running, command = true) {
+  if (command) {
+    await waitFor("/login · Connect provider");
+    keys("/login");
+    await waitFor("/login ");
+    keys("Enter");
+  }
   await waitFor("Sign in with Pi");
   keys("anthropic api key");
   await waitFor("❯ Anthropic API key");
@@ -253,7 +183,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       // The window can wrap it anywhere, also at a space.
       const screen = terminal.screen().replaceAll(/\s/gu, "");
       const [, id = "", rest] = required(
-        /--resume([0-9a-f]{8})(.*)$/u.exec(screen),
+        /resume([0-9a-f]{8})(.*)$/u.exec(screen),
       );
       session = id;
       const file = join(box.cwd, "trial.toml");
@@ -270,10 +200,18 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
   async refusals(box) {
     await configure(box.agent);
     for (const [args, code, said] of [
-      [["--nope"], 1, /^Unsupported option: --nope\n$/u],
+      [
+        ["--nope"],
+        1,
+        /^Unsupported option: --nope\nSee pi-hand help flags\.\n$/u,
+      ],
       [["--model"], 1, /^Missing value for --model\n$/u],
       [["--hand-settings", "{}"], 1, /is internal/u],
-      [["--approve"], 1, /^Unsupported option: --approve\n$/u],
+      [
+        ["--approve"],
+        1,
+        /^Unsupported option: --approve\nSee pi-hand help flags\.\n$/u,
+      ],
       [
         ["--workspace"],
         1,
@@ -320,7 +258,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       await quit(terminal);
       // Else the same question comes again.
       const shown = terminal.screen().replaceAll("\n", "");
-      assert.match(shown, /--resume [0-9a-f]{8}.*--no-extensions/u);
+      assert.match(shown, / resume [0-9a-f]{8}.*--no-extensions/u);
     });
   },
 
@@ -383,17 +321,76 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     }
   },
 
+  // `resume` and `login` open their list by themselves, in both clients.
+  async opens(box) {
+    await configure(box.agent);
+    plant(box);
+    const ready = /\? (?:keys|for shortcuts)/u;
+    for (const start of bothClients(box)) {
+      const answer = async (terminal: Running) => {
+        await tooEarly(terminal);
+        assert.doesNotMatch(terminal.screen(), /type to filter/u);
+        terminal.keys("2");
+        await terminal.waitFor("❯ 2. ");
+        await terminal.press("Enter", "Do you trust this folder?", true);
+      };
+      await during(await start(model), async (terminal) => {
+        await answer(terminal);
+        await terminal.waitFor(ready);
+        fixture.reply = "KEPT REPLY";
+        terminal.keys("Keep this.", "Enter");
+        await terminal.waitFor("KEPT REPLY");
+        await terminal.waitFor(ready);
+        await quit(terminal);
+      });
+      const sent = requests.length;
+      for (const [command, title] of [
+        ["resume", "Resume · type to filter"],
+        ["login", "Sign in with Pi · type to filter"],
+      ] as const) {
+        await during(await start([command, ...model]), async (terminal) => {
+          const { keys, waitFor } = terminal;
+          await answer(terminal);
+          await waitFor(title);
+          keys("Escape");
+          await waitFor(title, true);
+          // A new session is not a new start.
+          keys("/new");
+          await waitFor("/new");
+          keys("Enter");
+          await Bun.sleep(700);
+          await waitFor(ready);
+          assert.ok(!terminal.screen().includes(title), "It opened again");
+          if (command === "resume") {
+            keys("/resume");
+            await waitFor("/resume");
+            keys("Enter");
+            await waitFor(title);
+            keys("Enter");
+            await waitFor("KEPT REPLY");
+            await waitFor(ready);
+          }
+          await quit(terminal);
+        });
+      }
+      assert.equal(requests.length, sent, "Something went to the model");
+    }
+  },
+
+  ...openScenes({ configure, requests, model }),
+
   async login(box) {
     const auth = join(box.agent, "auth.json");
-    await during(await box.start(["--no-mcp"]), async (terminal) => {
+    await during(await box.start(["login", "--no-mcp"]), async (terminal) => {
       const { keys, waitFor } = terminal;
-      await chooseKey(terminal);
+      await chooseKey(terminal, false);
       // For Pi alone, also on Windows: no client has the terminal now.
       keys("C-c");
       await waitFor("Sign-in cancelled or incomplete.");
       assert.ok(
         !existsSync(auth) || !readFileSync(auth, "utf8").includes("SYNTHETIC"),
       );
+      // The list does not open by itself again: this types the command.
       await chooseKey(terminal);
       keys("SYNTHETIC-NOT-A-KEY", "Enter");
       await waitFor(/Pi setup finished\. Using claude-/u);
@@ -406,7 +403,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
 };
 
 if (only) {
-  const box = sandbox();
+  const box = sandbox(client);
   try {
     await required(scenes[only])(box);
   } finally {

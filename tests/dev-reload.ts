@@ -371,7 +371,7 @@ try {
   const hint = required(terminal.view.text(true).trim().split("\n")[0]);
   assert.match(
     hint,
-    /^bun start --resume [0-9a-f]{8} --hand-telemetry --no-mcp --no-extensions$/,
+    /^bun start resume [0-9a-f]{8} --hand-telemetry --no-mcp --no-extensions$/,
   );
   terminal.start(`${hint}; echo EXIT=$?; exec bash --norc`);
   await wait("SHORT RESUME ANSWER");

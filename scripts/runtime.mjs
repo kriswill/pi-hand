@@ -57,7 +57,7 @@ export function runtimeFiles(root = process.cwd()) {
 const wasmBundles = ["client", "draw", "providers", "updates", "work"].map(
   (name) => `tui/wasm-${name}`,
 );
-const commonBundles = ["tui/main", "tests/native-rpc"];
+const commonBundles = ["tui/main", "tui/words", "tests/native-rpc"];
 const licenses = ["LICENSE.md", "THIRD_PARTY_NOTICES.md"];
 // npm installs this dependency. The Windows ZIP has no installer for it and
 // takes only Pi's libraries from Pi, so it carries the package's runtime files.

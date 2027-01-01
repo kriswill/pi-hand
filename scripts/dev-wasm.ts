@@ -48,7 +48,7 @@ function start(
         pin,
         ask,
         extension,
-        command: "bun start --wasm",
+        command: "bun start wasm",
       }),
       PI_HAND_DEV: "1",
     },
@@ -109,12 +109,13 @@ export function argsFor(args: Array<string>, file: string) {
     const arg = args[i] ?? "";
     if (replaced.has(arg)) {
       i++;
-    } else if (arg !== "--continue") {
+    } else if (arg !== "--continue" && !arg.startsWith("--open=")) {
       out.push(arg);
     }
   }
   // A session without a message has no file. Then a new one is the same.
-  return file ? [...out, "--session", file] : args.some(opens) ? out : args;
+  const own = args.filter((arg) => !arg.startsWith("--open="));
+  return file ? [...out, "--session", file] : args.some(opens) ? out : own;
 }
 
 class Builds {

@@ -100,7 +100,7 @@ test("short resume never accepts paths or conflicting session selectors", () => 
       "deadbeef",
       "bun start",
     ),
-  ).toBe("bun start --resume deadbeef");
+  ).toBe("bun start resume deadbeef");
 });
 
 test("source resume stays in the active checkout", () => {

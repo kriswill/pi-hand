@@ -1,5 +1,7 @@
 import { cli, managed } from "./resolve.mjs";
+import { settleWords } from "../tui/words.mjs";
 
+settleWords();
 if (managed) {
   process.env.PI_MANAGED_INSTALL_ROOT = managed;
 }

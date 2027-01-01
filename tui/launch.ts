@@ -74,11 +74,18 @@ function* forwarded(argv: Array<string>) {
   }
 }
 
+const opening = (arg: string) =>
+  arg === "--open=resume"
+    ? ("resume" as const)
+    : arg === "--open=login"
+      ? ("login" as const)
+      : undefined;
 export function parseLaunch(argv: Array<string>, usage: string) {
   const args: Array<string> = [];
   let workspace = false;
   let telemetry: boolean | undefined;
   let short: string | undefined;
+  let open: Options["open"];
   const input = argv.values();
   for (const arg of input) {
     if (arg === "--resume") {
@@ -86,6 +93,8 @@ export function parseLaunch(argv: Array<string>, usage: string) {
         throw Error("Use --resume only once.");
       }
       short = input.next().value ?? "";
+    } else if (opening(arg)) {
+      open = opening(arg);
     } else if (arg === "--workspace") {
       workspace = true;
     } else if (arg === "--hand-telemetry" || arg === "--no-hand-telemetry") {
@@ -105,6 +114,7 @@ export function parseLaunch(argv: Array<string>, usage: string) {
     workspace,
     telemetry,
     short,
+    open,
   };
 }
 

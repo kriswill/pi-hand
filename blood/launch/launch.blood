@@ -34,10 +34,12 @@ pub struct Launch {
     pub telemetry: Option<bool>,
     /// What `--resume` names.
     pub short: Option<str>,
+    /// What to open as soon as the client is there: `resume`, `login` or nothing.
+    pub open: str,
 }
 
 pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
-    let out = Launch { args: [], workspace: false, telemetry: .None, short: .None }
+    let out = Launch { args: [], workspace: false, telemetry: .None, short: .None, open: "" }
     let telemetry: Option<bool> = .None
     let i: u64 = 0
     while i < argv.len() {
@@ -49,6 +51,8 @@ pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
                 out.short = .Some(if i < argv.len() { argv[i].clone() } else { "" })
                 i += 1
             }
+            "--open=resume" => out.open = "resume"
+            "--open=login" => out.open = "login"
             "--workspace" => out.workspace = true
             "--hand-telemetry" | "--no-hand-telemetry" => {
                 let wanted = option == "--hand-telemetry"
@@ -141,7 +145,7 @@ fn drive_path(s: str) -> bool {
 /// Opens the session again: by its short ID, or by its file without one.
 pub fn again(command: str, key: str, file: str, windows: bool) -> Option<str> {
     if unsafe_text(file) || (windows && (!drive_path(file) || curly(file))) { return .None }
-    .Some(if key.is_empty() { "$command --session ${quote(file, windows)}" } else { "$command --resume $key" })
+    .Some(if key.is_empty() { "$command --session ${quote(file, windows)}" } else { "$command resume $key" })
 }
 
 /// The line in which Pi says that two copies of pi-hand are loaded. Pi has not started

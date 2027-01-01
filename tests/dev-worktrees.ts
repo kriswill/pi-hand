@@ -123,12 +123,12 @@ try {
   for (const terminal of [first, second]) {
     terminal.keys("/quit", "Enter");
     const pane = await terminal.waitFor("EXIT=0");
-    assert.match(pane, /bun start --resume [0-9a-f]{8}/);
+    assert.match(pane, /bun start resume [0-9a-f]{8}/);
   }
   const hint = required(first.view.text(true).trim().split("\n")[0]);
   assert.match(
     hint,
-    /^bun start --resume [0-9a-f]{8} --no-tools --no-mcp --no-extensions$/,
+    /^bun start resume [0-9a-f]{8} --no-tools --no-mcp --no-extensions$/,
   );
   first.start(`${hint}; echo EXIT=$?; exec bash --norc`);
   await first.waitFor("ALPHA_REPLY");

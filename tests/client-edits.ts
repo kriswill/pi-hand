@@ -55,14 +55,14 @@ keys("C-d");
 await waitFor("EXIT=0");
 const switched = terminal.view.text(true);
 assert.ok(
-  / --resume [a-f0-9]{8}\b/.test(switched) && !switched.includes("test.jsonl"),
+  / resume [a-f0-9]{8}\b/.test(switched) && !switched.includes("test.jsonl"),
 );
 restart(launch.replace("test.jsonl", "never-saved.jsonl"));
 await terminal.ready();
 keys("/exit", "Enter");
 assert.doesNotMatch(
   await waitFor("EXIT=0"),
-  /--session|--resume|Ask anything|for shortcuts/,
+  /--session|resume [0-9a-f]{8}|Ask anything|for shortcuts/,
 );
 requests.length = 0;
 restart(launch.replace("test.jsonl", "first.jsonl"));
@@ -200,7 +200,7 @@ await import("./client-browser.ts");
 keys("C-d");
 assert.doesNotMatch(
   await waitFor("EXIT=0"),
-  /--session|--resume|Ask anything|for shortcuts/,
+  /--session|resume [0-9a-f]{8}|Ask anything|for shortcuts/,
 );
 await configure(agent, true);
 await import("./client-image-edits.ts");

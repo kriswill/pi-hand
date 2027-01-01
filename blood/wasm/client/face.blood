@@ -96,7 +96,8 @@ fn write_now(mut f: Face) {
 }
 
 fn after(mut f: Face, action: tui.Action) {
-    let next = client.reload_now(mut f.app, action)
+    let opened = client.open_first(mut f.app, action)
+    let next = client.reload_now(mut f.app, opened)
     if next == .Quit { f.over = true }
     settle(mut f)
     if next == .Redraw { f.rt.mark_dirty() }

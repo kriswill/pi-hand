@@ -25,7 +25,7 @@ function again() {
     ? "bun start"
     : (resumeLauncher(npm ? "npm" : "source", process.cwd(), true) ??
       launcherCommand(npm));
-  return command && `${command} --wasm`;
+  return command && `${command} wasm`;
 }
 const client = (args: Array<string>) => [
   process.execPath,
