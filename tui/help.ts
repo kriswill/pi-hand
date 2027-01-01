@@ -79,9 +79,16 @@ function letters(called: string, { name: ink, value }: Inks) {
 export function page(called: string, color: boolean) {
   const ink = inks(color);
   const rows = (care: boolean) =>
-    offered
-      .filter((command) => !!command.care === care)
-      .map((command) => row(command, called, ink));
+    offered.flatMap((command) => {
+      if (command.quiet || !!command.care !== care) {
+        return [];
+      }
+      const { name, second } = command;
+      const both = second && { name, takes: second.name, about: second.about };
+      return [command, ...(both ? [both] : [])].map((one) =>
+        row(one, called, ink),
+      );
+    });
   return [
     `${ink.title("pi-hand")}, a coding terminal built on Pi. ${ink.name("ph")} is short for ${ink.name("pi-hand")}.`,
     "",

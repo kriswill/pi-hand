@@ -18,6 +18,7 @@ docs/RELEASE.md
 docs/RPC-PREVIEW.md
 docs/SPEC.md
 docs/WINDOWS.md
+media/pi-hand-icon-256.png
 package.json
 pi-hand
 src/accounting.ts
@@ -123,6 +124,7 @@ tui/confirmation.ts
 tui/copy.ts
 tui/dev-handoff.ts
 tui/dialog.ts
+tui/distance.ts
 tui/doctor.ts
 tui/drafts.ts
 tui/earlier-calls.ts
@@ -136,6 +138,8 @@ tui/forks.ts
 tui/hand.wasm
 tui/held-keys.ts
 tui/help.ts
+tui/herdr-programs.ts
+tui/herdr.ts
 tui/highlight.ts
 tui/history-dialog.ts
 tui/history-plot.ts

@@ -183,6 +183,7 @@ for (const [name, settings] of Object.entries(shells)) {
       expect(await line(`${program} res`, typed)).toBe(`${typed}END`);
     }
     await line("ph wasm resume a", "ph wasm resume a1234567 ");
+    await line("ph setup her", "ph setup herdr ");
     // The newest first. zsh and fish may put it in at once.
     await start();
     driver.keys("ph resume ", "Tab");

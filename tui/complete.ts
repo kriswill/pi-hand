@@ -31,7 +31,9 @@ const values = new Map<string, Found>([
 
 /** The help does not have these either. Each of the last kind has a command. */
 const internal = (option: string) =>
-  /=|^--(?:completions|hand-settings|hand-simple-context)$/u.test(option) ||
+  /=|^--(?:completions|icon|hand-settings|hand-simple-context)$/u.test(
+    option,
+  ) ||
   (option === "--workspace" && process.platform === "win32");
 const visible = [...known.keys()].filter((option) => !internal(option));
 /** Only one of each row can be there. tui/words.ts refuses some of it, and what comes after
@@ -78,10 +80,13 @@ const described = ({ name, about }: (typeof offered)[number]) => ({
   value: name,
   about,
 });
-const second = new Map([
-  ["config", ["show"]],
-  ["help", ["flags"]],
-  ["completions", shells],
+const second = new Map<string, ReadonlyArray<Candidate>>([
+  ["config", plain(["show"])],
+  ["help", plain(["flags"])],
+  ["completions", plain(shells)],
+  ...offered.flatMap(({ name, second: word }) =>
+    word ? [[name, [{ value: word.name, about: word.about }]] as const] : [],
+  ),
 ]);
 /** Words that can follow a command and belong to it. */
 function following(before: ReadonlyArray<string>): Found {
@@ -93,7 +98,7 @@ function following(before: ReadonlyArray<string>): Found {
   const all =
     first === "wasm"
       ? offered.filter(({ wasm }) => wasm).map(described)
-      : plain(second.get(first) ?? []);
+      : (second.get(first) ?? []);
   return all.filter(({ value }) => fits([...before, value]));
 }
 /** The option that the word at the cursor belongs to. The choice of a client and of a

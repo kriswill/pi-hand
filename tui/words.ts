@@ -3,6 +3,7 @@
 // unchanged. bin/pi-hand.mjs needs it before Pi loads, so nothing of Pi is imported here.
 import { existsSync } from "node:fs";
 import { join, posix } from "node:path";
+import { distance } from "./distance.ts";
 import { root } from "./layout.ts";
 
 export type Command = {
@@ -14,6 +15,10 @@ export type Command = {
   /** What can follow it, for the help. */
   takes?: string;
   about: string;
+  /** The word that can follow it, and what both do. */
+  second?: { name: string; about: string };
+  /** Not on the short help page. */
+  quiet?: boolean;
   /** What to type after the command's own name, for instance. */
   example?: string;
   /** The same as these options. */
@@ -96,8 +101,19 @@ export const commands: ReadonlyArray<Command> = [
   {
     name: "setup",
     about: "Let a Bun install start without Node",
+    second: {
+      name: "herdr",
+      about: "Add pi-hand to the + menu of the herdr app",
+    },
     to: ["--setup"],
     care: true,
+  },
+  {
+    name: "icon",
+    about: "Print the path of pi-hand’s icon, a PNG",
+    to: ["--icon"],
+    care: true,
+    quiet: true,
   },
   {
     name: "completions",
@@ -177,6 +193,8 @@ export const known = new Map<string, boolean>([
     "--doctor",
     "--self-test",
     "--setup",
+    "--setup=herdr",
+    "--icon",
     "--update",
     "--version",
     ...scripts,
@@ -189,6 +207,8 @@ export const alone = new Set([
   "--doctor",
   "--self-test",
   "--setup",
+  "--setup=herdr",
+  "--icon",
   "--update",
   "--version",
   ...scripts,
@@ -223,28 +243,6 @@ export const find = (word = "") =>
     ({ name, short = name, letter = name }) =>
       word === name || word === short || word === letter,
   );
-/** How many letters to add, drop, change or swap with their neighbor. */
-function distance(a: string, b: string) {
-  const rows = [Array.from({ length: b.length + 1 }, (_, j) => j)];
-  const at = (i: number, j: number) => rows[i]?.[j] ?? Infinity;
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    rows.push(row);
-    for (let j = 1; j <= b.length; j++) {
-      const same = a[i - 1] === b[j - 1];
-      const swapped = a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1];
-      row.push(
-        Math.min(
-          at(i - 1, j) + 1,
-          at(i, j - 1) + 1,
-          at(i - 1, j - 1) + (same ? 0 : 1),
-          swapped ? at(i - 2, j - 2) + 1 : Infinity,
-        ),
-      );
-    }
-  }
-  return at(a.length, b.length);
-}
 const meant = new Map([
   ["self-check", "self-test"],
   ["selftest", "self-test"],
@@ -398,10 +396,11 @@ function preview({ rest, called }: Ask) {
   }
   return ["--wasm", ...expand(inner, { rest: more, called })];
 }
-/** `completions`, and the shell for it. */
-function script(command: Command, { rest, called }: Ask) {
-  const at = rest.findIndex((arg) => shells.includes(arg));
-  const to = at < 0 ? command.to : [`--completions=${rest[at]}`];
+/** `completions` and the shell for it, or `setup herdr`. */
+function paired(command: Command, { rest, called }: Ask) {
+  const all = command.second ? [command.second.name] : shells;
+  const at = rest.findIndex((arg) => all.includes(arg));
+  const to = at < 0 ? command.to : [`${command.to[0]}=${rest[at]}`];
   const more = rest.filter((_, i) => i !== at);
   return simple({ ...command, to }, { rest: more, called });
 }
@@ -460,8 +459,8 @@ function expand(command: Command, ask: Ask): Array<string> {
   if (name === "config" || name === "help") {
     return longer(command, ask);
   }
-  if (name === "completions") {
-    return script(command, ask);
+  if (name === "completions" || command.second) {
+    return paired(command, ask);
   }
   if (name === "resume" && next !== undefined && isWord(next)) {
     const { help } = following(more, { called: ask.called, after: name });

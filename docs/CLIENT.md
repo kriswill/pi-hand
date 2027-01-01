@@ -238,6 +238,8 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 | `login` | a new session that opens `/login` |
 | `wasm`, `w` | `--wasm`: the next client. `continue`, `resume`, `login`, `demo` or options can follow: `wasm resume ID`, or `w r ID` |
 | `demo`, `doctor`, `self-test`, `update`, `setup` | the option with that name |
+| `setup herdr` | `--setup=herdr`: put pi-hand into the + menu of [the herdr app](#the-herdr-app) |
+| `icon` | `--icon`: print the path of pi-hand’s icon |
 | `completions`, `completions SHELL` | [Tab completion](#tab-completion) for bash, zsh or fish |
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
@@ -251,6 +253,23 @@ Options change one launch. They follow the command: `pi-hand resume ID --model X
 A mistake prints a line or two on the error output, ends with exit code 1 and starts nothing. A typo gets a suggestion: `Unknown command: updtae. Did you mean "update"?` An install from source (`install.sh`) has no `self-test`.
 
 In a terminal the help has colors: commands in your [highlight](#theme-and-highlight), which is darkened for a light terminal only if your saved theme is light, or if it follows the system and the terminal sets `COLORFGBG` to a light background. Without a terminal, or with `NO_COLOR`, it is the same text without them.
+
+### The herdr app
+
+From the release after 0.7.1, `pi-hand setup herdr` puts pi-hand, with its icon, into the + menu of the herdr app. Run it on the computer where the app runs. The app lists pi-hand only if it finds the `pi-hand` command.
+
+It works in `$HERDR_APP_HOME`, or else in `~/.config/herdr-app`. It copies the icon to `my-icons/pi-hand.png` there and adds this under `"programs"` in `programs.json`:
+
+```json
+"pi-hand": { "name": "pi-hand", "icon": "my-icons/pi-hand.png", "tint": false, "run": ["pi-hand"] }
+```
+
+- You see both changes first. Only `yes` or `y` makes them. Without a terminal nothing changes, and it prints the entry.
+- Everything else in the file stays as it is. If `programs.json` is a link, the file that it leads to is changed.
+- If you already have an entry `pi-hand`, your fields stay and only missing ones are added. If another picture is at `my-icons/pi-hand.png`, it stays if your entry names it. Otherwise the question says that it will be replaced.
+- If a file cannot be written, as with NixOS or Home Manager, or if `programs.json` is not what pi-hand expects, nothing changes. It says why and prints the entry and the command that copies the icon.
+
+`pi-hand icon` prints the full path of the icon, a PNG of 256 × 256 pixels, for other menus and launchers.
 
 ### Tab completion
 

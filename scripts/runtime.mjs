@@ -15,6 +15,7 @@ export function runtimeFiles(root = process.cwd()) {
     "README.md",
     "THIRD_PARTY_NOTICES.md",
     "bun.lock",
+    "media/pi-hand-icon-256.png",
     "package.json",
     "pi-hand",
     "tests/assets/checks.png",
@@ -93,6 +94,7 @@ export function layout(target, files) {
     (f) =>
       f.startsWith("src/") ||
       f.startsWith("tests/assets/") ||
+      f.startsWith("media/") ||
       f === "tui/hand.wasm",
   );
   if (target === "windows") {
@@ -128,6 +130,7 @@ export function layout(target, files) {
         "tui/doctor",
         "tui/bun-prefix",
         "tui/bun-launcher",
+        "tui/herdr",
         ...wasmBundles,
       ],
     };
