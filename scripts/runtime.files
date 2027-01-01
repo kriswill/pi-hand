@@ -27,6 +27,7 @@ src/chrome.ts
 src/client-channel.ts
 src/colors.ts
 src/config/answer.ts
+src/config/by-hand.ts
 src/config/change.ts
 src/config/edit.ts
 src/config/file.ts

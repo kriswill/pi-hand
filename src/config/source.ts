@@ -2,7 +2,7 @@
 // The project is the folder pi-hand was started in, never one of its parents.
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, relative, resolve, win32 } from "node:path";
 import type { Changed } from "./flags.ts";
 import { field, objectJSON } from "../values.ts";
 
@@ -87,6 +87,10 @@ export function repository(dir: string): string | undefined {
   const parent = dirname(dir);
   return parent === dir ? undefined : repository(parent);
 }
+/** A project's file, by its name, also if somebody names it by hand. Some systems do not
+ * tell capital letters apart. */
+export const isProjectFile = (path: string) =>
+  /(?:^|[\\/])\.pi-hand[\\/]config\.toml$/iu.test(path);
 export function explicitPin(
   value: string,
   via: Explicit["via"],
@@ -96,9 +100,11 @@ export function explicitPin(
     throw Error(`${via} needs a file path.`);
   }
   const path = resolve(launch, value);
+  // A .pi-hand that is a link keeps its name, or the file would pass for another.
+  const fixed = isProjectFile(path) ? dirname(dirname(path)) : dirname(path);
   try {
     // A later directory link change must not redirect this session.
-    return { explicit: join(realpathSync(dirname(path)), basename(path)), via };
+    return { explicit: join(realpathSync(fixed), relative(fixed, path)), via };
   } catch {
     return { explicit: path, via };
   }

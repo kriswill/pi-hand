@@ -138,7 +138,7 @@ class Scanner {
 
 const same = (a: ReadonlyArray<string>, ...b: Array<string>) =>
   isDeepStrictEqual([...a], b);
-function places(text: string, table: string, key: string) {
+export function places(text: string, table: string, key: string) {
   const sections = new Scanner(text).sections().filter(({ list }) => !list);
   const entries = sections.flatMap((section) =>
     section.entries.map((entry) => ({

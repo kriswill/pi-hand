@@ -58,11 +58,17 @@ function honored(chosen: Layer, next: Resolution): Resolution | Held {
   return { held, kind: "warning" };
 }
 
+const guidance = (layers: Array<Layer>) =>
+  (["guide", "introduction", "reminders"] as const).filter((name) =>
+    layers.some(({ settings }) => settings[name] !== undefined),
+  );
 export class ConfigSession {
   // The last valid settings. Undefined until this session has read some.
   current?: Snapshot;
   // A newer edit is unusable and has been reported once.
   stale = false;
+  /** What the selected file says to the model, for a session that does not use it. */
+  private unused: Array<string> = [];
   private declined?: string;
   private told?: string;
   private readonly warned = new Set<string>();
@@ -149,7 +155,15 @@ export class ConfigSession {
   async warnIgnored(operator: Operator) {
     const { pin } = this;
     const own = "explicit" in pin ? pin : { personal: pin.personal };
-    this.nameIgnored((await resolvePin(own, this.store)).layers, operator);
+    const { layers } = await resolvePin(own, this.store);
+    if (layers.length) {
+      this.unused = guidance(layers);
+    }
+    this.nameIgnored(layers, operator);
+  }
+  /** The settings for the model that the files have. */
+  guidance() {
+    return this.current ? guidance(this.current.layers) : this.unused;
   }
   private nameIgnored(layers: Array<Layer>, operator: Operator) {
     for (const layer of layers) {

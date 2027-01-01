@@ -1,6 +1,6 @@
 // What `config show`, `get`, `set` and `unset` do. Only the last two write, and only the
 // user's own file or the one they named.
-import { basename, dirname } from "node:path";
+import { byHand } from "./by-hand.ts";
 import { change } from "./change.ts";
 import { ConfigProblem } from "./file.ts";
 import type { Kind } from "./file.ts";
@@ -11,6 +11,7 @@ import { printable, resolvePin } from "./resolve.ts";
 import type { Access } from "./resolve.ts";
 import { clientSettings, merge, parseSettings } from "./schema.ts";
 import { report } from "./show.ts";
+import { isProjectFile } from "./source.ts";
 import type { Files } from "./source.ts";
 
 /** The value that applies in this folder. */
@@ -34,22 +35,12 @@ function target(files: Files): { path: string; kind: Kind } {
   if (!path) {
     throw Error("There is no absolute user directory for a settings file.");
   }
-  if (
-    "explicit" in files &&
-    basename(path) === "config.toml" &&
-    basename(dirname(path)) === ".pi-hand"
-  ) {
+  if (isProjectFile(path)) {
     throw Error(
       `${printable(path)} is a project’s file. Only an editor changes it.`,
     );
   }
   return { path, kind: "explicit" in files ? "selected" : "personal" };
-}
-function byHand(name: Name, value?: string | boolean) {
-  const { table } = setting(name);
-  return value === undefined
-    ? `To do it by hand, take ${name} out of [${table}].`
-    : `To do it by hand, put this line below [${table}]:\n${name} = ${literal(value)}`;
 }
 export async function answer(order: Order, files: Files, access: Access) {
   if (order.verb === "show") {
@@ -93,15 +84,16 @@ async function changed(
   if (value !== undefined) {
     await valid(name, value);
   }
+  const key = [setting(name).table, name] as const;
   let done: boolean;
   try {
-    done = await change(path, kind, [setting(name).table, name], value);
+    done = await change(path, kind, key, value);
   } catch (error) {
     if (!ConfigProblem.is(error)) {
       throw error;
     }
     throw Error(
-      `${shown}: ${error.message}. Nothing was changed.\n${byHand(name, value)}`,
+      `${shown}: ${error.message}. Nothing was changed.\n${await byHand(path, key, value)}`,
       { cause: error },
     );
   }

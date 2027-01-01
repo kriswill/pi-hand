@@ -353,10 +353,12 @@ test("a value that no file can have is refused before the file is touched", asyn
 });
 const hand =
   "Nothing was changed.\nTo do it by hand, put this line below [client]:\ntelemetry = true";
-async function refused(why: string, files?: Files) {
+const whole =
+  "put these lines at the end of the file:\n[client]\ntelemetry = true";
+async function refused(why: string, files?: Files, end = hand) {
   const said = await say("set telemetry on", files).catch(String);
   expect(said).toContain(why);
-  expect(said).toEndWith(hand);
+  expect(said).toEndWith(end);
 }
 test.skipIf(!posix)(
   "what the reader refuses is not written, and the line to add is printed",
@@ -371,7 +373,7 @@ test.skipIf(!posix)(
     rmSync(t.at("cfg/pi-hand"));
     // A folder that is a link, with no file behind it.
     symlinkSync(t.dir("empty"), t.at("cfg/pi-hand"));
-    await refused("is a link");
+    await refused("is a link", undefined, whole);
     expect(readdirSync(t.at("empty"))).toEqual([]);
     rmSync(t.at("cfg/pi-hand"));
     expect(now("store/config.toml")).toBe("[client]\n");
@@ -397,7 +399,7 @@ test.skipIf(!posix)(
     await refused("larger than 8 KiB");
     expect(now()).toBe(full);
     writeFileSync(t.at(file), "x".repeat(9000));
-    await refused("larger than 8 KiB");
+    await refused("larger than 8 KiB", undefined, "telemetry = true");
     expect(readdirSync(t.at("cfg/pi-hand"))).toEqual(["config.toml"]);
   },
 );

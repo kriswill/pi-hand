@@ -9,6 +9,7 @@ import { ConfigProblem, printable, readConfig, sha256 } from "./file.ts";
 import type { Kind } from "./file.ts";
 import { parseSettings } from "./schema.ts";
 import type { Settings } from "./schema.ts";
+import { isProjectFile } from "./source.ts";
 import type { Files, Layered } from "./source.ts";
 
 export { printable };
@@ -76,22 +77,24 @@ const digestOf = (text: string, ignored?: Array<string>) =>
 const short = (name: string) =>
   printable(name).replace(/^(.{39}).{2,}$/su, "$1…");
 /** The names a file has for nothing. They are the file's own words. */
-export function ignoredIn({ origin, settings: { ignored } }: Layer) {
+export function ignoredIn({ settings: { ignored } }: Layer) {
   if (!ignored) {
     return undefined;
   }
   const names = ignored.slice(0, 3).map(short).join(", ");
   const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : "";
-  const why =
-    origin === "project" && ignored.includes("client")
-      ? ". A project file cannot choose the client, telemetry, feedback or edits"
-      : "";
+  // Elsewhere the table is known.
+  const why = ignored.includes("client")
+    ? ". A project file cannot choose the client, telemetry, feedback or edits"
+    : "";
   return `${names}${more}${why}.`;
 }
 async function load(path: string, origin: Kind): Promise<Layer | Row> {
   try {
     const text = readConfig(path, origin);
-    const settings = await parseSettings(text, undefined, origin);
+    // Whoever selects it, a project's file does not speak for the user.
+    const from = isProjectFile(path) ? "project" : origin;
+    const settings = await parseSettings(text, undefined, from);
     const digest = digestOf(text, settings.ignored);
     return { origin, path, digest, settings };
   } catch (error) {

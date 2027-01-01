@@ -123,11 +123,20 @@ function quick(runtime: Runtime) {
     [["--config", "none.toml"], "file not found. Nothing was started."],
     [["--hand-settings", "{}"], "--hand-settings is internal"],
     [["--no-session", "--config=trial.toml"], "needs a saved session"],
-    [["config", "get"], "Unexpected word after config: get"],
+    [["config", "get"], "config get needs a name: guide,"],
   ] as const) {
     const refused = run(command, [...args], dir);
     assert.equal(refused.code, 1);
     assert.ok(refused.text.includes(reason), refused.text);
+  }
+  for (const [args, said] of [
+    [["config", "set", "edits", "confirm"], /^Changed .*\nedits: confirm\n/u],
+    [["config", "get", "edits"], /^confirm\n$/u],
+    [["config", "unset", "edits"], /\nThe value is auto \(built in\)\./u],
+  ] as const) {
+    const { code, text } = run(command, [...args], dir);
+    assert.equal(code, 0, text);
+    assert.match(text, said);
   }
   assert.ok(!existsSync(join(agent, "sessions")), "no session was started");
   assert.ok(!existsSync(at(".local/state/pi-hand")), "nothing was saved");

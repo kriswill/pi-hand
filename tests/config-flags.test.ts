@@ -1,12 +1,14 @@
 // Settings that stand for a flag: what a launch adds for them, what the command line says
 // instead, and what the command that opens the session again repeats.
 import { afterAll, beforeEach, expect, test } from "bun:test";
+import { symlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
 import type { Start } from "../src/config/launch.ts";
-import { pinFlag, readPin } from "../src/config/source.ts";
+import { report } from "../src/config/show.ts";
+import { explicitPin, pinFlag, readPin } from "../src/config/source.ts";
 import { parseLaunch, reloadPlan, resumeFlags } from "../tui/launch.ts";
-import { tree } from "./config-fixture.ts";
+import { memory, tree } from "./config-fixture.ts";
 import { required } from "./required.ts";
 
 const t = tree();
@@ -158,6 +160,42 @@ test("a project's file sets none of the three, and a named file does", async () 
     "--hand-feedback",
     "--hand-confirm-edits",
   ]);
+});
+test("a project's file stays one when it is named by hand, also through a link", async () => {
+  const project = "project/.pi-hand/config.toml";
+  t.write(
+    project,
+    '[client]\ntelemetry = true\nfeedback = true\nwasm = true\nedits = "auto"\n[pictx]\nguide = "off"\n',
+  );
+  t.write(personal, '[client]\nedits = "off"\n');
+  const lines = [
+    "--config .pi-hand/config.toml",
+    "--config=.pi-hand/config.toml",
+  ];
+  if (process.platform !== "win32") {
+    symlinkSync(t.at("project/.pi-hand"), t.at("project/other"));
+    lines.push("--config other/config.toml");
+    // Its name in the folder counts, not where the repository keeps it.
+    t.write("project/kept/config.toml", "[client]\ntelemetry = true\n");
+    t.dir("linked");
+    symlinkSync(t.at("project/kept"), t.at("linked/.pi-hand"));
+    lines.push("--config ../linked/.pi-hand/config.toml");
+  }
+  for (const line of lines) {
+    const { args, wasm, pin } = await start(line);
+    expect([line, args, wasm]).toEqual([line, [], false]);
+    expect(JSON.stringify(readPin(required(pin)))).toContain(".pi-hand");
+  }
+  process.env.PI_HAND_CONFIG = ".pi-hand/config.toml";
+  expect((await start("")).args).toEqual([]);
+  const files = explicitPin(".pi-hand/config.toml", "--config", launch);
+  const { text } = await report(files, memory());
+  expect(text).toContain("Ignored: client. A project file cannot choose");
+  expect(text).toMatch(/guide +off +selected/u);
+  expect(text).toMatch(/telemetry +false +built in/u);
+  // As in a launch without --config, its form does not matter.
+  t.write(project, "client = 1");
+  expect((await start("")).args).toEqual([]);
 });
 test("a wrong value stops the launch", async () => {
   for (const [text, why] of [

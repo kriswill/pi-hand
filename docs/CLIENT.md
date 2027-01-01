@@ -164,11 +164,11 @@ pi-hand config unset edits        # takes the value out again
 | `feedback` | `on`, `off` | `off` |
 | `edits` | `auto`, `confirm`, `off` | `auto` |
 
-- `true` and `false` work for `on` and `off`. `config get` always prints `on` or `off`; the file and `config show` say `true` or `false`.
+- With `wasm`, `telemetry` and `feedback`, `true` and `false` work for `on` and `off`. For these three, `config get` always prints `on` or `off`; the file and `config show` say `true` or `false`.
 - `config get reminders` prints one line for each level. To change reminders, edit the file.
 - `set` and `unset` change your personal file, or the one that `--config` or `PI_HAND_CONFIG` names. They say which file, and where a project’s value wins in this folder. They never change a project’s file. A change applies from the next start; `guide` and `introduction` also apply in open sessions that use the file, from your next message.
 - Only that one value changes. Comments, order, line ends and unknown keys stay. `unset` also keeps a comment that stands behind the value. A missing file is created with its folder, for you only.
-- A file that pi-hand [would not read](#which-file-applies), a read-only one, one with a second hard link or another owner, and one that something else changes at the same moment stay as they are. Then, and if pi-hand does not understand the file well enough, it prints the line to add by hand. That is the way with NixOS and Home Manager, where the file is a link.
+- A file that pi-hand [would not read](#which-file-applies), a read-only one, one with a second hard link or another owner, and one that something else changes at the same moment stay as they are. Then, and if pi-hand does not understand the file well enough, it says what to add or replace by hand. That is the way with NixOS and Home Manager, where the file is a link.
 
 ### Set once what would need an option
 
@@ -182,9 +182,9 @@ edits = "confirm"  # as --hand-confirm-edits; "off" is --hand-read-only
 ```
 
 - An option about the same subject wins for one launch: `--hand-telemetry` or `--no-hand-telemetry`, `--hand-feedback` or `--no-hand-feedback`, and `--hand-auto-edits`, `--hand-confirm-edits` or `--hand-read-only`.
-- The resume command printed on exit repeats the options that you typed, not those from your settings.
-- As with `wasm`, a project’s file cannot set them, and they do not change the identifier of `config show`.
-- The model can edit context without a saved session too. So `--no-session` reads `edits`, and nothing else, from your personal file. If that file is broken, it does not start, unless you add one of the three options for edits. In a launch [with settings off](#launchers-and-the-project-folder) no file is safe to read: `edits` does not apply, and the session says so at your first message. `--demo` ignores all three. It has a model of its own in a temporary folder, and asks before each edit.
+- The resume command printed on exit repeats which of these options you typed, not those from your settings. As before, it repeats `--hand-feedback` only together with `--hand-pictx`.
+- As with `wasm`, a project’s file cannot set them, also if you name its `.pi-hand/config.toml` with `--config` or `PI_HAND_CONFIG`, and they do not change the identifier of `config show`.
+- The model can edit context without a saved session too. So `--no-session` reads `edits`, and nothing else, from your personal file. If that file is broken, it does not start, unless you add one of the three options for edits. In a launch [with settings off](#launchers-and-the-project-folder) no file is safe to read: `edits` does not apply, and the session says so at your first message. `--demo` ignores all three. It has a scripted model in a temporary folder, and approves the one clean-up in that script by itself.
 - They are for pi-hand’s own launcher. Pi with the extension does not read them.
 - pi-hand 0.7.0 and earlier refuse a file with these names and do not start. 0.7.1 ignores them and says so, so `edits` does not protect you there.
 
@@ -198,7 +198,7 @@ wasm = true
 ```
 
 - `--wasm` or `--no-wasm` on the command line comes first, then the file, then today’s client. The two options exclude each other.
-- It counts in your personal file and in a file chosen with `--config` or `PI_HAND_CONFIG`. In a project’s file `[client]` is ignored, and pi-hand says so: a project does not choose your client.
+- It counts in your personal file and in a file chosen with `--config` or `PI_HAND_CONFIG`. In a project’s `.pi-hand/config.toml`, `[client]` is ignored, however that file was chosen, and pi-hand says so: a project does not choose your client.
 - `--no-session`, `--demo` and a launch with settings off do not read this setting, so they start today’s client unless you add `--wasm`. `bun start` in a checkout ignores the setting too.
 - With `wasm = true`, a session that you started with `--no-wasm` prints a resume command with `--no-wasm`.
 - It does not change the identifier, approvals or what the model sees.
@@ -350,7 +350,7 @@ At Tab the shell asks the pi-hand that you typed, so there is nothing to renew a
 
 ## Start and stop
 
-- `./pi-hand --demo` uses a disposable home, project and loopback provider. Watch the chart, expand the failed Bash check with Ctrl+O, and follow the streamed Markdown diff. The demo plays without input. After the repair it automatically confirms one exclusion of the synthetic 300-row width trace. This is confined to the disposable demo; real sessions still require your approval or an explicit grant. The animation uses estimated message tokens from the committed edit, not provider usage. The demo checks the next request before reporting the result.
+- `./pi-hand --demo` uses a disposable home, project and loopback provider. Watch the chart, expand the failed Bash check with Ctrl+O, and follow the streamed Markdown diff. The demo plays without input. After the repair it automatically confirms one exclusion of the synthetic 300-row width trace. Only the disposable demo approves by itself. In real sessions the model edits its context without asking, unless the setting [`edits`](#set-once-what-would-need-an-option), `--hand-confirm-edits` or `--hand-read-only` says otherwise. The animation uses estimated message tokens from the committed edit, not provider usage. The demo checks the next request before reporting the result.
 - Pi then compacts the conversation. The demo checks for the summary in the next request and shows a before/after width graphic and retests the sample footer at 32, 40 and 80 columns. Each verified row gets a ✅ Pass. The commands and compaction are real; the model replies, summary and usage that triggers compaction are scripted. No live account is needed. On true-color terminals without native graphics the demo can show a PNG thumbnail. Press Esc to interrupt, type `demo` when idle for a fresh disposable session, `/status` for usage or `/quit` to exit.
 - `./pi-hand` uses your Pi installation, credentials, active extensions and session settings. The client sends no startup prompt. Normal prompts may incur costs and may execute commands. `--hand` is not a sandbox. There is no implicit `--approve`. Use `/login` for supported providers.
 - <a id="trust-a-folder"></a>**Trust a folder:** if Pi finds settings, skills or extensions that belong to the folder and has no decision for it, pi-hand opens with a question and starts Pi when you have answered. **Yes, and remember it** trusts the folder and the folders in it, and Pi saves that. **Yes, for this session** saves nothing. **No, continue without trust** leaves those resources out. Choose with ↑↓, `j` and `k` or a number and press Enter, or click. It starts at **No**, and Esc or Ctrl+C quits. Without trust, the model cannot show pictures in the chat, among other things. If you name a session of another folder, the question is about that folder. An answer never holds for other folders that the session moves to; Pi leaves out their resources until you trust them. pi-hand does not ask if a decision for the folder or a parent is saved, or if Pi’s `defaultProjectTrust` is `always` or `never`. To save a “no” or change a decision, use `/trust` in Pi. If you have an extension that decides about trust itself, pi-hand cannot know and asks anyway: your answer then counts for this session, and later the extension decides again.

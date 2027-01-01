@@ -2,7 +2,7 @@
 // whether it can edit context without asking, and the command printed at the end. Run by
 // wasm-launch.ts.
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { personalFile } from "../src/config/source.ts";
 import type { configure, fixture, messageText, requests } from "./fixture.ts";
@@ -18,6 +18,9 @@ type Fixture = {
   requests: typeof requests;
   model: Array<string>;
 };
+type Session = (
+  ...args: Array<string>
+) => Promise<{ asked: boolean; kept: boolean }>;
 const ready = /\? (?:keys|for shortcuts)/u;
 const question = "Model proposal: exclude";
 const marker = "PRIVATE_RESULT";
@@ -86,9 +89,64 @@ function personal({ home, env }: Box) {
       { mode: 0o600 },
     );
 }
+/** The flags of a selected file work in any session. What it says to the model may not. */
+async function idle(box: Box, { model, fixture, requests }: Fixture) {
+  const file = join(box.cwd, "chosen.toml");
+  const client = "[client]\ntelemetry = true\nfeedback = true\n";
+  fixture.sequence = [];
+  for (const start of bothClients(box)) {
+    for (const [text, notice] of [
+      [client, undefined],
+      [
+        `${client}[pictx]\nguide = "off"\nintroduction = "Mine."\n`,
+        "sets guide and introduction",
+      ],
+    ] as const) {
+      writeFileSync(file, text);
+      fixture.reply = "IDLE REPLY";
+      const before = requests.length;
+      const args = [...model, "--no-tools", "--config", "chosen.toml"];
+      await during(await start(args), async (terminal) => {
+        await terminal.waitFor(ready);
+        terminal.keys("Hello.", "Enter");
+        await terminal.waitFor("IDLE REPLY");
+        if (notice) {
+          await terminal.waitFor(notice);
+        }
+        await Bun.sleep(300);
+        await terminal.waitFor(ready);
+        await quit(terminal);
+        const said = terminal.raw().includes("has no effect");
+        assert.equal(said, !!notice);
+      });
+      assert.equal(requests.length, before + 1);
+    }
+  }
+}
+/** A cloned project cannot let the model edit without asking, whoever names its file. */
+async function planted(box: Box, session: Session) {
+  mkdirSync(dirname(box.project), { recursive: true });
+  writeFileSync(
+    box.project,
+    '[client]\ntelemetry = true\nfeedback = true\nedits = "off"\n',
+  );
+  const args = ["--config", ".pi-hand/config.toml"];
+  // Its "off" would keep the result. Without it, the built-in value lets the edit through.
+  const { asked, kept } = await session(...args);
+  assert.ok(!asked && !kept);
+  rmSync(box.project);
+}
 export function settingScenes(lab: Fixture) {
   const edits = talk(lab);
   return {
+    async selected(box: Box) {
+      await lab.configure(box.agent);
+      writeFileSync(
+        join(box.agent, "trust.json"),
+        JSON.stringify({ [box.cwd]: true }),
+      );
+      await idle(box, lab);
+    },
     async switches(box: Box) {
       await lab.configure(box.agent);
       writeFileSync(
@@ -130,6 +188,7 @@ export function settingScenes(lab: Fixture) {
         const off = await session();
         assert.ok(!off.asked && off.kept);
         assert.equal(off.printed, "--no-mcp");
+        await planted(box, session);
       }
       if (process.platform !== "win32") {
         await notRead(box, lab);
