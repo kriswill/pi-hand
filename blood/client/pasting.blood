@@ -12,6 +12,7 @@ const STALLED: u64 = 1_000_000_000
 /// More than that would only make the prompt slow.
 const LARGEST: u64 = 1_048_576
 
+const PASTE_STARTS: str = "\x1b[200~"
 const PASTE_ENDS: str = "\x1b[201~"
 
 /// Escape does too, but where it is one byte Blood keeps the first, since the end of the paste
@@ -63,6 +64,8 @@ fn finish_paste(mut a: App) -> tui.Action {
 /// Also for text that the host has read from the clipboard.
 fn deliver(mut a: App, wanted: str, text: [u8]) -> tui.Action {
     if text.len() > LARGEST {
+        // It was no Yes either.
+        if wanted == goal(a) { back_to_no(mut a) }
         a.chat.hint = "Not pasted: more than 1 MB is too much. Save it to a file and name that."
         return .Redraw
     }
@@ -86,8 +89,16 @@ fn deliver(mut a: App, wanted: str, text: [u8]) -> tui.Action {
 fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
     a.touched = a.now
     if a.paste_left {
+        // Another paste waits for its end like any other. In pieces, a line end in it would be Enter.
+        for at in 0..piece.len() {
+            if !std.bytes.starts_with(piece[at..], std.bytes.of_str(PASTE_STARTS)) { continue }
+            if at > 0 && typed_anyway(mut a, piece[..at], false) is .Quit { return .Quit }
+            a.paste_left = false
+            a.escape_kept = false
+            return take_piece(mut a, piece[at + PASTE_STARTS.len()..], whole)
+        }
         a.paste_left = !whole
-        return typed_anyway(mut a, piece)
+        return typed_anyway(mut a, piece, whole)
     }
     let told = stalled(a)
     let starts = !piece.is_empty() && (piece[0] == 27 || piece[0] == 3)
@@ -100,7 +111,8 @@ fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
         a.paste_left = !whole
         // Blood only lets go of an Escape because of the next one, which it then keeps.
         a.escape_kept = piece[piece.len() - 1] == 27
-        return finish_paste(mut a)
+        let _ = finish_paste(mut a)
+        return .Redraw
     }
     let p = std.mem.replace(mut a.pasting, .None) ?? Pasting { text: std.bytes.Bytes.new(), at: a.now, goal: goal(a) }
     let before = p.text.len()
@@ -118,8 +130,10 @@ fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
     if whole { finish_paste(mut a) } else if told { .Redraw } else { .None }
 }
 
-/// Keys, or the rest of the paste after all. That is text, whatever is in it.
-fn typed_anyway(mut a: App, raw: [u8]) -> tui.Action {
+/// Keys, or the rest of the paste after all. That is text, whatever is in it, and so is what
+/// its end comes with. One by one they cannot be told apart, so none of them answers a
+/// question before a paste has ended.
+fn typed_anyway(mut a: App, raw: [u8], ends: bool) -> tui.Action {
     let kept = a.escape_kept && !raw.is_empty() && raw[0] == 27
     // By itself it is the user's next one, which has taken the place of the one before.
     let piece = if kept && raw.len() > 1 { raw[1..] } else { raw }
@@ -129,12 +143,17 @@ fn typed_anyway(mut a: App, raw: [u8]) -> tui.Action {
     for mark in s.marks { heard_mark(mut a, mark) }
     let plain = s.plain
     let one = std.text.from_utf8_lossy(plain.view_of())
-    if !one.is_empty() && std.text.next_grapheme(one, 0) < one.len() { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: plain.len().to_u32() }), plain.view_of()) }
+    if ends && one.is_empty() {
+        back_to_no(mut a)
+        return .Redraw
+    }
+    if !one.is_empty() && (ends || std.text.next_grapheme(one, 0) < one.len()) { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: plain.len().to_u32() }), plain.view_of()) }
     let keys = terminal.input_stream()
     let done: tui.Action = .Redraw
     loop {
         let ev = terminal.next_event(piece, mut keys.cursor, true)
         if ev is .None { return done }
+        if ev is .Key { code, .. } && questioned(a) && (code == terminal.KEY_ENTER || code == terminal.KEY_TAB || code == terminal.KEY_RIGHT) { continue }
         if heard(mut a, ev, piece) is .Quit { done = .Quit }
     }
 }

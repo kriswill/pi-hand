@@ -51,12 +51,14 @@ export async function summarize(
   };
   const title = `Summary of ${quoted(name)} · up to 500 characters · Enter reviews`;
   const mine = agent ? undefined : (kept.get(id) ?? saved);
-  const text = agent
+  const typed = agent
     ? await draft(ctx, source, fresh, propose, account, title)
     : await ctx.ui.editor(title, mine?.text ?? "");
-  if (text === undefined) {
+  if (typed === undefined) {
     return;
   }
+  // A pasted line often ends with a break.
+  const text = typed.trim();
   // Whoever wrote it first stays its author.
   const author = agent ? "model" : mine?.author;
   keep(kept, id, text, author);

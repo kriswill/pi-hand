@@ -45,7 +45,9 @@ fn watch_question(mut a: App) {
 }
 
 /// Every key goes to the question while there is one.
-fn question_key(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
+fn question_key(mut a: App, code: u32, all: u8, kind: u8) -> tui.Action {
+    // Caps Lock and Num Lock are no keys that are held.
+    let mods = all & 0x3f
     if code == terminal.KEY_ESCAPE && !a.trusting.is_empty() { return .Quit }
     if !a.trusting.is_empty() && !a.gate.opens(a.now) { return .Redraw }
     if code == terminal.KEY_ESCAPE {
@@ -58,7 +60,12 @@ fn question_key(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
         return .Redraw
     }
     let n = match a.chat.asked { .Some(q) => q.options.len(), .None => 0 }
-    if !a.readable || n == 0 || (mods != 0 && code != terminal.KEY_TAB) { return .Redraw }
+    if !a.readable || n == 0 { return .Redraw }
+    if q_sure(a) {
+        sure_key(mut a, code, mods)
+        return .Redraw
+    }
+    if mods != 0 && code != terminal.KEY_TAB { return .Redraw }
     if !a.trusting.is_empty() {
         // Nobody has seen yet what the key before it has chosen.
         if code == terminal.KEY_ENTER && !a.choice.opens(a.now) { return .Redraw }
@@ -85,13 +92,29 @@ fn question_key(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
     } else if a.typed.len() < 8 {
         a.typed.push(if code >= '0' && code <= '9' { "${code - '0'}" } else { "x" })
     }
-    a.picked = numbered(a.typed, q_sure(a), n)
+    a.picked = numbered(a.typed, n)
     .Redraw
 }
 
+/// Yes or no. Only → and Tab lead to Yes. The question can come in the middle of a
+/// sentence, so every other key leads back to No.
+fn sure_key(mut a: App, code: u32, mods: u8) {
+    if code == terminal.KEY_ENTER && mods == 0 {
+        let picked = a.picked
+        return answer_question(mut a, picked)
+    }
+    let yes = if code == terminal.KEY_TAB { mods & ~terminal.MOD_SHIFT == 0 && a.picked != .Some(1) } else { code == terminal.KEY_RIGHT && mods == 0 }
+    a.picked = .Some(if yes { 1 } else { 0 })
+}
+
+/// What was meant for the prompt, or for nothing here, agrees to nothing.
+fn back_to_no(mut a: App) { if q_sure(a) { a.picked = .Some(0) } }
+
+/// A question that the client shows by itself. Which of them let something happen, only who asks knows.
+fn questioned(a: App) -> bool { match a.chat.asked { .Some(q) => q.kind != .Model && q.kind != .Studio, .None => !a.trusting.is_empty() } }
+
 /// What the typed keys pick: a whole number from a list, and nothing else.
-fn numbered(typed: str, sure: bool, n: u64) -> Option<u64> {
-    if sure { return .Some(0) }
+fn numbered(typed: str, n: u64) -> Option<u64> {
     let i: u64 = 0
     if typed.starts_with("0") { return .None }
     for at in 0..typed.len() {
@@ -112,25 +135,47 @@ fn parts(q: chat.Question) -> (str, str) {
     (q.title[..end].clone(), rest)
 }
 
+/// How a question is laid out: in a card, or in a small window bare, with every row and
+/// column for its words.
+struct Fit { bare: bool, size: u16, body: u64, field: u16, needs: i64 }
+
+fn fit_of(a: App, q: chat.Question, w: u16, h: u16) -> Fit {
+    let first = !a.trusting.is_empty()
+    let size = std.num.min(if first { FIRST } else { CARD }, std.num.max(w, 2) - 2)
+    // Narrower windows are refused.
+    let body = (std.num.max(size, 16) - if first { 6 } else { 4 }).to_u64()
+    let field = field_rows(a, q, body, h)
+    // The border, two blank rows and the keys.
+    let needs = 5 + rows_in(q, body, field)
+    if first || needs <= h.to_i64() { return Fit { bare: false, size, body, field, needs } }
+    let size = std.num.max(w, NARROWEST)
+    let body = (size - 2).to_u64()
+    let field = field_rows(a, q, body, h)
+    Fit { bare: true, size, body, field, needs: rows_in(q, body, field) }
+}
+
+/// The rows of its words and of what answers it.
+fn rows_in(q: chat.Question, body: u64, field: u16) -> i64 {
+    let (title, message) = parts(q)
+    let rows = height(title, body) + height(message, body)
+    if takes_text(q) { rows += field.to_i64() } else if q.sure { rows += 1 } else { for o in q.options { rows += height(o, body - 5) } }
+    rows
+}
+
 fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     let first = !a.trusting.is_empty()
-    let size = std.num.min(if first { FIRST } else { CARD }, std.num.max(v.width(), 2) - 2)
     let side: u8 = if first { 2 } else { 1 }
-    // Narrower windows say so below.
-    let body = (std.num.max(size, 16) - 2 - 2 * side.to_u16()).to_u64()
     let (title, message) = parts(q)
-    // The border, two blank rows and the keys.
-    let needs = 5 + height(title, body) + height(message, body)
     let typing = takes_text(q)
-    let field = field_rows(a, q, body, v.height())
-    if typing { needs += field.to_i64() } else if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
+    let Fit { bare, size, body, field, needs } = fit_of(a, q, v.width(), v.height())
     a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
+    a.answer_width = body
     if !a.readable {
         a.typed = ""
         a.picked = if q.sure { .Some(0) } else if first { .Some(DECLINE) } else { .None }
         v.col(tui.Box { width: .Fill }) { mut v =>
             let leave = if first { "Esc quits" } else { "Esc cancels" }
-            v.text(if v.width() < NARROWEST { "$leave · Needs $NARROWEST columns" } else { "$leave · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
+            v.text(if first && v.width() < NARROWEST { "$leave · Needs $NARROWEST columns" } else { "$leave · Needs ${std.num.max(v.width(), NARROWEST)}×$needs" }, .{ bold: true, wrap: true, width: .Fill })
             v.text(if stalled(a) { PASTING } else { "Input blocked. Resize to review." }, .{ wrap: true, width: .Fill })
         }
         return
@@ -138,6 +183,16 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     let picked = a.picked
     let accent = styled(a, ink.plain(.Accent))
     let faint = styled(a, ink.plain(.Muted))
+    let keys = if stalled(a) { PASTING } else if a.paste_left && questioned(a) { "Paste anything to go on · ${if a.windows { "Esc" } else { "Ctrl+C" }} cancels" } else if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }
+    if bare {
+        v.col(tui.Box { width: .Fill, height: .Fill, padding: tui.Insets.x(1) }) { mut v =>
+            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true })
+            v.text_untrusted(message, .{ width: .Fill, wrap: true })
+            draw_answers(mut a, mut v, q, body, field, picked)
+            if needs < v.height().to_i64() { v.text(keys, .{ dim: true }) }
+        }
+        return
+    }
     let headed = first && needs + 2 <= v.height().to_i64()
     // Between the options, and then inside the border.
     let gaps = q.options.len().to_i64() - 1
@@ -163,18 +218,13 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 v.text_untrusted(message, .{ width: .Fill, wrap: true })
             }
             v.text(" ")
-            if typing {
-                draw_field(mut a, mut v, q, body, field)
-            } else if q.sure {
-                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => 
-                    for i in 0..q.options.len() { option(a, mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) }
-                    v.text(STOP)
-                }
-            } else {
+            if first {
                 for i in 0..q.options.len() {
                     if spaced && i > 0 { v.text(" ") }
-                    option(a, mut v, q, i, picked, true, faint, if first { accent.foreground } else { ui.tokens.PackedColor.default() })
+                    option(a, mut v, q, i, picked, true, faint, accent.foreground)
                 }
+            } else {
+                draw_answers(mut a, mut v, q, body, field, picked)
             }
         }
         if first {
@@ -185,8 +235,23 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 }
             }
         } else {
-            v.text(if stalled(a) { PASTING } else if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+            v.text(keys, .{ dim: true })
         }
+    }
+}
+
+/// A field, Yes and No, or a list.
+fn draw_answers(mut a: App, mut v: tui.View<Msg>, q: chat.Question, body: u64, field: u16, picked: Option<u64>) {
+    let plain = ui.tokens.PackedColor.default()
+    let faint = styled(a, ink.plain(.Muted))
+    if takes_text(q) { return draw_field(mut a, mut v, q, body, field) }
+    if !q.sure {
+        for i in 0..q.options.len() { option(a, mut v, q, i, picked, true, faint, plain) }
+        return
+    }
+    v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v =>
+        for i in 0..q.options.len() { option(a, mut v, q, i, picked, false, faint, plain) }
+        v.text(STOP)
     }
 }
 
@@ -195,7 +260,8 @@ fn option(a: App, mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option
     let name = q.options[i].clone()
     if !wide {
         v.row(tui.Box {}) { mut v =>
-            v.rich(.{}) { mut v => v.span("   ${terminal.sanitize(name)}   ", styled(a, ink.button(on))) }
+            // Brackets too: not everybody sees the color.
+            v.rich(.{}) { mut v => v.span(if on { " [ ${terminal.sanitize(name)} ] " } else { "   ${terminal.sanitize(name)}   " }, styled(a, ink.button(on))) }
             v.on_click(.Answered { option: i })
         }
         return

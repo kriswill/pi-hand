@@ -188,7 +188,7 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
             let .Some(p) = m.picture else { continue }
             let top = a.list.top(i) + m.row.to_i64() - shown.offset_y
             let from = std.num.max(top, 0)
-            let to = std.num.min(top + a.pictures[p].rows.to_i64(), a.rows)
+            let to = std.num.min(top + a.pictures[p].rows.to_i64(), uncovered(a))
             if to > from { out.push((i + (n + 1) * IN_UNIT, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64(), column: m.column + 1 })) }
         }
         let .Some(p) = a.units[i].picture else { continue }
@@ -196,7 +196,7 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
         let top = a.list.top(i) + 1 - shown.offset_y
         let rows = a.pictures[p].rows.to_i64()
         let from = std.num.max(top, 0)
-        let to = std.num.min(top + rows, a.rows)
+        let to = std.num.min(top + rows, uncovered(a))
         if to > from { out.push((i, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64() })) }
     }
     if a.thumb_at > 0 && thumb(a) is .Some(p) {

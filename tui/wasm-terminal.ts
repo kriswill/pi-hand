@@ -13,7 +13,7 @@ const enter = [
 ].join("");
 // What it can do. The answers arrive as input, and the client reads them.
 const probe =
-  "\u001bP+q524742\u001b\\\u001b[>q\u001b]11;?\u001b\\\u001b[?2031$p\u001b[?2027$p\u001b[?1016$p\u001b[?2026$p\u001b[?u\u001b[c";
+  "\u001bP+q524742\u001b\\\u001b[>q\u001b]11;?\u001b\\\u001b[?2031$p\u001b[?2027$p\u001b[?2026$p\u001b[?u\u001b[c";
 // First what makes the terminal talk, and once it is quiet the shell's screen.
 const hush = [
   "\u001b[?2048l",

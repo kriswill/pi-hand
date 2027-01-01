@@ -161,7 +161,9 @@ fn arrange(mut a: App, width: u16, height: u16) -> Rows {
     let rows = share_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = rows.history.to_i64()
+    // The notice covers the last row. Moved up by it, a button would not be where the next click goes.
+    a.rows = (rows.history + rows.notice).to_i64()
+    a.noticed = rows.notice > 0
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
@@ -188,10 +190,10 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     let r = arrange(mut a, v.width(), v.height())
     let (editor, working) = (r.editor, r.working)
     a.thumb_at = if r.staged > 1 { r.history + r.above() + r.notice } else { 0 }
-    a.noticed = r.notice > 0
     a.plays = r.edits > 0
     // The working line follows the last row of a short conversation.
-    let content = if working > 0 { std.num.min(a.rows, a.list.total_rows()) } else { a.rows }
+    let room = r.history.to_i64()
+    let content = if working > 0 { std.num.min(room, a.list.total_rows()) } else { room }
     let shown = a.list.visible_range(a.rows, 0)
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
         v.col(tui.Box { width: .Fill, height: .Fixed(content.to_u16()), clip: true }) { mut v =>
@@ -203,7 +205,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             }
         }
         draw_working(a, mut v, working)
-        if content < a.rows { v.col(tui.Box { width: .Fill, height: .Fixed((a.rows - content).to_u16()) }) { _ => } }
+        if content < room { v.col(tui.Box { width: .Fill, height: .Fixed((room - content).to_u16()) }) { _ => } }
         if r.edits > 0 { draw_edit(a, mut v) }
         if !beside_chat(a) {
             if a.waiting.open {

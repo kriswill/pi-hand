@@ -115,3 +115,25 @@ test "each answer is about its own copy, in whatever order they come" {
         }
     }
 }
+
+test "what is copied stays where it is, so that the next click finds its button" {
+    let a = ready()?
+    for i in 0..20 { say(mut a, "assistant", "Reply $i")? }
+    say(mut a, "assistant", "```ts\\nconst a = 1;\\n```")?
+    // Only the last row is covered.
+    say(mut a, "assistant", "The end")?
+    let before = lines_with(seen_at(mut a, 60, 24))
+    a.copied = .Some(Copied { unit: 0, source: 0, name: "code" })
+    a.copy_ok = true
+    a.copied_until = a.now + RECEIPT
+    let seen = seen_at(mut a, 60, 24)
+    assert before.len() > 5 && seen.contains("✓ Copied code") && lines_with(seen) == before
+}
+
+/// Where the replies are, and the code.
+fn lines_with(seen: str) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    let lines = seen.split("\n")
+    for i in 0..lines.len() { if lines[i].contains("Reply") || lines[i].contains("const a") { out.push((i, lines[i].clone())) } }
+    out
+}

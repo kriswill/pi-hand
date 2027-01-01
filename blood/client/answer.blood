@@ -18,6 +18,7 @@ fn begin_answer(mut a: App, q: chat.Question) {
     if q.kind == .Model && !q.options.is_empty() { a.picked = .Some(0) }
     a.gate.shut(STARTLED, a.now)
     a.answer_top = 0
+    a.answer_width = 0
 }
 
 /// Only what could stand on one line goes to the model.
@@ -38,10 +39,11 @@ fn units(s: str) -> u64 {
 
 fn send_answer(mut a: App, q: chat.Question) {
     if !a.gate.opens(a.now) { return }
-    let text = a.answer.text()
+    // A pasted line often ends with a break. A page can be code, so it goes as it is.
+    let text = if q.kind == .Page { a.answer.text() } else { label.trim(a.answer.text()) }
     if q.kind == .Model {
         if q.options.is_empty() {
-            text = label.trim(sayable(text)).clone()
+            text = label.trim(sayable(text))
             if text.is_empty() || units(text) > LIMIT { return }
         } else {
             let .Some(i) = a.picked else { return }
@@ -134,8 +136,9 @@ fn draw_panel(mut a: App, mut v: tui.View<Msg>) {
 
 fn v_width(a: App) -> u64 { a.width.to_u64() }
 
-/// The columns of the field, as the question on screen has them.
-fn answer_room(a: App, q: chat.Question) -> u64 { if q.kind == .Model { std.num.max(a.width.to_u64(), 12) - 4 } else { less(std.num.min(CARD.to_u64(), std.num.max(a.width.to_u64(), 2) - 2), 4) } }
+/// The columns of the field, as it was last drawn: the window can have changed since the
+/// conversation was.
+fn answer_room(a: App, q: chat.Question) -> u64 { if q.kind == .Model { std.num.max(a.width.to_u64(), 12) - 4 } else if a.answer_width > 0 { a.answer_width } else { fit_of(a, q, a.width, a.height).body } }
 
 /// Below the words of another question, in its card.
 fn draw_field(mut a: App, mut v: tui.View<Msg>, q: chat.Question, room: u64, rows: u16) {
