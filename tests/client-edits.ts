@@ -115,9 +115,14 @@ for (const follow of [false, true]) {
       "[pi-hand: turn ",
     ),
   );
-  assert.ok(
-    !JSON.stringify(requests.at(-1)?.messages).includes("[pi-hand: context"),
+  // The notes that --hand-feedback saved before stay. Telemetry adds none.
+  const [before, after] = [requests[0], requests.at(-1)].map((body) =>
+    required(body).messages.filter((m) =>
+      JSON.stringify(m.content ?? "").includes("[pi-hand: context"),
+    ),
   );
+  assert.ok(before?.length);
+  assert.deepEqual(after, before);
   keys("C-d");
   await waitFor("EXIT=0");
 }
