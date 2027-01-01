@@ -45,11 +45,11 @@ const table: Record<string, string> = {
   res: all,
   "wasm ": inner,
   "wasm r": inner,
-  "config ": "show",
+  "config ": "show get set unset",
   "config show ": "",
   "help ": "flags",
   "help flags ": "",
-  "completions ": "bash zsh fish",
+  "completions ": "bash zsh fish powershell",
   "completions bash ": "",
   "resume ": "sessions",
   "-r ": "sessions",
@@ -89,8 +89,8 @@ const table: Record<string, string> = {
   "resume --no-mcp ": "",
   "login --resume ": "",
   "wasm wasm ": "",
-  "config --config a.toml ": "show",
-  "completions --no-wasm ": "bash zsh fish",
+  "config --config a.toml ": "show get set unset",
+  "completions --no-wasm ": "bash zsh fish powershell",
   "--model ": "",
   "--provider ": "",
   "--tools ": "",
@@ -197,7 +197,17 @@ async function launches(argv: Array<string>) {
     expect(plain).toEqual(["config", "show"]);
     return;
   }
-  const { args, short } = parseLaunch(plain, "");
+  const settled = await prepare(
+    plain.filter((arg) => /feedback|edits|read-only/u.test(arg)),
+    { launch: "/", isolated: true },
+  );
+  expect(settled).toBeDefined();
+  const { args, short } = parseLaunch(
+    plain.filter(
+      (arg) => !/^--(?:no-hand-feedback|hand-auto-edits)$/u.test(arg),
+    ),
+    "",
+  );
   const choices = new Set(["--session", "--continue", "--no-session"]);
   const chosen = args.filter((arg) => choices.has(arg)).length;
   expect(chosen + (short === undefined ? 0 : 1)).toBeLessThan(2);

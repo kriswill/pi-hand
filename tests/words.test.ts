@@ -57,6 +57,7 @@ const table = {
   completions: "--completions",
   "completions bash": "--completions=bash",
   "completions zsh": "--completions=zsh",
+  "completions powershell": "--completions=powershell",
   "completions fish --no-wasm": "--completions=fish --no-wasm",
   version: "--version",
   "-v": "--version",
@@ -76,6 +77,11 @@ const table = {
   "login --no-session": "--open=login --no-session",
   "config --config a.toml show": "config --config a.toml show",
   "config --wasm show": "config --wasm show",
+  "config get edits": "config get edits",
+  "config set edits auto": "config set edits auto",
+  "config set wasm --config a.toml on": "config set wasm --config a.toml on",
+  "config unset guide --config=a.toml": "config unset guide --config=a.toml",
+  "config set edits -h": "--help",
   help: "--help",
   "-h": "--help",
   "doctor --help": "--help",
@@ -101,6 +107,7 @@ test("today's options come out unchanged, with any value", () => {
     "--config a.toml config show",
     "--wasm config show",
     "--no-wasm --config=a.toml config show",
+    "--config a.toml config set telemetry on",
     "--self-test anything at all",
     `${pinFlag} {"explicit":"/a"} --thinking low`,
   ]) {
@@ -222,6 +229,11 @@ test("the options that are known here are those that the clients take", async ()
       await expect(
         prepare([option], { launch: "/", isolated: true }),
       ).rejects.toThrow(/needs a file path|is internal/u);
+    } else if (["--no-hand-feedback", "--hand-auto-edits"].includes(option)) {
+      // The launcher takes them out. Neither client knows them.
+      expect(() => parseLaunch(args, "")).toThrow("Unsupported option");
+      const settled = await prepare(args, { launch: "/", isolated: true });
+      expect(settled?.args).not.toContain(option);
     } else if (!/^--(?:no-)?wasm$/u.test(option)) {
       try {
         parseLaunch(args, "");
@@ -276,7 +288,22 @@ const mistakes: Record<string, string> = {
   "login now": "Unexpected word after login: now. See ph help.",
   "doctor --no-mcp": "doctor takes no options: --no-mcp. See ph help.",
   "resume 25ff63a8 now": "Unexpected word after resume: now. See ph help.",
-  "config get": "Unexpected word after config: get. See ph help.",
+  "config got": "Unexpected word after config: got. See ph help.",
+  "config get":
+    "config get needs a name: guide, introduction, reminders, wasm, telemetry, feedback or edits. See ph help flags.",
+  "config get gide":
+    "Unknown setting: gide. It can be guide, introduction, reminders, wasm, telemetry, feedback or edits. See ph help flags.",
+  "config get edits now":
+    "Unexpected word after config get edits: now. See ph help flags.",
+  "config set edits":
+    "config set edits needs a value: auto, confirm or off. See ph help flags.",
+  "--config a.toml config set edits on":
+    "edits cannot be on. It can be auto, confirm or off. See ph help flags.",
+  "config set telemetry on off":
+    "Unexpected word after the value of telemetry: off. It takes one word. See ph help flags.",
+  "config set edits --auto": "Unsupported option: --auto\nSee ph help flags.",
+  "config set edits auto --no-mcp":
+    "Unsupported option: --no-mcp\nSee ph help flags.",
   "config show now": "Unexpected word after config show: now. See ph help.",
   completion: 'Unknown command: completion. Did you mean "completions"?',
   "completions tcsh": "Unexpected word after completions: tcsh. See ph help.",

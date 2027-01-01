@@ -31,6 +31,8 @@ for f in LICENSE.md THIRD_PARTY_NOTICES.md; do
 done
 client=$work/home/pi-hand/windows/start.mjs
 run "$client" --self-test
+# Tab in PowerShell: the words come in a variable.
+[[ $(PI_HAND_WORDS='1 --thinking h' "$node" "$client" --complete powershell) == high ]] || { echo 'No answer to Tab' >&2; exit 1; }
 if run "$app/install.mjs" 2>/dev/null; then echo 'Existing install overwritten'; exit 1; fi
 run "$client" --version
 prefix="$work/managed/bin"
@@ -43,6 +45,10 @@ ln -s "$pi" "$root/releases/$version/node_modules/@earendil-works/pi-coding-agen
 dest="$work/Zoë's installed client"
 run "$app/install.mjs" --destination "$dest"
 run "$dest/windows/start.mjs" --self-test
+# The ZIP has no command on PATH, so the line for the profile has the path, quoted.
+line="& '${dest//\'/\'\'}/pi-hand.ps1' completions powershell | Out-String | Invoke-Expression"
+guide=$(run "$dest/windows/start.mjs" completions)
+grep -qxF "  $line" <<<"$guide" || { echo "Expected: $line, got: $guide" >&2; exit 1; }
 printf '1.10.0\r\n' > "$root/current-version"
 if run "$dest/windows/start.mjs" --version >"$work/stale" 2>&1; then echo 'Stale Pi accepted'; exit 1; fi
 grep -qF 'The Windows ZIP requires managed Pi' "$work/stale"

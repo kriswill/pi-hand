@@ -10,8 +10,13 @@ export type Guide = {
   introduction: string;
   reminders: Map<number, string>;
 };
-// What the launcher reads from the user's own file. The model never sees it.
-type Client = { wasm?: boolean };
+// What the launcher reads from the user's own file, for itself.
+type Client = {
+  wasm?: boolean;
+  telemetry?: boolean;
+  feedback?: boolean;
+  edits?: "auto" | "confirm" | "off";
+};
 export type Settings = Partial<Guide> & {
   client?: Client;
   /** Names that this version does not use. A later one may. */
@@ -76,24 +81,42 @@ function line(value: unknown, name: string) {
 async function toml(text: string, parser?: Parser, origin?: Origin) {
   const root = await readToml(text, parser);
   const names = table(root, "the file");
-  // A project never chooses the client, so there the table is like an unknown one.
+  // A project chooses none of it, so there the table is like an unknown one.
   const own = origin !== "project";
   const pictx = get(root, "pictx") ?? {};
   const client = own ? get(root, "client") : undefined;
   const keys = ["guide", "introduction", "reminders"];
   const ignored = unknown(table(pictx, "[pictx]"), keys, "pictx.");
   if (client !== undefined) {
-    ignored.push(...unknown(table(client, "[client]"), ["wasm"], "client."));
+    const own = Object.keys(clientDefaults);
+    ignored.push(...unknown(table(client, "[client]"), own, "client."));
   }
   ignored.push(...unknown(names, own ? ["pictx", "client"] : ["pictx"]));
   return { pictx, client, ignored };
 }
-function clientTable(value: unknown): Client {
-  const wasm = get(value, "wasm");
-  if (wasm !== undefined && typeof wasm !== "boolean") {
-    throw new ConfigProblem("wasm must be true or false");
+function toggle(value: unknown, name: string) {
+  const on = get(value, name);
+  if (on !== undefined && typeof on !== "boolean") {
+    throw new ConfigProblem(`${name} must be true or false`);
   }
-  return { wasm };
+  return on;
+}
+function clientTable(value: unknown): Client {
+  const edits = get(value, "edits");
+  if (
+    edits !== undefined &&
+    edits !== "auto" &&
+    edits !== "confirm" &&
+    edits !== "off"
+  ) {
+    throw new ConfigProblem('edits must be "auto", "confirm" or "off"');
+  }
+  return {
+    wasm: toggle(value, "wasm"),
+    telemetry: toggle(value, "telemetry"),
+    feedback: toggle(value, "feedback"),
+    edits,
+  };
 }
 function reminders(value: unknown) {
   const names = table(value, "[pictx.reminders]");
@@ -167,16 +190,34 @@ export function merge(
   }
   return { config, origins, revision: revision(config) };
 }
-/** Whether the user's file chooses the WebAssembly client. Not part of the identifier. */
-export function wasmSetting(
+const clientDefaults: Required<Client> = {
+  wasm: false,
+  telemetry: false,
+  feedback: false,
+  edits: "auto",
+};
+export type ClientSettings = {
+  [Key in keyof Client]-?: { value: Required<Client>[Key]; origin: Origin };
+};
+/** What the user's own file says for the launcher. Not part of the identifier. */
+export function clientSettings(
   layers: ReadonlyArray<{ origin: Origin; settings: Settings }>,
-): { wasm: boolean; origin: Origin } {
-  for (const { origin, settings } of layers) {
-    if (settings.client?.wasm !== undefined) {
-      return { wasm: settings.client.wasm, origin };
+): ClientSettings {
+  function find<Key extends keyof Client>(key: Key) {
+    for (const { origin, settings } of layers) {
+      const value = settings.client?.[key];
+      if (value !== undefined) {
+        return { value, origin };
+      }
     }
+    return { value: clientDefaults[key], origin: "built in" as const };
   }
-  return { wasm: false, origin: "built in" };
+  return {
+    wasm: find("wasm"),
+    telemetry: find("telemetry"),
+    feedback: find("feedback"),
+    edits: find("edits"),
+  };
 }
 // Same effective settings, same identifier, whichever files supplied them.
 function revision({ guide, introduction, reminders: levels }: Guide) {

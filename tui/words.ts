@@ -2,9 +2,15 @@
 // does it, before anything else looks at the arguments: what comes out goes in again
 // unchanged. bin/pi-hand.mjs needs it before Pi loads, so nothing of Pi is imported here.
 import { existsSync } from "node:fs";
-import { join, posix } from "node:path";
+import { join } from "node:path";
+import { named, order } from "../src/config/names.ts";
 import { distance } from "./distance.ts";
 import { root } from "./layout.ts";
+import { Mistake, shown } from "./mistake.ts";
+import { typed } from "./typed-name.ts";
+
+export { Mistake, shown, typed };
+export { typedName } from "./typed-name.ts";
 
 export type Command = {
   name: string;
@@ -75,7 +81,7 @@ export const commands: ReadonlyArray<Command> = [
   },
   {
     name: "config",
-    about: "Show your settings and where they come from",
+    about: "Show your settings; config set NAME VALUE changes one",
     to: ["config", "show"],
     options: true,
     care: true,
@@ -117,7 +123,7 @@ export const commands: ReadonlyArray<Command> = [
   },
   {
     name: "completions",
-    about: "Complete with Tab in bash, zsh and fish",
+    about: "Complete with Tab in bash, zsh, fish and PowerShell",
     to: ["--completions"],
     care: true,
   },
@@ -138,7 +144,7 @@ export const commands: ReadonlyArray<Command> = [
   },
 ];
 /** The word that can follow `completions`. */
-export const shells = ["bash", "zsh", "fish"];
+export const shells = ["bash", "zsh", "fish", "powershell"];
 const scripts = [
   "--completions",
   ...shells.map((shell) => `--completions=${shell}`),
@@ -179,7 +185,9 @@ export const known = new Map<string, boolean>([
     "--hand-simple-context",
     "--hand-read-only",
     "--hand-confirm-edits",
+    "--hand-auto-edits",
     "--hand-feedback",
+    "--no-hand-feedback",
     "--hand-recall",
     "--hand-batch",
     "--hand-pictx",
@@ -213,30 +221,6 @@ export const alone = new Set([
   "--version",
   ...scripts,
 ]);
-
-/** What is wrong, and the part of it that is a command to type instead. */
-export class Mistake extends Error {
-  constructor(
-    message: string,
-    readonly suggested: string,
-  ) {
-    super(message);
-  }
-  static is(value: unknown): value is Mistake {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      Object.prototype.isPrototypeOf.call(this.prototype, value)
-    );
-  }
-}
-/** What the user typed, so that it can neither act on the terminal nor fill it. */
-export function shown(typed: string) {
-  const safe = Array.from(
-    typed.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/gu, "?"),
-  );
-  return safe.length > 40 ? `${safe.slice(0, 39).join("")}…` : safe.join("");
-}
 
 export const find = (word = "") =>
   commands.find(
@@ -314,7 +298,7 @@ function refusal(arg: string, { called, after }: Place) {
 /** What is left without the choice of a client and of a settings file. Both can be anywhere,
  * even in front of another option's value: src/config/launch.ts takes them out first, too.
  * Undefined if it refuses what is said about the file. */
-function bare(argv: ReadonlyArray<string>) {
+export function bare(argv: ReadonlyArray<string>) {
   const rest: Array<string> = [];
   let chosen = false;
   const input = argv.filter((arg) => !client.has(arg)).values();
@@ -358,6 +342,9 @@ function plain(argv: ReadonlyArray<string>, called: string) {
   const rest = bare(argv);
   if (!rest || rest.includes("--help") || single(rest) || shows(rest)) {
     return [...argv];
+  }
+  if (named(rest)) {
+    return one(rest, called) ?? [...argv];
   }
   if (rest.length === 1 && rest[0] === "-v") {
     return ["--version"];
@@ -404,9 +391,28 @@ function paired(command: Command, { rest, called }: Ask) {
   const more = rest.filter((_, i) => i !== at);
   return simple({ ...command, to }, { rest: more, called });
 }
+/** `config get`, `set` and `unset`. Answers only for what asks for help. */
+function one(own: ReadonlyArray<string>, called: string) {
+  const option = own.find((arg) => arg.startsWith("-"));
+  if (option === "-h") {
+    return ["--help"];
+  }
+  if (option !== undefined) {
+    throw refusal(option, { called, after: `config ${own[1]}` });
+  }
+  const found = order(own, shown);
+  if (typeof found === "string") {
+    const see = `${called} help flags`;
+    throw new Mistake(`${found} See ${see}.`, see);
+  }
+  return undefined;
+}
 /** `config show` and `help flags`, which have always been more than a word. */
 function longer({ name, to }: Command, { rest, called }: Ask) {
   const own = bare(rest) ?? [];
+  if (named([name, ...own])) {
+    return one([name, ...own], called) ?? [name, ...rest];
+  }
   const word = name === "help" ? "flags" : "show";
   const both = own[0] === word;
   const after = both ? `${name} ${word}` : name;
@@ -540,16 +546,3 @@ export function settleWords() {
   }
   return true;
 }
-
-/** How the user called this. Only Node says which link that was. Bun says where it leads,
- * so the launcher in front of it passes the name on, or else the shell that ran the link.
- * On Windows both names have the same launcher, and nobody knows. */
-export function typedName(
-  env: NodeJS.ProcessEnv = process.env,
-  file = process.argv[1],
-  bun = !!process.versions.bun,
-) {
-  const link = env.PI_HAND_TYPED ?? (bun ? env._ : file);
-  return posix.basename(link ?? "") === "ph" ? "ph" : "pi-hand";
-}
-export const typed = typedName();

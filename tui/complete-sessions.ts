@@ -18,9 +18,10 @@ import { oneLine } from "./session-file.ts";
 import { middle, when } from "./session-list.ts";
 
 const most = 50;
-/** When to stop looking at files, for titles and at all, in ms since the process started. */
-const limits = { files: 700, titles: 1100, end: 1400 };
-const late = (limit: number) => performance.now() > limit;
+/** When to stop looking at files, for titles and at all, in ms since the reading began.
+ * Loading Pi comes before that, and can take as long on a slow computer. */
+const limits = { files: 400, titles: 700, end: 1000 };
+const late = (limit: number) => performance.now() >= limit;
 
 type Found = { file: string; id: string; at: number };
 /** The latest first. Out of time, the file's name says when a session began. */
@@ -126,21 +127,22 @@ export function savedSessions(
   cwd: string,
   { files, titles, end } = limits,
 ): Array<Candidate> {
+  const start = performance.now();
   const found: Array<Candidate> = [];
   const dir = SessionManager.create(cwd).getSessionDir();
   let all: Array<Found>;
   try {
-    all = latest(dir, files);
+    all = latest(dir, start + files);
   } catch {
     // Nothing is saved here yet, or nobody may look.
     return found;
   }
   const short = shortIds(cwd);
   for (const session of all) {
-    if (found.length === most || late(end)) {
+    if (found.length === most || late(start + end)) {
       break;
     }
-    const facts = candidate(cwd, session, titles);
+    const facts = candidate(cwd, session, start + titles);
     if (facts) {
       found.push({ value: short(session.id), ...facts });
     }

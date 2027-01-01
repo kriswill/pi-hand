@@ -84,6 +84,12 @@ function operator(ctx: ExtensionContext, ask: boolean): Operator {
   };
 }
 
+/** Only about what is for the model. The launcher has used the rest. */
+const idle = (names: Array<string>) =>
+  names.length
+    ? `The selected pi-hand configuration sets ${names.join(", ").replace(/, (?=[^,]*$)/u, " and ")}. That has no effect here: it needs a trusted, saved session with Bash, the default prompt and context edits.`
+    : undefined;
+
 // Reading happens in the input hook, the last point that can stop a prompt.
 // The run then keeps one snapshot through steering, retries and follow-ups.
 export class GuideSettings {
@@ -119,10 +125,7 @@ export class GuideSettings {
     }
     const files = this.files(ctx);
     if (!files) {
-      // Only where a launcher has chosen files, and read them.
-      if (!("unread" in pinnedFiles(this.p))) {
-        await this.load(ctx).files?.warnIgnored(operator(ctx, false));
-      }
+      await this.look(ctx);
       return undefined;
     }
     if (await files.refresh(operator(ctx, true))) {
@@ -132,6 +135,12 @@ export class GuideSettings {
     publish(ctx.ui, { kind: "unsent", value: "1" });
     return { action: "handled" as const };
   }
+  /** Only where a launcher has chosen files, and read them. */
+  private async look(ctx: ExtensionContext) {
+    if (!("unread" in pinnedFiles(this.p))) {
+      await this.load(ctx).files?.warnIgnored(operator(ctx, false));
+    }
+  }
   private async begin(
     { messageType }: BeforeAgentStartEvent,
     ctx: ExtensionContext,
@@ -139,6 +148,10 @@ export class GuideSettings {
     const files = this.files(ctx);
     if (!files) {
       this.snapshot = undefined;
+      // An extension message has not been through the input hook.
+      if (messageType !== "user") {
+        await this.look(ctx);
+      }
       return;
     }
     // An extension message can start the first run without any user input.
@@ -185,7 +198,7 @@ export class GuideSettings {
     if (this.inert || !this.p.enabled()) {
       return;
     }
-    const { pin } = this.load(ctx);
+    const { pin, files } = this.load(ctx);
     if (pin === unpinned && !capable(this.p, ctx)) {
       return;
     }
@@ -193,7 +206,7 @@ export class GuideSettings {
       "unread" in pin
         ? `pi-hand settings are off. ${pin.unread}`
         : "explicit" in pin
-          ? "The selected pi-hand configuration has no effect on what the model is told here. That needs a trusted, saved session with Bash, the default prompt and context edits."
+          ? idle(files?.guidance() ?? [])
           : undefined;
     if (text) {
       this.inert = true;

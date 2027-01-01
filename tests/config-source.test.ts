@@ -104,6 +104,7 @@ test("a pin round-trips and rejects anything but absolute paths", () => {
   expect(readPin(JSON.stringify(pin))).toEqual(pin);
   for (const good of [
     { explicit: "/x.toml", via: "--config" as const, ...places },
+    { explicit: "/x.toml", via: "--config" as const, project: "/z", ...places },
     { personal: "/y.toml", project: "/z.toml", trust: "how", ...places },
     { agent: "/agent" },
   ]) {
@@ -112,6 +113,7 @@ test("a pin round-trips and rejects anything but absolute paths", () => {
   for (const bad of [
     { explicit: "x.toml", via: "--config" },
     { explicit: "/x.toml" },
+    { explicit: "/x.toml", via: "--config", project: "z" },
     { explicit: "/x.toml", via: "--config", personal: "/y.toml" },
     { personal: "/a/../b" },
     { project: 1 },

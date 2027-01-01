@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { bothClients, during, quit, sandbox } from "./launch-box.ts";
 import type { Box, Running } from "./launch-box.ts";
 import { openScenes } from "./open-scenes.ts";
+import { settingScenes } from "./setting-scenes.ts";
 import { removeFolder } from "./wasm-terminal.ts";
 import { required } from "./required.ts";
 
@@ -378,6 +379,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
   },
 
   ...openScenes({ configure, requests, model }),
+  ...settingScenes({ configure, fixture, messageText, requests, model }),
 
   async login(box) {
     const auth = join(box.agent, "auth.json");
