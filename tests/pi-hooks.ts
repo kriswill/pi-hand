@@ -5,6 +5,7 @@ import type {
   ExtensionContext,
   ContextEventResult,
   ExtensionHandler,
+  MessageEndEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { context, testModel } from "./pi-fixture.ts";
 import { assistantMessage } from "./messages.ts";
@@ -31,23 +32,43 @@ type Selected =
   | "agent_end";
 type Registration =
   | {
-      [K in Selected]: [
-        K,
-        ExtensionHandler<
-          Event<K>,
-          K extends "context" | "context_with_system"
-            ? ContextEventResult
-            : unknown
-        >,
-      ];
+      [K in Selected]: [K, Registered<K>];
     }[Selected]
   | [Exclude<ExtensionEvent["type"], Selected>, unknown];
+type Returned = ReturnType<Registered<"message_end">>;
+type Registered<K extends Selected> = ExtensionHandler<
+  Event<K>,
+  K extends "context" | "context_with_system"
+    ? ContextEventResult
+    : K extends "message_end"
+      ? MessageEndEventResult
+      : unknown
+>;
 type Hook = (params: Payload, ctx: ExtensionContext) => void;
+type Finalizer = (message: Message, ctx: ExtensionContext) => Returned;
 type Projection = ExtensionHandler<Event<"context">, ContextEventResult>;
 type WithSystem = ExtensionHandler<
   Event<"context_with_system">,
   ContextEventResult
 >;
+type Message = Event<"message_end">["message"];
+const finalizer = ([type, change]: Registration): Array<Finalizer> =>
+  type === "message_end"
+    ? [(message, ctx) => change({ type, message }, ctx)]
+    : [];
+/** The message as Pi saves it, after all that may change it. */
+const finalize = (
+  finalizers: ReadonlyArray<Finalizer>,
+  message: Message,
+  ctx: ExtensionContext,
+) =>
+  finalizers.reduce((now, change) => {
+    const next = change(now, ctx);
+    if (next && "then" in next) {
+      throw Error("Expected a synchronous change");
+    }
+    return next?.message ?? now;
+  }, message);
 type Payload = {
   message?: Event<"message_end">["message"];
   aborted?: boolean;
@@ -62,6 +83,7 @@ export function hooks() {
   const all = new Map<string, Array<Hook>>();
   let project: Projection | undefined;
   let system: WithSystem | undefined;
+  const finalizers: Array<Finalizer> = [];
   const on: ExtensionAPI["on"] = (...registration: Registration) => {
     const [name, callback] = registration;
     if (name === "context") {
@@ -69,6 +91,7 @@ export function hooks() {
     } else if (name === "context_with_system") {
       system = callback;
     } else {
+      finalizers.push(...finalizer(registration));
       const listener = dispatch(registration);
       if (listener) {
         all.set(name, [...(all.get(name) ?? []), listener]);
@@ -83,13 +106,12 @@ export function hooks() {
     if (!listeners) {
       throw Error("Missing listener: " + name);
     }
-    for (const listener of listeners) {
-      listener(params, ctx);
-    }
+    listeners.forEach((listener) => listener(params, ctx));
   }
   return {
     on,
     fire,
+    saved: finalize.bind(null, finalizers),
     maybe(name: string, ctx: ExtensionContext) {
       if (all.has(name)) {
         fire(name, {}, ctx);
@@ -195,7 +217,7 @@ function agentEvent([type, fn]: Registration): Hook | undefined {
         if (!message) {
           throw Error("Missing message");
         }
-        return fn({ type, message }, ctx);
+        void fn({ type, message }, ctx);
       };
     case "message_update":
       return ({ assistantMessageEvent }, ctx) => {

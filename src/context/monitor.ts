@@ -329,8 +329,8 @@ function inventory(
   leaf: string,
   cached: Cache | undefined,
 ) {
-  // Current-turn assistant/tool rows cannot become candidates until the
-  // next user boundary. A reused call ID can invalidate an older pair.
+  // Current-turn assistant/tool rows cannot become candidates until the next
+  // user boundary, or with an edit, whose entry ends this cache. A reused call ID can invalidate an older pair.
   // Never reuse this cache for authorization, projection or recall.
   const previous = cached;
   const sameTurn =

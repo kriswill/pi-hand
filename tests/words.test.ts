@@ -82,6 +82,14 @@ const table = {
   "config set wasm --config a.toml on": "config set wasm --config a.toml on",
   "config unset guide --config=a.toml": "config unset guide --config=a.toml",
   "config set edits -h": "--help",
+  strategy: "config strategy",
+  "config strategy": "config strategy",
+  "strategy --config a.toml": "config strategy --config a.toml",
+  "strategy selective": "config set strategy selective",
+  "strategy --config a.toml passive":
+    "config set strategy --config a.toml passive",
+  "strategy -h": "--help",
+  "strategy selective -h": "--help",
   help: "--help",
   "-h": "--help",
   "doctor --help": "--help",
@@ -290,9 +298,9 @@ const mistakes: Record<string, string> = {
   "resume 25ff63a8 now": "Unexpected word after resume: now. See ph help.",
   "config got": "Unexpected word after config: got. See ph help.",
   "config get":
-    "config get needs a name: guide, introduction, reminders, wasm, telemetry, feedback or edits. See ph help flags.",
+    "config get needs a name: guide, introduction, reminders, wasm, telemetry, feedback, edits or strategy. See ph help flags.",
   "config get gide":
-    "Unknown setting: gide. It can be guide, introduction, reminders, wasm, telemetry, feedback or edits. See ph help flags.",
+    "Unknown setting: gide. It can be guide, introduction, reminders, wasm, telemetry, feedback, edits or strategy. See ph help flags.",
   "config get edits now":
     "Unexpected word after config get edits: now. See ph help flags.",
   "config set edits":
@@ -303,6 +311,12 @@ const mistakes: Record<string, string> = {
     "Unexpected word after the value of telemetry: off. It takes one word. See ph help flags.",
   "config set edits --auto": "Unsupported option: --auto\nSee ph help flags.",
   "config set edits auto --no-mcp":
+    "Unsupported option: --no-mcp\nSee ph help flags.",
+  "strategy adaptive":
+    "strategy cannot be adaptive. It can be passive or selective. See ph help flags.",
+  "strategy selective now":
+    "Unexpected word after the value of strategy: now. It takes one word. See ph help flags.",
+  "strategy selective --no-mcp":
     "Unsupported option: --no-mcp\nSee ph help flags.",
   "config show now": "Unexpected word after config show: now. See ph help.",
   completion: 'Unknown command: completion. Did you mean "completions"?',

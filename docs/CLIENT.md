@@ -163,6 +163,7 @@ pi-hand config unset edits        # takes the value out again
 | `telemetry` | `on`, `off` | `off` |
 | `feedback` | `on`, `off` | `off` |
 | `edits` | `auto`, `confirm`, `off` | `auto` |
+| `strategy` | `passive`, `selective` | `passive` |
 
 - With `wasm`, `telemetry` and `feedback`, `true` and `false` work for `on` and `off`. For these three, `config get` always prints `on` or `off`; the file and `config show` say `true` or `false`.
 - `config get reminders` prints one line for each level. To change reminders, edit the file.
@@ -172,21 +173,38 @@ pi-hand config unset edits        # takes the value out again
 
 ### Set once what would need an option
 
-From the release after 0.7.1, three settings under `[client]` stand for an option at every start, in both clients:
+From the release after 0.7.1, four settings under `[client]` stand for an option at every start, in both clients:
 
 ```toml
 [client]
 telemetry = true   # as --hand-telemetry
 feedback = true    # as --hand-feedback
 edits = "confirm"  # as --hand-confirm-edits; "off" is --hand-read-only
+strategy = "selective"  # as --hand-strategy selective
 ```
 
-- An option about the same subject wins for one launch: `--hand-telemetry` or `--no-hand-telemetry`, `--hand-feedback` or `--no-hand-feedback`, and `--hand-auto-edits`, `--hand-confirm-edits` or `--hand-read-only`.
-- The resume command printed on exit repeats which of these options you typed, not those from your settings. As before, it repeats `--hand-feedback` only together with `--hand-pictx`.
+- An option about the same subject wins for one launch: `--hand-telemetry` or `--no-hand-telemetry`, `--hand-feedback` or `--no-hand-feedback`, `--hand-auto-edits`, `--hand-confirm-edits` or `--hand-read-only`, and `--hand-strategy`. With `--hand-pictx`, `strategy` does not apply.
+- The resume command printed on exit repeats which of these options you typed, not those from your settings.
 - As with `wasm`, a project’s file cannot set them, also if you name its `.pi-hand/config.toml` with `--config` or `PI_HAND_CONFIG`, and they do not change the identifier of `config show`.
-- The model can edit context without a saved session too. So `--no-session` reads `edits`, and nothing else, from your personal file. If that file is broken, it does not start, unless you add one of the three options for edits. In a launch [with settings off](#launchers-and-the-project-folder) no file is safe to read: `edits` does not apply, and the session says so at your first message. `--demo` ignores all three. It has a scripted model in a temporary folder, and approves the one clean-up in that script by itself.
+- The model can edit context without a saved session too. So `--no-session` reads `edits`, and nothing else, from your personal file. If that file is broken, it does not start, unless you add one of the three options for edits. In a launch [with settings off](#launchers-and-the-project-folder) no file is safe to read: `edits` does not apply, and the session says so at your first message. `--demo` ignores all four. It has a scripted model in a temporary folder, and approves the one clean-up in that script by itself.
 - They are for pi-hand’s own launcher. Pi with the extension does not read them.
 - pi-hand 0.7.0 and earlier refuse a file with these names and do not start. 0.7.1 ignores them and says so, so `edits` does not protect you there.
+
+### Large outputs
+
+From the release after 0.7.1, you can choose how the model treats large outputs of its commands:
+
+```sh
+pi-hand strategy            # which one is in use, where it comes from, and both
+pi-hand strategy selective  # changes your own file, as config set strategy selective
+```
+
+- **`passive`** is built in. The model tidies up between tasks, if it expects that to pay.
+- **`selective`**: below each successful output of about 1,000 tokens or more, the model reads its size and that of the context, in tokens. It judges what the current work needs of it. If most is noise, it starts its next command with `pictx drop`, or with `pictx keep TEXT` and the facts that still matter, and tries a narrower command below. After the facts comes one line that is exactly `pictx run`, and the command stands below it. What is above that line never runs; without the line, no command runs. This works at once, in the middle of a turn. Only the output is replaced; the command stays.
+
+You do not see the line with the size: it is not in the chat, in what you copy or in the saved output. The original stays in the session. `/hand context undo`, the Studio and `pictx restore ID` bring it back, as with other edits. pi-hand 0.7.1 and earlier do not know these edits. Opened there, all edits of the conversation can stop applying, also those you made by hand, and after a finished turn a dropped output is left out together with its command. This lasts until you open it with a newer version again; nothing is lost.
+
+If an output cannot be edited, for example because the command failed, its reply had several commands or you have changed it yourself, the model reads why in one line, and its next command still runs. While [edits](#set-once-what-would-need-an-option) are on `confirm` or `off`, in a folder without trust, and where nobody can answer questions, the model gets only the size and the advice to use narrower commands. The setting `guide` does not change any of this. `--hand-strategy selective` or `--hand-strategy passive` chooses for one launch.
 
 ### Choose the client
 
@@ -287,6 +305,7 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
 | `config get NAME`, `config set NAME VALUE`, `config unset NAME` | [read or change one setting](#change-a-setting) |
+| `strategy`, `strategy NAME` | show or choose [how the model treats large outputs](#large-outputs) |
 | `help`, `-h`, `--help` | the short page |
 | `help flags` | the options, as `--help` printed them before; without `--icon` and `--setup=herdr` |
 
@@ -365,10 +384,10 @@ At Tab the shell asks the pi-hand that you typed, so there is nothing to renew a
 - Errors wrap inside the transcript rail. Consecutive identical errors share one entry with a repeat count.
 - Model edits appear on the transcript rail with the estimated token change and the save notice, including `/hand context undo`.
 - [Grouped exclusions](M3.md#grouped-exclusions-standalone-client) are available by default. Use `--hand-confirm-edits` to preview edits instead of applying them automatically, or `--hand-read-only` to block model edits and recall. The setting [`edits`](#set-once-what-would-need-an-option) does either at every start, and `--hand-auto-edits` undoes it for one. The standalone launcher preserves these choices through development reloads and printed resume commands. Printed resume commands also preserve explicit `--hand-pictx` mode and its experiment flags. For the explicit experiment use `--hand-pictx --hand-proposals --hand-batch`. The experiment requires typed approval. Operator restore works without the flags.
-- `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive|actionable` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
+- `--hand-strategy passive|selective` chooses [how the model treats large outputs](#large-outputs) for one launch. `instructed`, `pressure-aware`, `size-aware`, `adaptive` and `actionable` select experimental [review guidance](M3e.md#review-guidance): add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice. `selective` does not go with `--hand-pictx`.
 - `pi-hand --hand-telemetry` and `bun start --hand-telemetry` send [per-call branch counters](M2.md#m2c--per-call-telemetry) to compatible models in trusted projects. They are off by default. Reloads keep an explicit `--hand-telemetry` or `--no-hand-telemetry`. `/hand telemetry` checks availability. `/hand telemetry on` and `/hand telemetry off` override the launch setting only until session replacement or reload. On a default launch, that means **on resets to off**.
 - `./pi-hand --hand-feedback` enables [Bash feedback](M2.md#m2b--optional-model-feedback). When per-call telemetry is active, the estimate appears only in telemetry; strategy guidance can still appear on Bash results. `--hand-feedback` without `--hand-telemetry` shows the Bash estimate alone. Neither flag changes `/status` or `/hand stats`.
-- Enter `/quit` or `/exit` to restore the previous shell screen without printing the transcript. These are the only quit controls on Windows. While [prompts are held here](#waiting-prompts), pi-hand asks you to deal with them first. On other platforms, Ctrl+D on empty input also quits. For a saved project conversation, a clean exit prints a command like `pi-hand resume deadbeef` or `bun start resume deadbeef` (with `--resume` in 0.7.1 and earlier). It says `ph` if you typed that, if `ph` comes first on your PATH and if it starts this copy. Where pi-hand cannot know what you typed, it says `pi-hand`: on Windows, and in Bun if your shell does not set `$_`, such as fish, or if `/bin/sh` is Bash, as on macOS, after `--setup`. Run it in the same project and Pi profile. The short ID is the last eight hex digits of Pi’s session UUID, extended as needed for uniqueness. You can also pass the full dashed UUID to `--resume`. In PowerShell, installed launcher hints name the `.cmd` launcher explicitly. Missing or ambiguous IDs are rejected rather than opening another project or guessing. Custom files and sessions without a unique short ID keep the quoted `--session PATH` form. The hint preserves live source mode and explicit `--hand-telemetry`, `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` flags. With `--hand-pictx`, it also preserves that mode and its experiment flags. It retains `--no-tools`, `--no-mcp`, `--no-extensions` and safe `--tools` lists. Unsafe tool lists suppress the hint. Reapply your model and any other options not shown. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
+- Enter `/quit` or `/exit` to restore the previous shell screen without printing the transcript. These are the only quit controls on Windows. While [prompts are held here](#waiting-prompts), pi-hand asks you to deal with them first. On other platforms, Ctrl+D on empty input also quits. For a saved project conversation, a clean exit prints a command like `pi-hand resume deadbeef` or `bun start resume deadbeef` (with `--resume` in 0.7.1 and earlier). It says `ph` if you typed that, if `ph` comes first on your PATH and if it starts this copy. Where pi-hand cannot know what you typed, it says `pi-hand`: on Windows, and in Bun if your shell does not set `$_`, such as fish, or if `/bin/sh` is Bash, as on macOS, after `--setup`. Run it in the same project and Pi profile. The short ID is the last eight hex digits of Pi’s session UUID, extended as needed for uniqueness. You can also pass the full dashed UUID to `--resume`. In PowerShell, installed launcher hints name the `.cmd` launcher explicitly. Missing or ambiguous IDs are rejected rather than opening another project or guessing. Custom files and sessions without a unique short ID keep the quoted `--session PATH` form. The hint preserves live source mode and explicit `--hand-telemetry`, `--no-hand-telemetry`, `--hand-confirm-edits`, `--hand-read-only` and `--hand-feedback` flags, and `--hand-strategy` with `passive` or `selective`. With `--hand-pictx`, it also preserves that mode and its experiment flags. It retains `--no-tools`, `--no-mcp`, `--no-extensions` and safe `--tools` lists. Unsafe tool lists suppress the hint. Reapply your model and any other options not shown. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
 - Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
 
 ## Command discovery
@@ -435,7 +454,7 @@ In `bash`, `sh` and `shell` blocks, the client colors leading program names and 
 **What can be edited:** each entry says it.
 
 - **Editable:** a Bash command with its output, when it was the only command in its reply, it succeeded, and its turn is finished and not the latest. Also images that you attached to an earlier message. If a message has more than one, each says its place, such as `PNG · 800×600 · 2 of 3`.
-- **Not yet:** a command or an image in the latest turn. After your next message it is editable, or says why not.
+- **Not yet:** a command or an image in the latest turn. After your next message it is editable, or says why not. With the strategy [`selective`](#large-outputs) the model itself can replace an output there. Such an entry is editable at once.
 - **Protected:** stays as it is. The line below the panes says why, for example “the command failed”.
 - **Conversation:** messages, replies and other text, never edited. The list shows no label for them.
 - **Restorable:** changed already, for example omitted or summarized together with others. Only `r` is left, which brings the original back.

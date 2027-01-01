@@ -10,6 +10,8 @@ const subjects = {
   telemetry: ["--hand-telemetry", "--no-hand-telemetry"],
   feedback,
   edits,
+  // The experiment has strategies of its own.
+  strategy: ["--hand-strategy", "--hand-pictx"],
 };
 const launcherOnly = ["--no-hand-feedback", "--hand-auto-edits"];
 
@@ -35,21 +37,41 @@ export function flagsFor(
   settings: Partial<ClientSettings>,
   argv: ReadonlyArray<string>,
 ) {
-  const open = (name: keyof typeof subjects) =>
-    !subjects[name].some((flag) => argv.includes(flag));
-  const chosen = settings.edits?.value;
+  const { telemetry, feedback: shown, edits: chosen, strategy } = settings;
+  const stand = {
+    telemetry: telemetry?.value ? ["--hand-telemetry"] : [],
+    feedback: shown?.value ? ["--hand-feedback"] : [],
+    edits: modes[chosen?.value ?? "auto"],
+    strategy:
+      strategy?.value === "selective" ? ["--hand-strategy", "selective"] : [],
+  };
   return [
-    ...(settings.telemetry?.value && open("telemetry")
-      ? ["--hand-telemetry"]
-      : []),
-    ...(settings.feedback?.value && open("feedback")
-      ? ["--hand-feedback"]
-      : []),
-    ...(chosen && chosen !== "auto" && open("edits")
-      ? [chosen === "off" ? "--hand-read-only" : "--hand-confirm-edits"]
-      : []),
+    ...unless(subjects.telemetry, stand.telemetry, argv),
+    ...unless(subjects.feedback, stand.feedback, argv),
+    ...unless(subjects.edits, stand.edits, argv),
+    ...unless(subjects.strategy, stand.strategy, argv),
   ];
 }
+const modes = {
+  auto: [],
+  confirm: ["--hand-confirm-edits"],
+  off: ["--hand-read-only"],
+};
+const unless = (
+  subject: ReadonlyArray<string>,
+  flags: ReadonlyArray<string>,
+  argv: ReadonlyArray<string>,
+) => (subject.some((flag) => argv.includes(flag)) ? [] : flags);
+/** A command line without the flags that came from the settings. */
+export const withoutAdded = (
+  args: ReadonlyArray<string>,
+  added: ReadonlyArray<string>,
+) =>
+  args.filter(
+    (arg, i) =>
+      !added.includes(arg) &&
+      !(args[i - 1] === "--hand-strategy" && added.includes("--hand-strategy")),
+  );
 
 /** For the command that opens the session again, which says what the user typed: the flags
  * that came from the settings, and those that the launcher has taken out. They travel with

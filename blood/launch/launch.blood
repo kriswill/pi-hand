@@ -17,14 +17,14 @@ fn policy(option: str) -> Option<Policy> {
         "--provider" | "--model" | "--thinking" | "--session" => .Some(Policy { value: true, repeat: .Never })
         "--continue" | "--no-session" => .Some(Policy { value: false, repeat: .Never })
         "--tools" => .Some(Policy { value: true, repeat: .Always })
-        "--no-tools" | "--no-mcp" | "--no-extensions" | "--hand-simple-context" | "--hand-read-only" | "--hand-confirm-edits" => .Some(Policy { value: false, repeat: .Always })
-        "--hand-feedback" | "--hand-recall" | "--hand-batch" | "--hand-pictx" | "--hand-proposals" => .Some(Policy { value: false, repeat: .Experiment })
+        "--no-tools" | "--no-mcp" | "--no-extensions" | "--hand-simple-context" | "--hand-read-only" | "--hand-confirm-edits" | "--hand-feedback" => .Some(Policy { value: false, repeat: .Always })
+        "--hand-recall" | "--hand-batch" | "--hand-pictx" | "--hand-proposals" => .Some(Policy { value: false, repeat: .Experiment })
         "--hand-strategy" => .Some(Policy { value: true, repeat: .Experiment })
         _ => .None
     }
 }
 
-fn strategies() -> Vec<str> { ["passive", "instructed", "pressure-aware", "size-aware", "adaptive", "actionable"] }
+fn strategies() -> Vec<str> { ["passive", "selective", "instructed", "pressure-aware", "size-aware", "adaptive", "actionable"] }
 
 pub struct Launch {
     /// For Pi, as the user wrote them.
@@ -72,6 +72,11 @@ pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
         }
     }
     out.telemetry = telemetry
+    let named = ""
+    for i in 1..out.args.len() {
+        if out.args[i - 1] == "--hand-strategy" { named = out.args[i].clone() }
+    }
+    if named == "selective" && out.args.contains("--hand-pictx") { fail Refused { why: "Use --hand-strategy selective without --hand-pictx." } }
     if out.short.is_some() && out.args.any({ x => x == "--session" || x == "--continue" || x == "--no-session" }) {
         fail Refused { why: "Use --resume without other session options." }
     }
@@ -125,7 +130,9 @@ pub fn repeated(l: Launch, settings: str, windows: bool) -> Option<Vec<str>> {
         let .Some(p) = policy(option) else { continue }
         let value = if p.value && i < l.args.len() { l.args[i].clone() } else { "" }
         if p.value { i += 1 }
-        if p.repeat == .Never || (p.repeat == .Experiment && !experiment) { continue }
+        // Two strategies are for every session, the others only for the experiment.
+        let ordinary = option == "--hand-strategy" && (value == "passive" || value == "selective")
+        if p.repeat == .Never || (p.repeat == .Experiment && !experiment && !ordinary) { continue }
         out.push(option.clone())
         if option == "--tools" {
             if value.split(",").any({ x => !plain_name(x) }) { return .None }

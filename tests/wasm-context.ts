@@ -26,7 +26,8 @@ if (!client) {
   throw Error("usage: wasm-context.ts CLIENT [SCENE]");
 }
 process.env.PI_HAND_TEST_BIN = process.execPath;
-const { configure, fixture, requests, server } = await import("./fixture.ts");
+const { configure, fixture, messageText, requests, server } =
+  await import("./fixture.ts");
 const { invocation, output, response } = await import("./retained-fixture.ts");
 const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-context-")));
 const cwd = join(home, "project");
@@ -225,7 +226,78 @@ async function summarizes(terminal: NativeTerminal) {
   await say(terminal, "fourth");
   assert.match(sent(), /A short draft edited/u);
 }
+const mark = (name: string) => `printf '${name} '; seq 1 1500 | tr '\\n' ' '`;
+/** What the last request has in place of each output, without the footer. */
+const outputs = () =>
+  required(requests.at(-1))
+    .messages.filter((m) => m.role === "tool")
+    .map((m) => messageText(m).split("\n")[0]?.slice(0, 60));
+/** One turn in which the model acts on what it has just read. */
+async function judges(terminal: NativeTerminal) {
+  const { waitFor } = terminal;
+  fixture.repeat = Infinity;
+  fixture.sequence = [
+    mark("FIRST"),
+    "pictx drop\nprintf NARROW",
+    mark("SECOND"),
+    "pictx keep The port is 8080\npictx run\nprintf PART",
+  ].map((command) => ({ description: "Look", command }));
+  await say(terminal, "search");
+  const { sequence } = fixture;
+  fixture.sequence = [];
+  assert.equal(sequence?.length, 0);
+  assert.deepEqual(outputs(), [
+    "[Bash output omitted]",
+    "NARROW",
+    "[Model summary of Bash output] The port is 8080",
+    "PART",
+  ]);
+  await waitFor("The model edited its own context");
+  assert.doesNotMatch(terminal.raw(), /this output ~/u);
+}
+/** While a question replaces the Studio, the two emulators can differ for a moment. */
+const settles = () => Bun.sleep(600);
+async function takesBack(terminal: NativeTerminal) {
+  const { keys, waitFor } = terminal;
+  keys("/hand context undo");
+  await waitFor("› /hand context undo");
+  keys("Enter");
+  await yes(terminal, "Undo: Restore ‹");
+  await waitFor(idle);
+  await say(terminal, "after undo");
+  assert.match(outputs()[2] ?? "", /^SECOND 1 2/u);
+  assert.match(sent() ?? "", /pi-hand: this output ~\d+ tokens; context/u);
+  await open(terminal);
+  keys("u");
+  await settles();
+  await yes(terminal, "Shorten ‹");
+  await waitFor("Shorten ‹", true);
+  await close(terminal, idle);
+  await say(terminal, "after redo");
+  assert.match(outputs()[2] ?? "", /The port is 8080/u);
+  // The model itself takes back what it dropped.
+  const [, id = ""] = required(
+    /context saved: exclude ([0-9a-f]{8})/u.exec(terminal.raw()),
+  );
+  fixture.sequence = [
+    { description: "Look again", command: `pictx restore ${id}` },
+  ];
+  await say(terminal, "after restore");
+  fixture.sequence = [];
+  assert.match(outputs()[0] ?? "", /^FIRST 1 2/u);
+}
 const scenes: Record<string, () => Promise<void>> = {
+  /** The strategy in which the model judges each large output when it arrives. */
+  async selective() {
+    await during(
+      join(home, "selective.jsonl"),
+      async (terminal) => {
+        await judges(terminal);
+        await takesBack(terminal);
+      },
+      ["--hand-strategy", "selective"],
+    );
+  },
   async edit() {
     await during(join(home, "edit.jsonl"), async (terminal) => {
       await looks(terminal);

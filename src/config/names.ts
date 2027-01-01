@@ -16,6 +16,7 @@ const settings = {
   telemetry: { table: "client", values: both, toggle: true },
   feedback: { table: "client", values: both, toggle: true },
   edits: { table: "client", values: ["auto", "confirm", "off"] },
+  strategy: { table: "client", values: ["passive", "selective"] },
 } satisfies Record<string, Setting>;
 export type Name = keyof typeof settings;
 export const setting = (name: Name): Setting => settings[name];
@@ -30,6 +31,7 @@ export const verbs = [
 ];
 export type Order =
   | { verb: "show" }
+  | { verb: "strategy" }
   | { verb: "get" | "unset"; name: Name }
   | { verb: "set"; name: Name; value: string };
 /** Whether this is `config` with one of the words that need a name. */

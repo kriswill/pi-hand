@@ -1,6 +1,7 @@
-import { detail, evidence, page } from "./simple.ts";
+import { nextTarget } from "./previous.ts";
+import { acts, detail, evidence, page } from "./simple.ts";
 import type { Access, Simple } from "./simple.ts";
-import { present } from "../values.ts";
+import { present, size } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { olderPage } from "./older.ts";
 import { review } from "./review.ts";
@@ -126,13 +127,14 @@ export function discovery(
       if (offer && /^(exclude|summarize|restore|tidy) /.test(args)) {
         return await offer(command, _id, ctx, signal);
       }
-      return inspectView(args, ctx);
+      return inspectView(args, ctx, _id);
     } catch {
       return unavailable();
     }
   };
-  function inspectView(args: string, ctx: ExtensionContext) {
-    const access = simple?.(ctx);
+  function inspectView(args: string, ctx: ExtensionContext, call: string) {
+    const offered = simple?.(ctx);
+    const access = offered && { ...offered, call };
     if (!args && !access) {
       return result(hint, true);
     }
@@ -151,6 +153,20 @@ export function discovery(
     }
     return browse(args, view, ctx, checkpoint, access, sentBy(images, ctx));
   }
+}
+/** What `drop` and `keep` act on, and whether they can now, for the plain page. */
+function lastLines(view: ReturnType<typeof readView>, access: Access) {
+  if (!acts(access) || !access.call) {
+    return [];
+  }
+  const next = nextTarget(view, access.call);
+  const now =
+    typeof next === "string" ? `no, ${next}` : `yes, ${size(next.bytes)}`;
+  return [
+    "",
+    "pictx drop and pictx keep TEXT act on the last Bash output, if it is eligible, whatever its size.",
+    `Now: ${now}. A command can follow below a line \`pictx run\`; what is above that line never runs.`,
+  ];
 }
 const sentBy = (
   images: ReturnType<typeof setupImageWindow> | undefined,
@@ -253,7 +269,8 @@ function simpleMetadata(
             (freed) => prices(ctx.model, manager, freed),
             sent,
           ),
-          ...lockedLines(view, access.edit),
+          ...lockedLines(view, access.edit, acts(access)),
+          ...lastLines(view, access),
         ];
     return result([text, ...extra].join("\n"));
   }

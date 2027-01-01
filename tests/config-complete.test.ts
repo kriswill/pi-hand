@@ -11,9 +11,10 @@ const offered = (line: string) => {
 };
 const table: Record<string, string> = {
   "config g": "show get set unset",
-  "config get ": "guide introduction reminders wasm telemetry feedback edits",
-  "config set ": "guide introduction wasm telemetry feedback edits",
-  "config unset ": "guide introduction wasm telemetry feedback edits",
+  "config get ":
+    "guide introduction reminders wasm telemetry feedback edits strategy",
+  "config set ": "guide introduction wasm telemetry feedback edits strategy",
+  "config unset ": "guide introduction wasm telemetry feedback edits strategy",
   "config get edits ": "",
   "config set edits ": "auto confirm off",
   "config set edits c": "auto confirm off",

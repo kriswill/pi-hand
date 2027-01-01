@@ -14,6 +14,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { inventory, usesCall } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
+import { replaced } from "../notes.ts";
+import { openEdited, pairFor } from "./open-pairs.ts";
 
 function bad(): never {
   throw new Error("invalid or overlapping batch decision");
@@ -27,6 +29,8 @@ export type Decision = {
   v: 1;
   id: string;
   digest: string;
+  // Made right after the output: see `outputOnly` of a pair.
+  output?: true;
 } & (
   | { action: "exclude" | "restore" }
   | { action: "summary"; text: string; author?: "model" }
@@ -60,10 +64,14 @@ export function decisions(branch: Array<SessionEntry>) {
 }
 
 // Session data cannot opt in; only a local registration can select replay.
-type LastMessage = ContextEvent["messages"][number] | undefined;
 type ReplaySource = {
   carriedUsers?: (branch: Array<SessionEntry>) => ContextEvent["messages"];
-  feedback?: (manager: object, before: LastMessage, after: LastMessage) => void;
+  /** What the lines under Bash results change in a request. */
+  feedback?: (
+    manager: object,
+    before: ContextEvent["messages"],
+    after: ContextEvent["messages"],
+  ) => void;
   decisions: typeof decisions;
   evidence: (args: string, branch: Array<SessionEntry>) => string | undefined;
 };
@@ -119,6 +127,9 @@ function fingerprint(d: object) {
   const digest = field(d, "digest");
   return typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest);
 }
+const outputOf = (d: object) =>
+  field(d, "output") === undefined ||
+  (field(d, "output") === true && field(d, "action") !== "restore");
 function decision(d: unknown): d is Decision {
   if (
     !isRecord(d) ||
@@ -133,6 +144,7 @@ function decision(d: unknown): d is Decision {
   return (
     typeof id === "string" &&
     !!id &&
+    outputOf(d) &&
     (action === "exclude" ||
       action === "restore" ||
       (action === "summary" && validSummary(field(d, "text"))))
@@ -231,54 +243,38 @@ function uniqueThen(
   );
   return isDeepStrictEqual(uses, [id, result]);
 }
-// A pair whose call ID came up again is open only to take its edit back.
-export const pairFor = (
-  view: {
-    pairs: Map<string, Pair>;
-    reused: Map<string, Pair>;
-    active: Map<string, Decision>;
-  },
-  id: string,
-  action: string | undefined,
-) =>
-  view.pairs.get(id) ??
-  (action === "restore" && view.active.has(id)
-    ? view.reused.get(id)
-    : undefined);
+const applies = (view: Parameters<typeof pairFor>[0], undo: Decision | Batch) =>
+  (undo.v !== 1 ? undo.targets : [undo]).every(
+    ({ id, digest }) => pairFor(view, id, undo.action)?.digest === digest,
+  );
 export function inspectProjection(
   manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
   projection: SessionProjection,
 ) {
-  const { rows, pairs, reused, reasons } = inventory(projection);
+  const found = inventory(projection);
+  const { rows, reused, open, refused, reasons } = found;
   const branch = manager.getBranch();
   const saved = decisionsIn(manager, branch);
   const state = replay(saved);
   const { active, images } = state;
+  const pairs = openEdited(found, rows, active);
   let { undo } = state;
   // Validate record shapes during replay, but only require targets that still
   // affect the projection. A restored target may since have been edited by Pi.
   for (const d of active.values()) {
     const again = reused.get(d.id);
-    if ((again ?? pairs.get(d.id))?.digest !== d.digest) {
+    const pair = again ?? pairs.get(d.id);
+    if (
+      pair?.digest !== d.digest ||
+      (again && !uniqueThen(branch, saved, rows, again))
+    ) {
       throw new Error("invalid or stale context decision");
     }
-    if (again) {
-      if (!uniqueThen(branch, saved, rows, again)) {
-        throw new Error("invalid or stale context decision");
-      }
-      // It is edited, so it is not on the list of what cannot be.
-      reasons.delete(again.id);
-      reasons.delete(again.result);
-    }
+    // It is edited, so it is not on the list of what cannot be.
+    reasons.delete(pair.id);
+    reasons.delete(pair.result);
   }
-  const action = undo?.action;
-  if (
-    undo &&
-    (undo.v !== 1 ? undo.targets : [undo]).some(
-      (t) =>
-        pairFor({ pairs, reused, active }, t.id, action)?.digest !== t.digest,
-    )
-  ) {
+  if (undo && !applies({ pairs, reused, open, active, undo }, undo)) {
     undo = undefined;
   }
   return {
@@ -286,6 +282,8 @@ export function inspectProjection(
     rows,
     pairs,
     reused,
+    open,
+    refused,
     reasons,
     undo,
     imageUndo: checkImages(rows, images, state.imageUndo),
@@ -393,10 +391,7 @@ export function projectedRows(
     const m = projectImages(id, present(messages[i]), view.images);
     output.push({
       id,
-      message:
-        text && m.role === "toolResult"
-          ? { ...m, content: [{ type: "text", text }] }
-          : m,
+      message: text && m.role === "toolResult" ? replaced(m, text) : m,
     });
   }
   return output;

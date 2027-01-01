@@ -35,7 +35,8 @@ import {
   ordinaryBash,
 } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import { authorOf, pairFor, projectedRows, readView } from "./projection.ts";
+import { authorOf, projectedRows, readView } from "./projection.ts";
+import { pairFor } from "./open-pairs.ts";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
 import { present } from "../values.ts";

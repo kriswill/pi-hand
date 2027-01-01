@@ -84,7 +84,7 @@ export function ignoredIn({ settings: { ignored } }: Layer) {
   const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : "";
   // Elsewhere the table is known.
   const why = ignored.includes("client")
-    ? ". A project file cannot choose the client, telemetry, feedback or edits"
+    ? ". A project file cannot choose the client, telemetry, feedback, edits or strategy"
     : "";
   return `${names}${more}${why}.`;
 }

@@ -16,6 +16,7 @@ type Client = {
   telemetry?: boolean;
   feedback?: boolean;
   edits?: "auto" | "confirm" | "off";
+  strategy?: "passive" | "selective";
 };
 export type Settings = Partial<Guide> & {
   client?: Client;
@@ -111,11 +112,20 @@ function clientTable(value: unknown): Client {
   ) {
     throw new ConfigProblem('edits must be "auto", "confirm" or "off"');
   }
+  const strategy = get(value, "strategy");
+  if (
+    strategy !== undefined &&
+    strategy !== "passive" &&
+    strategy !== "selective"
+  ) {
+    throw new ConfigProblem('strategy must be "passive" or "selective"');
+  }
   return {
     wasm: toggle(value, "wasm"),
     telemetry: toggle(value, "telemetry"),
     feedback: toggle(value, "feedback"),
     edits,
+    strategy,
   };
 }
 function reminders(value: unknown) {
@@ -195,6 +205,7 @@ const clientDefaults: Required<Client> = {
   telemetry: false,
   feedback: false,
   edits: "auto",
+  strategy: "passive",
 };
 export type ClientSettings = {
   [Key in keyof Client]-?: { value: Required<Client>[Key]; origin: Origin };
@@ -217,6 +228,7 @@ export function clientSettings(
     telemetry: find("telemetry"),
     feedback: find("feedback"),
     edits: find("edits"),
+    strategy: find("strategy"),
   };
 }
 // Same effective settings, same identifier, whichever files supplied them.

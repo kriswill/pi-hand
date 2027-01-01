@@ -21,6 +21,8 @@ import { shellOnly } from "./profile.ts";
 
 import { reserved } from "./context/inventory.ts";
 import type { Helper } from "./context/pictx.ts";
+import type { Before } from "./context/previous.ts";
+import { withLine } from "./notes.ts";
 
 const defaultTimeout = 120;
 const parameters = Type.Object({
@@ -55,6 +57,10 @@ export type Bash = ToolDefinition<
       >["details"]["piHandReceipt"];
       piHandQuestion?: 1;
       piHandShow?: 1;
+      /** Nothing ran and nothing was edited: see context/previous.ts. */
+      piHandRefused?: 1;
+      /** For the model only: see notes.ts. */
+      piHandNote?: string;
     })
   | undefined,
   Row & Parameters<NativeCall>[2]["state"]
@@ -96,6 +102,7 @@ export function registerBash(
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
   simple = false,
+  previous?: Before,
 ) {
   const builtin = createBashToolDefinition(cwd);
   const schema = bashSchema(simple);
@@ -131,10 +138,11 @@ export function registerBash(
       extra,
       questions,
       simple,
+      previous,
     ),
   };
   pi.registerTool(tool);
-  return configureTitle(pi, tool, schema);
+  return configure(pi, tool, schema);
 }
 function bashSchema(simple: boolean) {
   return simple
@@ -150,10 +158,16 @@ function bashSchema(simple: boolean) {
       })
     : parameters;
 }
-function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
-  let active = false;
-  return (titles: boolean) => {
-    if (active === titles) {
+const withPrevious = (description: string) =>
+  description.replace(
+    /\.$/u,
+    ", except `pictx drop` and `pictx keep TEXT`: a command can start with them. Under keep the command is what stands below the line `pictx run`.",
+  );
+/** What can change until the first request: a field for the title, and two actions named. */
+function configure(pi: BashHost, tool: Bash, schema: BashParameters) {
+  let active = { titles: false, previous: false };
+  return (titles: boolean, previous: boolean) => {
+    if (active.titles === titles && active.previous === previous) {
       return;
     }
     // Pi refreshes the entire registry on registration, reactivating every
@@ -161,6 +175,7 @@ function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
     const selected = shellOnly(pi.getActiveTools());
     pi.registerTool({
       ...tool,
+      description: previous ? withPrevious(tool.description) : tool.description,
       parameters: titles
         ? Type.Object({
             ...schema.properties,
@@ -174,7 +189,7 @@ function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
         : schema,
     });
     pi.setActiveTools(selected);
-    active = titles;
+    active = { titles, previous };
   };
 }
 
@@ -223,6 +238,28 @@ function interactive(
   }
   return undefined;
 }
+const discover = (
+  command: string,
+  helper: Helper | undefined,
+  id: string,
+  ctx: ExtensionContext,
+  signal?: AbortSignal,
+) =>
+  reserved(command)
+    ? helper?.(command.trimStart(), id, ctx, signal)
+    : undefined;
+/** The result of a command that the shell has run. */
+function finished(
+  { body, details }: ReturnType<typeof receipt>,
+  isError: boolean,
+  note: string | undefined,
+) {
+  return {
+    content: [{ type: "text" as const, text: body }],
+    details: note ? withLine(details, note) : details,
+    isError,
+  };
+}
 function executor(
   pi: BashHost,
   cwd: string,
@@ -232,56 +269,56 @@ function executor(
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
   simple = false,
+  previous?: Before,
 ): Bash["execute"] {
   return async (
     id,
-    { command, description, timeout = defaultTimeout },
+    { command: whole, description, timeout = defaultTimeout },
     signal,
     update,
     ctx,
   ) => {
-    const dev =
+    const before = previous?.(whole, id, ctx, signal) ?? {
+      command: whole,
+    };
+    if ("text" in before) {
+      const { text, isError, refused } = before;
+      const details = refused ? { piHandRefused: 1 as const } : undefined;
+      return { content: [{ type: "text", text }], details, isError };
+    }
+    const { command } = before;
+    const own =
       interactive(command, ctx, questions, timeout, signal) ??
-      developmentCommand(command, extra, ctx, canReload, signal);
-    if (dev) {
-      return dev;
+      developmentCommand(command, extra, ctx, canReload, signal) ??
+      discover(command, helper, id, ctx, signal);
+    if (own) {
+      return own;
     }
-    if (helper && reserved(command)) {
-      return helper(command.trimStart(), id, ctx, signal);
-    }
-    const { tool, output } = shell(pi, cwd);
     const start = performance.now();
-    let status: string;
-    let isError = true;
-    try {
-      const result = await tool.execute(
-        id,
-        { command, timeout },
-        signal,
-        update,
-        ctx,
-      );
-      const code = exitCode(result.structuredContent);
-      status = `Exit code: ${code}`;
-      isError = code !== 0;
-    } catch (error) {
-      status = error instanceof Error ? error.message : String(error);
-    }
-    const { body, details } = receipt(
-      output.finish(signal?.aborted),
-      start,
-      status,
-      { simple, description },
+    const { tool, output } = shell(pi, cwd);
+    const { status, isError } = await ended(() =>
+      tool.execute(id, { command, timeout }, signal, update, ctx),
     );
-    if (!signal?.aborted) {
+    const aborted = signal?.aborted;
+    const shown = receipt(output.finish(aborted), start, status, {
+      simple,
+      description,
+    });
+    if (!aborted) {
       completed?.(id);
     }
-    return {
-      content: [{ type: "text", text: body }],
-      details,
-      isError,
-    };
+    return finished(shown, isError, before.note);
   };
+}
+/** How a command ended, in the words of its receipt. */
+async function ended(run: () => Promise<{ structuredContent?: unknown }>) {
+  try {
+    const code = exitCode((await run()).structuredContent);
+    return { status: `Exit code: ${code}`, isError: code !== 0 };
+  } catch (error) {
+    const status = error instanceof Error ? error.message : String(error);
+    return { status, isError: true };
+  }
 }
 function reload(
   ctx: ExtensionContext,

@@ -30,7 +30,7 @@ const flags = new Map<string, Policy>([
   ["--hand-simple-context", { resume: "always" }],
   ["--hand-read-only", { resume: "always" }],
   ["--hand-confirm-edits", { resume: "always" }],
-  ["--hand-feedback", { resume: "experiment" }],
+  ["--hand-feedback", { resume: "always" }],
   ["--hand-recall", { resume: "experiment" }],
   ["--hand-batch", { resume: "experiment" }],
   ["--hand-pictx", { resume: "experiment" }],
@@ -81,6 +81,12 @@ const opening = (arg: string) =>
     : arg === "--open=login"
       ? ("login" as const)
       : undefined;
+function refuseMix(args: ReadonlyArray<string>) {
+  const at = args.lastIndexOf("--hand-strategy");
+  if (args[at + 1] === "selective" && args.includes("--hand-pictx")) {
+    throw Error("Use --hand-strategy selective without --hand-pictx.");
+  }
+}
 export function parseLaunch(argv: Array<string>, usage: string) {
   const args: Array<string> = [];
   let workspace = false;
@@ -110,6 +116,7 @@ export function parseLaunch(argv: Array<string>, usage: string) {
       args.push(...typed(arg, input, usage));
     }
   }
+  refuseMix(args);
   return {
     args,
     workspace,
@@ -154,6 +161,15 @@ function telemetryFlag({ telemetry }: Options) {
   }
   return [telemetry ? "--hand-telemetry" : "--no-hand-telemetry"];
 }
+/** Two strategies are for every session, the others only for the experiment. */
+const repeats = (
+  { resume }: Policy,
+  [flag, value = ""]: ReadonlyArray<string>,
+  experiment: boolean,
+) =>
+  resume === "always" ||
+  (resume === "experiment" && experiment) ||
+  (flag === "--hand-strategy" && ["passive", "selective"].includes(value));
 export function resumeFlags(
   config: Options,
   windows = process.platform === "win32",
@@ -170,8 +186,7 @@ export function resumeFlags(
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
       added.includes(tokens[0] ?? "") ||
-      (policy.resume !== "always" &&
-        !(experiment && policy.resume === "experiment"))
+      !repeats(policy, tokens, experiment)
     ) {
       continue;
     }

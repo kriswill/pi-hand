@@ -123,6 +123,12 @@ export function breakEven(
   const rounded = Math.max(0, Math.ceil(Number(requests.toPrecision(12))));
   return saved > 0 ? rounded : undefined;
 }
+function pays(...effect: Parameters<typeof breakEven>) {
+  const requests = breakEven(...effect);
+  return requests === undefined
+    ? "break-even unknown"
+    : `breaks even after ~${requests} more ${requests === 1 ? "request" : "requests"} for omission only; summaries and another selection change it`;
+}
 export function groupLines(
   view: View,
   access: Access,
@@ -136,24 +142,23 @@ export function groupLines(
   }
   const group = all.slice(0, tidyLimit);
   const { freed, resent } = groupEffect(view, group, checkpoint, sent);
-  const requests = breakEven(freed, resent, cost(freed));
+  // Under `selective` only the content counts, not what an edit costs.
+  const rest = access.selective
+    ? ""
+    : ` · ${tokens(resent)} are sent again once · ${pays(freed, resent, cost(freed))}`;
   const which =
     all.length === 1
       ? "only unedited result"
       : group.length < all.length
         ? `${group.length} largest of ${all.length} unedited results`
         : `${group.length} unedited results`;
-  const even =
-    requests === undefined
-      ? "break-even unknown"
-      : `breaks even after ~${requests} more ${requests === 1 ? "request" : "requests"} for omission only; summaries and another selection change it`;
   const ids = JSON.stringify(group.map((p) => p.id));
   const keep =
     all.length === 1
       ? "only if it is no longer needed"
       : "leave out results still needed";
   return [
-    `Omitting the ${which} of ${size(large)} or more frees ${tokens(freed)} tokens · ${tokens(resent)} are sent again once · ${even}`,
+    `Omitting the ${which} of ${size(large)} or more frees ${tokens(freed)} tokens${rest}`,
     `Run alone: pictx tidy ${ids} · ${keep} · ["ID","what still matters"] in place of "ID" keeps facts`,
   ];
 }

@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { readChanged } from "../src/config/flags.ts";
+import { readChanged, withoutAdded } from "../src/config/flags.ts";
 import { reopening } from "../src/config/source.ts";
 import { repeated } from "../src/config/trusted.ts";
 import { agentFolder } from "./wasm-asks.ts";
@@ -110,7 +110,7 @@ function offerResume(
       command: given("COMMAND"),
       settings,
       windows: process.platform === "win32",
-      args: args.filter((arg) => !added.includes(arg)),
+      args: withoutAdded(args, added),
     },
   );
   if (command) {

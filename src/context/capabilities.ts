@@ -25,6 +25,9 @@ export function contextCapabilities(
   const proactive = () => enabled() && !pictx();
   const automatic = () =>
     proactive() && pi.getFlag("hand-confirm-edits") !== true;
+  // The model judges each large output when it arrives.
+  const selective = () =>
+    proactive() && pi.getFlag("hand-strategy") === "selective";
   const writable = () => enabled() && pi.getFlag("hand-read-only") !== true;
   const writes = () =>
     writable() && (proactive() || pi.getFlag("hand-proposals") === true);
@@ -47,6 +50,7 @@ export function contextCapabilities(
     simple: proactive,
     proactive,
     automatic,
+    selective,
     writes,
     reads,
     batches,

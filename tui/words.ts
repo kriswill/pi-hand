@@ -7,6 +7,7 @@ import { named, order } from "../src/config/names.ts";
 import { distance } from "./distance.ts";
 import { root } from "./layout.ts";
 import { Mistake, shown } from "./mistake.ts";
+import { asConfig, showing, strategyCommand } from "./strategy-word.ts";
 import { typed } from "./typed-name.ts";
 
 export { Mistake, shown, typed };
@@ -86,6 +87,7 @@ export const commands: ReadonlyArray<Command> = [
     options: true,
     care: true,
   },
+  strategyCommand,
   {
     name: "doctor",
     about: "Show what is installed and which copy runs",
@@ -336,7 +338,7 @@ function read(rest: ReadonlyArray<string>) {
 const single = ([first = "", ...more]: ReadonlyArray<string>) =>
   !more.length && first !== "--self-test" && alone.has(first);
 const shows = (rest: ReadonlyArray<string>) =>
-  rest.length === 2 && rest[0] === "config" && rest[1] === "show";
+  rest.length === 2 && rest[0] === "config" && rest[1] === showing(rest[1]);
 /** A line that starts with an option. It goes on as it is, unless nobody would take it. */
 function plain(argv: ReadonlyArray<string>, called: string) {
   const rest = bare(argv);
@@ -413,7 +415,7 @@ function longer({ name, to }: Command, { rest, called }: Ask) {
   if (named([name, ...own])) {
     return one([name, ...own], called) ?? [name, ...rest];
   }
-  const word = name === "help" ? "flags" : "show";
+  const word = name === "help" ? "flags" : showing(own[0]);
   const both = own[0] === word;
   const after = both ? `${name} ${word}` : name;
   const { options, help } = following(both ? own.slice(1) : own, {
@@ -495,9 +497,10 @@ function simple(command: Command, { rest, called }: Ask) {
 
 /** Today's options for what the user typed. Throws a `Mistake`. */
 export function words(
-  argv: ReadonlyArray<string>,
+  line: ReadonlyArray<string>,
   called: string = typed,
 ): Array<string> {
+  const argv = asConfig(line);
   const [first, ...rest] = argv;
   const help = argv.includes("--help");
   const command = find(first);

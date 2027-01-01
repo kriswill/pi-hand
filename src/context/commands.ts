@@ -22,13 +22,13 @@ import type { setupProposals } from "./proposals.ts";
 import {
   activeDecisions,
   authorOf,
-  pairFor,
   recordReceipt,
   project,
   readView,
   resetDecision,
 } from "./projection.ts";
 import type { ContextMessages, Decision, Settle } from "./projection.ts";
+import { pairFor } from "./open-pairs.ts";
 
 export function setupContext(
   pi: ExtensionAPI,
@@ -90,7 +90,8 @@ export function setupContext(
     recordReceipt(ctx.sessionManager, receipt?.messages);
     return receipt ?? result;
   }
-  return operator(pi, enabled, state, reset);
+  // `changed` is for an edit that was saved without a question or a request.
+  return Object.assign(operator(pi, enabled, state, reset), { changed: reset });
 }
 const unchanged = (error: unknown) =>
   `Working context unchanged: ${String(error)}`;

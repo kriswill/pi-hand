@@ -1,24 +1,29 @@
 import { setupImageWindow } from "./context/image-window.ts";
 import { clientAttached, publish } from "./client-channel.ts";
-import { simpleAccess } from "./context/simple.ts";
 import { contextCapabilities, sourceSession } from "./context/capabilities.ts";
 import { settledReceipts } from "./context/settled.ts";
 import { setupTitles } from "./titles.ts";
 import { setupRecall } from "./context/recall.ts";
-import { composePrompt, projectGuide, promptHints } from "./prompt.ts";
+import {
+  composePrompt,
+  narrowerHint,
+  projectGuide,
+  promptHints,
+} from "./prompt.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
 import { setupProposals } from "./context/proposals.ts";
-import { discovery } from "./context/pictx.ts";
 import { setupRollover } from "./context/rollover.ts";
 import { setupContext } from "./context/commands.ts";
+import { setupPrevious } from "./context/previous.ts";
 import { strategies } from "./context/strategy.ts";
 import type { Dynamic } from "./context/strategy.ts";
 import { setupFeedback } from "./feedback.ts";
 import { setupMetrics } from "./metrics.ts";
 import { setupPresentation } from "./presentation.ts";
 import type { DevCommand } from "./bash.ts";
-import { registerBash } from "./bash.ts";
+import type { registerBash } from "./bash.ts";
+import { installBash, offersPrevious, questions } from "./install-bash.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -214,7 +219,15 @@ function contexts(
     history,
   );
   setupRollover(pi, pictx);
+  const { selective } = caps;
+  const previous = setupPrevious(pi, {
+    selective,
+    acts: (ctx) => automatic() && writes() && permitted(ctx),
+    declined: proposals.declined,
+    changed: context.changed,
+  });
   return {
+    previous,
     images,
     ...receipts,
     ...caps,
@@ -229,7 +242,13 @@ function reporting(
   standalone: boolean,
   enabled: () => boolean,
   state: ProfileState,
-  { monitor, advertise, proposals, simple }: ReturnType<typeof contexts>,
+  {
+    monitor,
+    advertise,
+    proposals,
+    simple,
+    selective,
+  }: ReturnType<typeof contexts>,
 ) {
   const titles = standalone
     ? setupTitles(pi, () => state.installed && enabled())
@@ -237,7 +256,7 @@ function reporting(
   pi.registerFlag("hand-strategy", {
     type: "string",
     default: "passive",
-    description: `With --hand-feedback and --hand-pictx: ${strategies.join(", ")}`,
+    description: `passive or selective; with --hand-feedback and --hand-pictx also ${strategies.slice(2).join(", ")}`,
   });
   const telemetry = setupTelemetry(
     pi,
@@ -261,6 +280,7 @@ function reporting(
     enabled,
     (ctx) => state.guidance?.(ctx),
     telemetry.active,
+    selective,
   );
 
   return { feedback, telemetry, titles };
@@ -314,20 +334,6 @@ function clientStatus(pi: ExtensionAPI, enabled: () => boolean) {
   };
 }
 export type Profile = ReturnType<typeof profileServices>;
-function questions(
-  { pi, standalone, state, enabled }: Profile,
-  ctx: ExtensionContext,
-) {
-  return (
-    standalone &&
-    enabled() &&
-    state.installed &&
-    clientAttached(pi, ctx) &&
-    ctx.hasUI &&
-    ctx.isProjectTrusted() &&
-    pi.getActiveTools().includes("bash")
-  );
-}
 function reloadGuard({ pi, state, dev, standalone, enabled }: Profile) {
   return sourceSession(
     pi,
@@ -336,20 +342,7 @@ function reloadGuard({ pi, state, dev, standalone, enabled }: Profile) {
   );
 }
 function startSessions(profile: Profile) {
-  const {
-    pi,
-    state,
-    enabled,
-    ui,
-    feedback,
-    writes,
-    proposals,
-    reads,
-    recall,
-    proactive,
-    monitor,
-    permitted,
-  } = profile;
+  const { pi, state, enabled, ui } = profile;
   const canReload = reloadGuard(profile);
   const notify = clientStatus(pi, enabled);
   pi.on("session_start", ({ reason }, ctx) => {
@@ -365,38 +358,27 @@ function startSessions(profile: Profile) {
     const bash =
       tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
     state.installed = !!bash && bash.sourceInfo.source === "builtin";
-    state.configureTitles = undefined;
+    state.configureBash = undefined;
     if (state.installed) {
-      const helper = discovery(
-        pi,
-        writes() ? proposals.offer : undefined,
-        reads() ? recall : undefined,
-        proactive() ? monitor.reviewed : undefined,
-        (current) => !writes() || !permitted(current) || proposals.declined(),
-        profile.images,
-        (current) => simpleAccess(profile, current),
-        state.preview,
-      );
-      state.configureTitles = registerBash(
-        pi,
-        ctx.cwd,
-        compact,
-        feedback.completed,
-        profile.workspace?.route(helper, proposals.offer) ?? helper,
-        profile.dev ? canReload : undefined,
-        profile.extra,
-        profile.standalone
-          ? (current) => questions(profile, current)
-          : undefined,
-        profile.simple(),
-      );
+      state.configureBash = installBash(profile, ctx, compact, canReload);
     }
     pi.setActiveTools(tools);
     publishWorkspace(pi, ctx, tools, state.installed);
   });
 }
+function configureBash(
+  profile: Profile,
+  ctx: ExtensionContext,
+  { title, proactive }: ReturnType<typeof composePrompt>,
+) {
+  const { state, titles } = profile;
+  state.configureBash?.(
+    titles?.(ctx, title) ?? false,
+    offersPrevious(profile, ctx, proactive),
+  );
+}
 function configurePrompt(profile: Profile) {
-  const { pi, enabled, state, standalone, titles } = profile;
+  const { pi, enabled, state, standalone } = profile;
   const canReload = reloadGuard(profile);
   pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) {
@@ -413,6 +395,7 @@ function configurePrompt(profile: Profile) {
       formulas: pi.getFlag("hand-color") === true ? "color" : "plain",
       extra: profile.extra?.enabled(ctx) ? profile.extra.hint : undefined,
       context: () => promptHints(profile, ctx),
+      advice: state.installed && profile.selective() ? narrowerHint : undefined,
     });
     const resolved = (current: ExtensionContext) =>
       prompt.resolved(current.getSystemPrompt(), pi.getActiveTools());
@@ -423,9 +406,7 @@ function configurePrompt(profile: Profile) {
       state.guidance = (current) =>
         resolved(current) ? prompt.mode : undefined;
     }
-    if (state.configureTitles && titles) {
-      state.configureTitles(titles(ctx, prompt.title));
-    }
+    configureBash(profile, ctx, prompt);
   });
 }
 function registerHand({
@@ -494,7 +475,7 @@ type ProfileState = {
   settings?: () => string;
   guided?: (ctx: ExtensionContext) => boolean;
   installed: boolean;
-  configureTitles?: ReturnType<typeof registerBash>;
+  configureBash?: ReturnType<typeof registerBash>;
   policy?: (ctx: ExtensionContext) => boolean;
   guidance?: (ctx: ExtensionContext) => Dynamic | undefined;
 };

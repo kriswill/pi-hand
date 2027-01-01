@@ -5,6 +5,7 @@ import { symlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
 import type { Start } from "../src/config/launch.ts";
+import { withoutAdded } from "../src/config/flags.ts";
 import { report } from "../src/config/show.ts";
 import { explicitPin, pinFlag, readPin } from "../src/config/source.ts";
 import { parseLaunch, reloadPlan, resumeFlags } from "../tui/launch.ts";
@@ -96,6 +97,24 @@ const table: Array<[string, string, string, string]> = [
     "--hand-pictx --hand-feedback",
     "--hand-pictx --hand-feedback",
   ],
+  ["", "--hand-feedback", "--hand-feedback", "--hand-feedback"],
+  ['strategy = "passive"', "", "", ""],
+  ['strategy = "selective"', "", "--hand-strategy selective", ""],
+  [
+    'strategy = "selective"',
+    "--hand-strategy passive",
+    "--hand-strategy passive",
+    "--hand-strategy passive",
+  ],
+  [
+    'strategy = "passive"',
+    "--hand-strategy selective",
+    "--hand-strategy selective",
+    "--hand-strategy selective",
+  ],
+  // The experiment has strategies of its own.
+  ['strategy = "selective"', "--hand-pictx", "--hand-pictx", "--hand-pictx"],
+  ["", "--hand-strategy adaptive", "--hand-strategy adaptive", ""],
   ['edits = "auto"', "", "", ""],
   ['edits = "confirm"', "", "--hand-confirm-edits", ""],
   ['edits = "off"', "", "--hand-read-only", ""],
@@ -147,7 +166,8 @@ test("the two opposites exclude what they undo", async () => {
   }
 });
 test("a project's file sets none of the three, and a named file does", async () => {
-  const all = '[client]\ntelemetry = true\nfeedback = true\nedits = "auto"\n';
+  const all =
+    '[client]\ntelemetry = true\nfeedback = true\nedits = "auto"\nstrategy = "selective"\n';
   t.write("project/.pi-hand/config.toml", all);
   t.write("agent/trust.json", JSON.stringify({ [launch]: true }));
   t.write(personal, '[client]\nedits = "off"\n');
@@ -159,7 +179,50 @@ test("a project's file sets none of the three, and a named file does", async () 
     "--hand-telemetry",
     "--hand-feedback",
     "--hand-confirm-edits",
+    "--hand-strategy",
+    "selective",
   ]);
+});
+test("selective is not for the experiment, and the next client gets its value too", () => {
+  for (const line of [
+    "--hand-strategy selective --hand-pictx",
+    "--hand-pictx --hand-strategy selective",
+  ]) {
+    expect(() => parseLaunch(split(line), "")).toThrow(
+      "Use --hand-strategy selective without --hand-pictx.",
+    );
+  }
+  const args = split("--hand-strategy selective --no-mcp --hand-feedback");
+  expect(withoutAdded(args, ["--hand-strategy"])).toEqual([
+    "--no-mcp",
+    "--hand-feedback",
+  ]);
+  expect(withoutAdded(args, ["--hand-feedback"])).toEqual(args.slice(0, 3));
+});
+const say = (...command: Array<string>) =>
+  Bun.spawnSync([process.execPath, "--no-env-file", "start.ts", ...command], {
+    cwd: resolve(import.meta.dir, ".."),
+    env: {
+      PATH: process.env.PATH,
+      HOME: t.at("home"),
+      XDG_CONFIG_HOME: t.at("cfg"),
+      PI_CODING_AGENT_DIR: t.at("agent"),
+    },
+    stdin: "ignore",
+  }).stdout.toString();
+test("ph strategy prints the one in use, where it comes from and both", () => {
+  expect(say("strategy")).toMatch(
+    /^strategy: passive \(built in\)\n\* passive +\S.*\n {2}selective +\S.*\n$/u,
+  );
+  expect(say("strategy", "selective")).toMatch(
+    /^Changed .*config\.toml\nstrategy: selective\nIt applies from the next start\.\n$/u,
+  );
+  expect(say("strategy")).toMatch(
+    /^strategy: selective \(personal\)\n {2}passive .*\n\* selective .*\n$/u,
+  );
+  expect(say("config", "get", "strategy")).toBe("selective\n");
+  say("strategy", "passive");
+  expect(say("strategy")).toStartWith("strategy: passive (personal)\n* ");
 });
 test("a project's file stays one when it is named by hand, also through a link", async () => {
   const project = "project/.pi-hand/config.toml";
@@ -202,6 +265,7 @@ test("a wrong value stops the launch", async () => {
     ['telemetry = "on"', "telemetry must be true or false"],
     ["feedback = 1", "feedback must be true or false"],
     ["edits = true", 'edits must be "auto", "confirm" or "off"'],
+    ['strategy = "adaptive"', 'strategy must be "passive" or "selective"'],
   ] as const) {
     t.write(personal, `[client]\n${text}\n`);
     await expect(start("")).rejects.toThrow(`${why}. Nothing was started.`);
@@ -211,7 +275,7 @@ const unsaved = (line = "") => start(`--no-session ${line}`);
 test("edits also counts without a saved session, and nothing else does", async () => {
   t.write(
     personal,
-    '[client]\ntelemetry = true\nfeedback = true\nwasm = true\nedits = "confirm"\n',
+    '[client]\ntelemetry = true\nfeedback = true\nwasm = true\nedits = "confirm"\nstrategy = "selective"\n',
   );
   expect(await unsaved()).toEqual({
     args: ["--hand-confirm-edits", "--no-session"],

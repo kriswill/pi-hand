@@ -22,7 +22,14 @@ export type Access = {
   batches: boolean;
   images: boolean;
   attempts: number;
+  /** The strategy `selective`. */
+  selective?: boolean;
+  /** The call that asks for a page. */
+  call?: string;
 };
+/** Whether the model can edit the output before with the first line of a command. */
+export const acts = (access: Access) =>
+  !!access.selective && access.edit && access.automatic;
 export type Simple = (ctx: ExtensionContext) => Access | undefined;
 
 // Filter before sorting, counting, matching or choosing an example ID.
@@ -134,7 +141,9 @@ export function reference(access: Access, archive = false, image = false) {
     ...(edit ? manage(exports, access.pendingApply) : []),
     "",
     ...rules(access),
-    "Eligible: successful Bash steps from earlier completed turns.",
+    acts(access)
+      ? "Commands with an ID: successful Bash steps from earlier completed turns."
+      : "Eligible: successful Bash steps from earlier completed turns.",
     "The step must be the only call of its reply. Text or reasoning",
     "beside it always stays; exclude then hides only the output.",
   ];
@@ -147,7 +156,9 @@ function emptyGuide(view: View, access: Access, archive: boolean) {
       ? "Reduce working context while preserving historical evidence."
       : "Browse earlier Bash results. Historical evidence is preserved.",
     ...reference(access, archive, access.images && hasImages(view)),
-    "No eligible results yet. Return after a later user turn.",
+    acts(access)
+      ? "No results for commands with an ID yet. They open after a later user turn."
+      : "No eligible results yet. Return after a later user turn.",
   ];
 }
 function manage(exports?: boolean, pending?: boolean) {
@@ -280,6 +291,7 @@ export function simpleAccess(
       !!ctx.model?.input.includes("image") &&
       !!recallDestination(ctx),
     attempts: recall.remaining(ctx),
+    selective: profile.selective(),
   };
 }
 // What the session offers, for the system prompt. A waiting prompt, a declined

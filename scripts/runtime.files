@@ -67,6 +67,7 @@ src/context/command-text.ts
 src/context/commands.ts
 src/context/edit-display.ts
 src/context/excerpt.ts
+src/context/first-line.ts
 src/context/grant.ts
 src/context/group-lines.ts
 src/context/history.ts
@@ -79,10 +80,12 @@ src/context/inventory.ts
 src/context/locked.ts
 src/context/monitor.ts
 src/context/older.ts
+src/context/open-pairs.ts
 src/context/outcomes.ts
 src/context/pending.ts
 src/context/picker.ts
 src/context/pictx.ts
+src/context/previous.ts
 src/context/projection.ts
 src/context/proposal-parser.ts
 src/context/proposals.ts
@@ -101,10 +104,12 @@ src/feedback.ts
 src/head-tail.ts
 src/hold.ts
 src/index.ts
+src/install-bash.ts
 src/intent.ts
 src/live.ts
 src/local-image.ts
 src/metrics.ts
+src/notes.ts
 src/output.ts
 src/presentation.ts
 src/profile.ts
@@ -223,6 +228,7 @@ tui/shell.ts
 tui/shortcuts.ts
 tui/showcase.ts
 tui/status.ts
+tui/strategy-word.ts
 tui/submit.ts
 tui/syntax.ts
 tui/theme.ts
