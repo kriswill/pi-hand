@@ -7,7 +7,8 @@
 //
 // What it returns:
 // - nothing: PowerShell completes as without us, with files for instance;
-// - an empty text: no candidates, and no files either;
+// - an empty text: no candidates, and no files either. In 5.1, TabExpansion2 throws then
+//   ("completionText is null"). At the prompt that shows nothing, which is what we want;
 // - candidates. One that PowerShell could read as a number, such as 12345678 or 1234567d, or
 //   with any special character, is quoted.
 //

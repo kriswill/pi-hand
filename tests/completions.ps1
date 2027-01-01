@@ -16,8 +16,9 @@ $bin = [IO.Path]::GetDirectoryName($PiHand)
 $leaf = [IO.Path]::GetFileName($PiHand)
 $utf8 = New-Object Text.UTF8Encoding $false
 # Not $env:TEMP: that can be a short name such as KRIS~1, which Node does not resolve.
+# Short, as 5.1 opens no file whose path has more than 260 characters.
 # No pi-hand in the name either: that is how the script tells our ph from another one.
-$root = [IO.Path]::Combine($env:LOCALAPPDATA, 'Temp', 'tab-check-' + [guid]::NewGuid().ToString('N'))
+$root = [IO.Path]::Combine($env:LOCALAPPDATA, 'Temp', 'tab-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $project = "$root\it's a [project] & more"
 $script:failed = 0
 $script:passed = 0
@@ -129,8 +130,14 @@ try {
   foreach ($name in $names) {
     Test-Tab "$name res" 'resume'
     Test-Has "$name " 'continue'
-    Test-Has "$name -" '--model'
-    Test-Has "$name --" '--model'
+    # 5.1 does not ask a native completer there.
+    if ($PSVersionTable.PSVersion.Major -lt 6) {
+      Test-Tab "$name -" @()
+      Test-Tab "$name --" @()
+    } else {
+      Test-Has "$name -" '--model'
+      Test-Has "$name --" '--model'
+    }
     Test-Tab "$name --thi" '--thinking'
     Test-Tab "$name resume " $sessions
   }

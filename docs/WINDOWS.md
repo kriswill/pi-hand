@@ -153,7 +153,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 With the [ZIP](#other-options), use the full path in that line: `& "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1" completions powershell` instead of `pi-hand.cmd completions powershell`.
 
-After `resume`, the list shows the title and age of each session. After `--config` and `--session`, PowerShell completes files. At Tab only a `pi-hand` or `ph` with an absolute path runs, never one of the project that you are in, and nothing is written. An alias or a function `ph` of your own, or another program with that name, is left alone. cmd.exe has no such completion.
+Windows PowerShell 5.1 does not ask pi-hand after a bare `-` or `--`, so type at least one letter of an option there, such as `--t`. After `resume`, the list shows the title and age of each session. After `--config` and `--session`, PowerShell completes files. At Tab only a `pi-hand` or `ph` with an absolute path runs, never one of the project that you are in, and nothing is written. An alias or a function `ph` of your own, or another program with that name, is left alone. cmd.exe has no such completion.
 
 ## Settings
 
