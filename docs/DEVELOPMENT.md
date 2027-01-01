@@ -57,7 +57,7 @@ Run `bun tests/dev-worktrees.ts` to exercise two simultaneous checkout sessions,
 
 ### In the herdr app
 
-`bun start setup herdr` adds an entry `pi-hand dev` to the + menu of [the herdr app](CLIENT.md#the-herdr-app), beside the one for the installed `pi-hand`. It starts the code of this checkout, in this checkout, with live reload: `"run": ["bun", "--cwd=/path/to/checkout", "start"]`. The app needs to find `bun`.
+`bun start setup herdr` adds an entry `pi-hand dev` to the + menu of [the herdr app](CLIENT.md#the-herdr-app), beside the one for the installed `pi-hand`. It starts the code of this checkout, in this checkout, with live reload: `"run": ["bun", "--cwd=/path/to/checkout", "--no-env-file", "--config=/dev/null", "./start.ts"]` (on Windows `--config=NUL`). It names the file because `bun start` would also run a `start` script of a folder above, if the checkout is gone. The app needs to find `bun`.
 
 There is one such entry. To point it to another checkout or worktree, run the same command there:
 
@@ -67,7 +67,7 @@ cd ../wt/pi-hand/feat-search && bun start setup herdr
 
 It shows the old and the new folder and asks. Only the folder in `run` changes; a `run` that you wrote in another form stays, and it prints what to put there. After you remove the worktree that the entry starts, run the command again in another one: removal does not change the entry.
 
-`bun start` refuses, also from the menu and after a live reload, if the installed version of a direct dependency is not the one in `package.json`, as after a pull. It prints the command that installs them. Run that in the checkout.
+`bun start` refuses, also from the menu, if the installed version of a direct dependency is not the one in `package.json`, as after a pull. It prints the command that installs them. Run that in the checkout. A live reload does not check this, in any client: a session that is open goes on with what is installed.
 
 ### Live reload
 

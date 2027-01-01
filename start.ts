@@ -9,6 +9,12 @@ import { settleWords } from "./tui/words.ts";
 const root = import.meta.dir;
 const launch = process.cwd();
 process.chdir(root);
+if (process.platform !== "win32") {
+  // What this starts may go by it instead of asking the system.
+  process.env.PWD = root;
+}
+// A live reload of today's client starts this file again. The other clients stay in theirs.
+const reload = process.env.PI_HAND_RELOAD_ID !== undefined;
 const install = "bun install --frozen-lockfile --ignore-scripts";
 if (
   !existsSync(
@@ -21,7 +27,8 @@ if (
   process.stderr.write(`Install checkout dependencies first: ${install}\n`);
   process.exit(1);
 }
-const old = outdated();
+// Only when somebody starts it: a pull must not end a session that is open.
+const old = reload ? [] : outdated();
 if (old.length) {
   process.stderr.write(
     `Update checkout dependencies first: ${install}\npackage.json needs ${old.join(", ")}.\n`,
@@ -115,7 +122,7 @@ async function configured() {
       {
         launch,
         checkout: root,
-        reload: process.env.PI_HAND_RELOAD_ID !== undefined,
+        reload,
       },
     );
     // Only the option counts here, because it also builds that client.

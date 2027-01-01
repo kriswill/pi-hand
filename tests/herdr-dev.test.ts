@@ -8,6 +8,7 @@ import {
   lstatSync,
   readdirSync,
   readFileSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -30,6 +31,7 @@ import {
 } from "./herdr-fixture.ts";
 import type { Run, Tree } from "./herdr-fixture.ts";
 
+/** As a developer types it, from any folder. */
 const from = (checkout: string) => [
   process.execPath,
   `--cwd=${checkout}`,
@@ -46,11 +48,12 @@ function copied(t: Tree, name: string) {
   symlinkSync(join(root, "node_modules"), join(to, "node_modules"));
   return to;
 }
+const launch = ["--no-env-file", "--config=/dev/null", "./start.ts"];
 const entry = (folder: string) => ({
   name: "pi-hand dev",
   icon: "my-icons/pi-hand.png",
   tint: false,
-  run: ["bun", `--cwd=${folder}`, "start"],
+  run: ["bun", `--cwd=${folder}`, ...launch],
 });
 const list = (programs: object) => `${JSON.stringify({ programs }, null, 2)}\n`;
 const parsed = (t: Tree) => objectJSON(read(t));
@@ -136,6 +139,22 @@ unix("another worktree changes the folder only, after a question", () =>
     expect(read(t)).toBe(before);
   }),
 );
+unix("where a worktree was, the entry runs nothing of a folder above", () =>
+  home(undefined, async (t) => {
+    const gone = copied(t, "above/gone");
+    expect((await dev(t, gone)).code).toBe(0);
+    renameSync(gone, t.at("removed"));
+    t.dir("above/gone");
+    t.write("above/package.json", '{"scripts":{"start":"echo FOREIGN"}}');
+    t.write("above/start.ts", 'console.log("FOREIGN")');
+    const now = inner(inner(parsed(t), "programs"), "pi-hand-dev");
+    const start = Object.values(field(now, "run") ?? {}).map(String);
+    const { code, text } = await run(t, [], { start });
+    expect(text).not.toContain("FOREIGN");
+    expect(text).toContain("start.ts");
+    expect(code).toBe(1);
+  }),
+);
 unix("a field that the user removed stays away", () => {
   const { run: start } = entry("/old");
   return home(list({ "pi-hand-dev": { run: start } }), async (t) => {
@@ -148,9 +167,10 @@ unix("a field that the user removed stays away", () => {
 });
 unix("a run of another form is the user's, and stays", async () => {
   for (const other of [
-    ["bun", "--cwd=/old", "start", "--demo"],
-    ["bun", "--cwd=old", "start"],
-    ["/opt/bun", "--cwd=/old", "start"],
+    ["bun", "--cwd=/old", ...launch, "--demo"],
+    ["bun", "--cwd=old", ...launch],
+    ["/opt/bun", "--cwd=/old", ...launch],
+    ["bun", "--cwd=/old", "start"],
     "bun start",
     null,
   ]) {
@@ -175,7 +195,7 @@ user("a read-only file and a link behave as for pi-hand", () =>
     const refused = await dev(t);
     expect([refused.code, refused.asked]).toEqual([1, 0]);
     expect(refused.text).toContain("cannot be changed (EACCES)");
-    expect(refused.text).toContain(`"run": ["bun","--cwd=${root}","start"]`);
+    expect(refused.text).toContain(`"run": ${JSON.stringify(entry(root).run)}`);
     expect(read(t)).toBe(before);
     chmodSync(t.at("dotfiles/herdr.json"), 0o644);
     expect((await dev(t)).code).toBe(0);
@@ -255,8 +275,26 @@ unix("bun start refuses dependencies that package.json no longer pins", () =>
       }
     }
     untouched(t, "{}");
+    // The restart of a session that is open.
+    const reload = { start: from(copy), env: { PI_HAND_RELOAD_ID: "id" } };
+    expect((await run(t, ["version"], reload)).code).toBe(0);
     t.write("pulled/package.json", text);
     expect((await run(t, ["version"], { start: from(copy) })).code).toBe(0);
+  }),
+);
+unix("what bun start starts has the checkout as PWD", () =>
+  home(undefined, async (t) => {
+    const copy = copied(t, "a checkout");
+    // In place of the client, which hands on its environment in the same way.
+    t.write(
+      "a checkout/tui/main.ts",
+      'Bun.spawnSync(["env"], { env: process.env, stdio: ["ignore", "inherit", "inherit"] });',
+    );
+    const env = { PWD: t.at() };
+    const { text } = await run(t, ["version"], { start: from(copy), env });
+    expect(text.split("\n").filter((line) => line.startsWith("PWD="))).toEqual([
+      `PWD=${copy}`,
+    ]);
   }),
 );
 test("a path cannot act on the terminal, and only the last entry counts", () => {
@@ -267,11 +305,12 @@ test("a path cannot act on the terminal, and only the last entry counts", () => 
   expect(JSON.parse(text)).toEqual({
     programs: { "pi-hand-dev": entry(folder) },
   });
-  const one = `{"run":["bun", "--cwd=/a \\"\\u0062", "start"]}`;
+  const last = launch.map((word) => JSON.stringify(word)).join(", ");
+  const one = `{"run":["bun", "--cwd=/a \\"\\u0062", ${last}]}`;
   const two = `{"programs":{"pi-hand-dev":${one},"pi-hand-dev":${one}}}`;
   const moved = addEntry(two, development("/$& c"));
   expect(moved.from).toBe('/a "b');
   expect(moved.text).toBe(
-    `{"programs":{"pi-hand-dev":${one},"pi-hand-dev":{"run":["bun", "--cwd=/$& c", "start"]}}}`,
+    `{"programs":{"pi-hand-dev":${one},"pi-hand-dev":{"run":["bun", "--cwd=/$& c", ${last}]}}}`,
   );
 });

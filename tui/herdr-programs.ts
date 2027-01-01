@@ -3,6 +3,7 @@
 import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { field, isRecord } from "../src/values.ts";
+import { bunFlags } from "./platform.ts";
 
 /** Where the icon goes, from the folder of the herdr app. */
 export const iconPath = "my-icons/pi-hand.png";
@@ -18,22 +19,25 @@ export const standard: Program = {
   entry: { name: "pi-hand", icon: iconPath, tint: false, run: ["pi-hand"] },
 };
 const cwd = "--cwd=";
-/** The entry that starts `bun start` in this checkout, wherever the app itself runs. */
+/** The file, not the word `start`: for that, Bun also runs scripts of the folders above, so
+ * without this checkout it could start another project. */
+const launch = [...bunFlags, "./start.ts"];
+/** The entry that starts this checkout as `bun start` does, wherever the app itself runs. */
 export const development = (folder: string): Program => ({
   key: "pi-hand-dev",
   entry: {
     name: "pi-hand dev",
     icon: iconPath,
     tint: false,
-    run: ["bun", cwd + folder, "start"],
+    run: ["bun", cwd + folder, ...launch],
   },
   folder,
 });
 /** The checkout in a `run` of exactly that form. Any other is the user's. */
 function folderOf(run: unknown) {
   const items: ReadonlyArray<unknown> = Array.isArray(run) ? run : [];
-  const [bun, at, start, ...more] = items;
-  const ours = bun === "bun" && start === "start" && !more.length;
+  const [bun, at, ...rest] = items;
+  const ours = bun === "bun" && isDeepStrictEqual(rest, launch);
   if (!ours || typeof at !== "string" || !at.startsWith(cwd)) {
     return undefined;
   }
