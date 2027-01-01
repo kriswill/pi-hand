@@ -1,14 +1,31 @@
 // The list that `pi-hand --self-test` prints: a line for each check, as soon as it ends.
+import { dirname } from "node:path";
+import { field } from "../src/values.ts";
+import { root } from "./layout.ts";
 import { clean, paint } from "./view-style.ts";
 
 const margin = 26;
-/** In lines of less than 80 columns. A long path stays whole, so that it can be copied. */
+/** A path for the list, which neither breaks it nor changes its spaces. */
+export const whole = (path: string) => path.replaceAll(" ", "\uE000");
+/** In lines of less than 80 columns. */
 const wrapped = (text: string) =>
   (
     clean(text)
-      .replaceAll(/[\s\p{Cf}]+/gu, " ")
-      .match(/\S.{0,51}\S(?= |$)|\S+/gu) ?? []
-  ).join(`\n${" ".repeat(margin)}`);
+      .replaceAll(/[ \n\p{Cf}]+/gu, " ")
+      .match(/[^ ].{0,51}[^ ](?= |$)|[^ ]+/gu) ?? []
+  )
+    .join(`\n${" ".repeat(margin)}`)
+    .replaceAll("\uE000", " ");
+/** What is wrong. A cause that is text is the path in the message, or is inside of it. */
+function reason(error: unknown) {
+  let why = error instanceof Error ? error.message : String(error);
+  for (let path of [String(field(error, "cause") ?? ""), root]) {
+    for (; path !== dirname(path); path = dirname(path)) {
+      why = why.replaceAll(path, whole(path));
+    }
+  }
+  return why.slice(0, 600);
+}
 type Told = string | { warning: string };
 type Rules = {
   /** The checks without which this one says nothing. */
@@ -74,8 +91,7 @@ export function checklist(
         signal?.throwIfAborted();
         count.failed++;
         without.set(name, name);
-        const why = error instanceof Error ? error.message : String(error);
-        return row("error", name, why.slice(0, 600), ...(help ? [help] : []));
+        return row("error", name, reason(error), ...(help ? [help] : []));
       }
     },
     /** Prints the result and answers the exit code. */

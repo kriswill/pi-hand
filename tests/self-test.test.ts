@@ -1,8 +1,8 @@
 // What `pi-hand --self-test` prints, and the exit code that scripts rely on.
 import { afterAll, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { cpSync, readdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import { checklist } from "../tui/checklist.ts";
+import { checklist, whole } from "../tui/checklist.ts";
 import { tree } from "./config-fixture.ts";
 
 function list(color = false) {
@@ -72,6 +72,23 @@ test("long texts fit in 80 columns, and a path stays in one piece", async () => 
     `${" ".repeat(26)}${path}:`,
   ]);
 });
+test("a path with spaces stays as it is and in one piece", async () => {
+  const { check, text } = list();
+  const folder = "/home/My  Name/a folder (1)";
+  const path = `${folder}/some more words/config.toml`;
+  await check("Bash", () => whole(path));
+  const words = "several words that go on for a while";
+  const wrong = `The file ${path}: ${words}, and "${folder}" ${words}.`;
+  await check("Settings file", () => {
+    throw Error(wrong, { cause: path });
+  });
+  const lines = text()
+    .split("\n")
+    .map((line) => line.slice(26));
+  expect(lines[0]).toBe(path);
+  expect(lines).toContain(`${path}:`);
+  expect(lines.filter((line) => line.includes(`"${folder}"`))).toHaveLength(1);
+});
 test("marks have color only when asked", async () => {
   for (const color of [false, true]) {
     const { check, text } = list(color);
@@ -100,7 +117,8 @@ test("no row appears after an interruption", async () => {
 // The real thing, as `bun start --self-test`, in a home of its own.
 const t = tree();
 afterAll(t.remove);
-function selfTest(name: string, settings?: string) {
+const checkout = join(import.meta.dir, "..");
+function selfTest(name: string, settings?: string, root = checkout) {
   const home = t.dir(name);
   const temporary = t.dir(name, "tmp");
   if (settings !== undefined) {
@@ -111,11 +129,11 @@ function selfTest(name: string, settings?: string) {
       process.execPath,
       "--no-env-file",
       "--config=/dev/null",
-      join(import.meta.dir, "../start.ts"),
+      join(root, "start.ts"),
       "--self-test",
     ],
     {
-      cwd: join(import.meta.dir, ".."),
+      cwd: root,
       env: {
         HOME: home,
         TMPDIR: temporary,
@@ -127,19 +145,21 @@ function selfTest(name: string, settings?: string) {
       stderr: "pipe",
     },
   );
-  return { child, left: () => readdirSync(temporary), home };
+  const file = t.at(name, ".config/pi-hand/config.toml");
+  return { child, left: () => readdirSync(temporary), home, file };
 }
 const unix = test.skipIf(process.platform === "win32");
 unix(
   "the self-test passes, and names ignored settings without values",
   async () => {
-    const { child, left, home } = selfTest("odd", "[client]\nwam = 'SECRET'\n");
+    const settings = "[client]\nwam = 'SECRET'\n";
+    const { child, left, home, file } = selfTest("My  Name", settings);
     const text = await new Response(child.stdout).text();
     expect(await child.exited).toBe(0);
     expect(text).toMatch(/^pi-hand \S+ · Bun \S+ · source\n\nInstallation\n/u);
-    expect(text).toMatch(
-      /^ {2}! Settings file +\S+config\.toml,\s+ignored: client\.wam\.$/mu,
-    );
+    expect(text).toMatch(/^ {2}! Settings file /mu);
+    expect(text).toMatch(/,\s+ignored: client\.wam\.$/mu);
+    expect(text).toContain(`${file},`);
     expect(text).not.toContain("SECRET");
     expect(text).not.toContain("\u001b");
     expect(text.match(/^ {2}✓ /gmu)).toHaveLength(12);
@@ -154,12 +174,14 @@ unix(
 unix(
   "settings that stop a launch fail the self-test, and nothing else does",
   async () => {
-    const { child, left } = selfTest("broken", "[client]\nwasm = 'SECRET'\n");
+    const settings = "[client]\nwasm = 'SECRET'\n";
+    const { child, left, file } = selfTest("My  broken one", settings);
     const text = await new Response(child.stdout).text();
     expect(await child.exited).toBe(1);
     expect(text.replaceAll(/\s+/gu, " ")).toContain(
       "config.toml: wasm must be true or false. Nothing was started.",
     );
+    expect(text).toContain(`${file}:`);
     expect(text).not.toContain("SECRET");
     expect(text.match(/^ {2}[✗–] .{13}/gmu)).toEqual(["  ✗ Settings file"]);
     expect(text).toEndWith("\n1 of 13 checks failed.\n");
@@ -182,6 +204,41 @@ unix(
       }
     }
     expect(await child.exited).toBe(130);
+    expect(left()).toEqual([]);
+  },
+  60_000,
+);
+unix(
+  "a Pi that answers and then ends with an error fails the self-test",
+  async () => {
+    const copy = t.dir("copy");
+    for (const name of [
+      "package.json",
+      "start.ts",
+      "src",
+      "tui",
+      "wasm",
+      "tests/fixture.ts",
+      "tests/native-rpc.ts",
+      "tests/node-loopback.ts",
+    ]) {
+      cpSync(join(checkout, name), join(copy, name), { recursive: true });
+    }
+    symlinkSync(join(checkout, "node_modules"), join(copy, "node_modules"));
+    const cli = "@earendil-works/pi-coding-agent/dist/bun/cli.js";
+    t.write(
+      "copy/scripts/bun-bin/pi",
+      `#!/bin/sh
+bun --no-env-file --config=/dev/null "${copy}/node_modules/${cli}" "$@"
+exit 17
+`,
+      0o755,
+    );
+    const { child, left } = selfTest("exits", undefined, copy);
+    const text = await new Response(child.stdout).text();
+    expect(text).toMatch(/^ {2}✗ Start +Pi exited \(17\)/mu);
+    expect(text).toMatch(/^ {2}– No tools +skipped: needs Start$/mu);
+    expect(await child.exited).toBe(1);
     expect(left()).toEqual([]);
   },
   60_000,

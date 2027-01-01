@@ -46,6 +46,7 @@ bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 
 The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` and `~/.bun/bin`, then on PATH, and after that for Node in the same places. It skips relative folders and folders inside `node_modules`, so a project’s packages cannot supply Bun or Node. Other folders that you put on PATH are trusted.
 
+- **If it ends with `Script not found "pi-hand"`**, Bun’s folder for global commands is not on your PATH. This happens when Bun comes from a package manager, as on Arch, and not from bun.com. Add the folder that Bun names after installing to PATH, then run `bun run pi-hand --setup` again.
 - **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
 - **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
 - Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.

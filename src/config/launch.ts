@@ -3,13 +3,14 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { resolvePin, savedTrust } from "./resolve.ts";
+import { printable, resolvePin, savedTrust } from "./resolve.ts";
 import { wasmSetting } from "./schema.ts";
 import { report } from "./show.ts";
 import {
   currentHost,
   explicitPin,
   layeredPin,
+  personalFile,
   pinFlag,
   stateHome,
 } from "./source.ts";
@@ -190,7 +191,10 @@ export async function prepare(
 async function usable(files: Files, where: Places) {
   const found = await resolvePin(files, access(where));
   if (found.problem) {
-    throw Error(`${found.problem} Nothing was started.`);
+    // The cause is the path in the message, which the self-test keeps whole.
+    const bad = found.rows.find(({ state }) => state === "invalid");
+    const cause = printable(bad?.path ?? "");
+    throw Error(`${found.problem} Nothing was started.`, { cause });
   }
   return found;
 }
@@ -207,11 +211,11 @@ export async function ownSettings(
   if (skip) {
     return { off: skip.reason };
   }
-  const files = choose(undefined, start);
-  const { rows } = await usable(
-    "explicit" in files ? files : { personal: files.personal },
-    places(),
-  );
+  const files =
+    process.env.PI_HAND_CONFIG === undefined
+      ? { personal: personalFile(currentHost()) }
+      : choose(undefined, start);
+  const { rows } = await usable(files, places());
   return rows.find(({ state }) => state === "used") ?? {};
 }
 async function settle(

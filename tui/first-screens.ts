@@ -19,7 +19,8 @@ function seen(screen: string) {
 const nothing = () => {};
 export function todaysScreen() {
   const { client } = wire(
-    { cwd: process.cwd(), bin: "", args: [], env: {} },
+    // With a saved session it would look up the user's last model.
+    { cwd: process.cwd(), bin: "", args: ["--no-session"], env: {} },
     { send: () => undefined, close() {}, async run() {} },
     {
       boot: { reloadStarted: 0, reloadId: undefined, incoming: undefined },

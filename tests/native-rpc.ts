@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getShellConfig } from "@earendil-works/pi-coding-agent";
 import { ownSettings } from "../src/config/launch.ts";
+import { printable } from "../src/config/resolve.ts";
 import { field, objectJSON } from "../src/values.ts";
 import { monochrome } from "../tui/activity.ts";
-import { checklist } from "../tui/checklist.ts";
+import { checklist, whole } from "../tui/checklist.ts";
 import { findBash, peer, runtime, runtimeInfo } from "../tui/doctor.ts";
 import { todaysScreen, wasmScreen } from "../tui/first-screens.ts";
 import { root as own } from "../tui/layout.ts";
@@ -101,6 +102,9 @@ async function ask<T>(
       }
       const found = until(e);
       if (found !== undefined) {
+        // An answer counts only from a Pi that also ends well.
+        close();
+        await running;
         return found;
       }
     }
@@ -109,6 +113,7 @@ async function ask<T>(
   } finally {
     signal.removeEventListener("abort", close);
     close();
+    // Only after another failure is there still one to hear of.
     await running.catch(() => {});
   }
 }
@@ -142,7 +147,8 @@ function bash() {
     // Pi has found none.
   }
   const found = /bash(?:\.exe)?$/iu.test(shell) ? shell : findBash();
-  return found ?? Promise.reject(Error("not found"));
+  need(found, "not found");
+  return whole(printable(String(found)));
 }
 function modules() {
   const files = [
@@ -170,9 +176,10 @@ async function settings() {
   if (off) {
     return { warning: off };
   }
+  const file = whole(printable(path ?? ""));
   return ignored
-    ? { warning: `${path}, ignored: ${ignored}` }
-    : (path ?? "none, defaults apply");
+    ? { warning: `${file}, ignored: ${ignored}` }
+    : file || "none, defaults apply";
 }
 async function start() {
   await mkdir(cwd);
