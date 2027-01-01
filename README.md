@@ -43,7 +43,7 @@ Already use Pi? pi-hand uses your Pi profile. If not, sign in with `/login` in a
 
 - [Context edits](docs/features/context.md): the model can leave old command results out of its next requests. Review or undo that in `/context`, or start with `--hand-confirm-edits` to be asked first.
 - [Command results](docs/features/command-results.md): see what each command was for and how it ended. Ctrl+O shows the output.
-- [Shell commands](docs/features/shell.md): `!git status` shows the model the result with your next message. `!!git status` does not.
+- [Shell commands](docs/features/shell.md): at the pi-hand prompt, `!git status` shares the result with your next message. `!!git status` does not.
 - [Waiting prompts](docs/features/waiting-prompts.md): write the next prompts while the model works, and edit, reorder or cancel them.
 - [Files and pictures](docs/features/files.md): insert a path with `@`, attach a picture with `/image`.
 - [Sessions](docs/features/sessions.md): reopen a conversation, or branch off from an earlier prompt.

@@ -9,7 +9,7 @@ From the release after 0.7.1, npm and Bun installs include `ph`, short for `pi-h
 - `ph continue`: resume the latest session in this folder.
 - `ph resume`: choose a saved session.
 - `ph login`: open the sign-in menu in a new session.
-- `ph help`: show all commands on one page.
+- `ph help`: show a one-page summary of the commands.
 - `ph help flags`: list the options, such as `--model ID`.
 
 Inside pi-hand, type `/` for commands or `?` on an empty line for shortcuts.
