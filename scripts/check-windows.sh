@@ -45,6 +45,10 @@ ln -s "$pi" "$root/releases/$version/node_modules/@earendil-works/pi-coding-agen
 dest="$work/Zoë's installed client"
 run "$app/install.mjs" --destination "$dest"
 run "$dest/windows/start.mjs" --self-test
+# The ZIP has no command on PATH, so the line for the profile has the path, quoted.
+line="& '${dest//\'/\'\'}/pi-hand.ps1' completions powershell | Out-String | Invoke-Expression"
+guide=$(run "$dest/windows/start.mjs" completions)
+grep -qxF "  $line" <<<"$guide" || { echo "Expected: $line, got: $guide" >&2; exit 1; }
 printf '1.10.0\r\n' > "$root/current-version"
 if run "$dest/windows/start.mjs" --version >"$work/stale" 2>&1; then echo 'Stale Pi accepted'; exit 1; fi
 grep -qF 'The Windows ZIP requires managed Pi' "$work/stale"

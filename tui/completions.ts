@@ -3,11 +3,13 @@
 import {
   accessSync,
   constants,
+  existsSync,
   readFileSync,
   realpathSync,
   statSync,
 } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
+import { root } from "./layout.ts";
 import { powershell } from "./powershell.ts";
 import { typed } from "./words.ts";
 
@@ -139,6 +141,13 @@ function foreign(path: string) {
   }
   return false;
 }
+/** How a PowerShell profile calls this pi-hand. Without .cmd: cmd.exe looks for node in the
+ * current folder first, which can be a project. An installed ZIP is not on PATH. PowerShell
+ * takes curly quotes for straight ones. */
+const inProfile = () =>
+  existsSync(join(root, "windows/node.txt"))
+    ? `& '${join(root, "pi-hand.ps1").replaceAll(/['\u2018-\u201b]/gu, "$&$&")}'`
+    : "pi-hand";
 const guide = (short: boolean, called: string) =>
   `Tab completion: add the line for your shell to its settings, then open a new one.
 
@@ -147,7 +156,7 @@ const guide = (short: boolean, called: string) =>
   fish   ~/.config/fish/config.fish  ${called} completions fish | source
 
   PowerShell on Windows: notepad $PROFILE
-  pi-hand.cmd completions powershell | Out-String | Invoke-Expression
+  ${inProfile()} completions powershell | Out-String | Invoke-Expression
 
 If Windows does not run scripts, $PROFILE does nothing. This allows your own:
   Set-ExecutionPolicy -Scope CurrentUser RemoteSigned

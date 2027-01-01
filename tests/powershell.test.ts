@@ -10,8 +10,9 @@ import { tree } from "./config-fixture.ts";
 
 const root = resolve(import.meta.dir, "..");
 const script = completions("--completions=powershell");
+// Without .cmd: cmd.exe would take a node.cmd of the folder that the terminal opens in.
 const line =
-  "pi-hand.cmd completions powershell | Out-String | Invoke-Expression";
+  "\npi-hand completions powershell | Out-String | Invoke-Expression\n";
 /** As the script does it: [Uri]::EscapeDataString also escapes !'()*. */
 const sent = (...words: Array<string>) =>
   [
@@ -131,15 +132,36 @@ test("the script survives an old code page and leaves the session alone", () => 
   // No typed word is part of a command line.
   expect(script.match(/--complete \w+/gu)).toEqual(["--complete powershell"]);
 });
+test("only what starts with a letter stays without quotes", () => {
+  const pattern = /-notmatch '(\^[^']*\$)'/u.exec(script)?.[1] ?? "";
+  const bare = new RegExp(pattern, "iu");
+  for (const word of ["resume", "self-test", "f1234567", "--no-mcp"]) {
+    expect([word, bare.test(word)]).toEqual([word, true]);
+  }
+  for (const word of [
+    "0b101010",
+    "12345678",
+    "1234567d",
+    "1234e567",
+    "25ff63a8",
+    "--",
+    "-1",
+    "--1",
+    "a b",
+    "a;b",
+    "a$b",
+    "a'b",
+    "",
+  ]) {
+    expect([word, bare.test(word)]).toEqual([word, false]);
+  }
+});
 test("the guide and both documents have the line for the profile", () => {
   const guide = completions("--completions");
   expect(guide).toContain("$PROFILE");
-  for (const text of [
-    guide,
-    readFileSync(join(root, "docs/WINDOWS.md"), "utf8"),
-    readFileSync(join(root, "docs/CLIENT.md"), "utf8"),
-  ]) {
-    expect(text).toContain(line);
+  expect(guide.replaceAll(/^ +/gmu, "")).toContain(line);
+  for (const file of ["docs/WINDOWS.md", "docs/CLIENT.md"]) {
+    expect(readFileSync(join(root, file), "utf8")).toContain(line);
   }
   for (const text of [
     guide,

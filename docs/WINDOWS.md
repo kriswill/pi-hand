@@ -142,7 +142,7 @@ notepad $PROFILE
 Add this line, save the file and open a new terminal:
 
 ```powershell
-pi-hand.cmd completions powershell | Out-String | Invoke-Expression
+pi-hand completions powershell | Out-String | Invoke-Expression
 ```
 
 If the new terminal says that running scripts is disabled, Windows does not run your profile. This allows your own scripts, for your account only. pi-hand never changes it for you:
@@ -151,9 +151,9 @@ If the new terminal says that running scripts is disabled, Windows does not run 
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-With the [ZIP](#other-options), use the full path in that line: `& "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1" completions powershell` instead of `pi-hand.cmd completions powershell`.
+With the [ZIP](#other-options), use the full path in that line: `& "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1" completions powershell` instead of `pi-hand completions powershell`.
 
-Windows PowerShell 5.1 does not ask pi-hand after a bare `-` or `--`, so type at least one letter of an option there, such as `--t`. After `resume`, the list shows the title and age of each session. After `--config` and `--session`, PowerShell completes files. At Tab only a `pi-hand` or `ph` with an absolute path runs, never one of the project that you are in, and nothing is written. An alias or a function `ph` of your own, or another program with that name, is left alone. cmd.exe has no such completion.
+Windows PowerShell 5.1 does not ask pi-hand after a bare `-` or `--`, so type at least one letter of an option there, such as `--t`. After `resume`, the list shows the title and age of each session. In a folder with very many sessions, some can come without title or age, or out of order. After `--config` and `--session`, PowerShell completes files. At Tab only a `pi-hand` or `ph` with an absolute path runs, never one of the project that you are in, and nothing is written. An alias or a function `ph` of your own, or another program with that name, is left alone. Register a completion of your own for `ph` after our line, because PowerShell keeps only the last one. cmd.exe has no such completion.
 
 ## Settings
 

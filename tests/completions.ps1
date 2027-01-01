@@ -107,25 +107,37 @@ try {
 
   # With quotes, cmd.exe characters, a curly quote, e with an accent and two Chinese letters.
   $title = 'it''s $(ni ran) "q" & %PATH% ' + [char]0x2019 + [char]0xE9 + [char]0x6F22 + [char]0x5B57
+  Save-Session '01234567-89ab-7def-8000-00000b101010' 'Binary' 4
   Save-Session '01234567-89ab-7def-8000-0000a1234567' 'Older' 3
   Save-Session '01234567-89ab-7def-8000-000012345678' 'Digits' 2
   Save-Session '01234567-89ab-7def-8000-0000f1234567' $title 1
 
   $env:PI_CODING_AGENT_DIR = "$root\agent"
-  $env:PATH = ".;$bin;$env:PATH"
-  # Not in the project yet: an ordinary start through cmd.exe would take its node.cmd.
-  Set-Location -LiteralPath $bin
+  $env:PATH = "$bin;$env:PATH"
+  # As for a terminal that opens in the project, which has its own node.cmd.
+  Set-Location -LiteralPath $project
   # The code page of an old console, whatever this one has.
   try { [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437) } catch { Write-Host "note  no code page 437: $_" }
 
-  # The line of docs/WINDOWS.md.
-  & $PiHand completions powershell | Out-String | Invoke-Expression
-  Set-Location -LiteralPath $project
+  # The line of docs/WINDOWS.md. The ZIP is not on PATH.
+  if ($leaf -match '\.ps1$') {
+    & $PiHand completions powershell | Out-String | Invoke-Expression
+    $guide = & $PiHand completions | Out-String
+    $command = "& '" + ($PiHand -replace "'", "''") + "'"
+  } else {
+    pi-hand completions powershell | Out-String | Invoke-Expression
+    $guide = pi-hand completions | Out-String
+    $command = 'pi-hand'
+  }
+  $wanted = "  $command completions powershell | Out-String | Invoke-Expression"
+  Report 'the guide has the line for the profile' (@($guide -split '\r?\n') -contains $wanted) $wanted $guide
+  # Only now: the user's own . would let PowerShell take the pi-hand.cmd of the project.
+  $env:PATH = ".;$env:PATH"
 
   $names = @('pi-hand')
   if ($leaf -match '\.cmd$') { $names += 'pi-hand.cmd' }
   if (Test-Path -LiteralPath "$bin\ph.cmd") { $names += 'ph', 'ph.cmd' } else { Write-Host 'note  no ph.cmd beside it: ph is not checked' }
-  $sessions = 'f1234567', "'12345678'", 'a1234567'
+  $sessions = 'f1234567', "'12345678'", 'a1234567', "'0b101010'"
   $shells = 'bash', 'zsh', 'fish', 'powershell'
   foreach ($name in $names) {
     Test-Tab "$name res" 'resume'
@@ -146,6 +158,7 @@ try {
   Test-Tab 'pi-hand completions ' $shells
   Test-Tab 'pi-hand resume f' 'f1234567'
   Test-Tab 'pi-hand resume 1' "'12345678'"
+  Test-Tab 'pi-hand resume 0' "'0b101010'"
   Test-Tab 'pi-hand wasm resume a' 'a1234567'
   Test-Tab 'pi-hand resume f1234567 --thinking h' 'high'
   Test-Tab 'cd .; pi-hand res' 'resume'

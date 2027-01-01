@@ -9,8 +9,9 @@
 // - nothing: PowerShell completes as without us, with files for instance;
 // - an empty text: no candidates, and no files either. In 5.1, TabExpansion2 throws then
 //   ("completionText is null"). At the prompt that shows nothing, which is what we want;
-// - candidates. One that PowerShell could read as a number, such as 12345678 or 1234567d, or
-//   with any special character, is quoted.
+// - candidates. One that does not start with a letter, or with -- and a letter, is quoted:
+//   PowerShell could read it as a number, such as 12345678, 1234567d or 0b101010. So is one
+//   with any special character.
 //
 // Like the other scripts it runs only a program with an absolute path, and a ph only if that
 // is ours: a shim names its package, and that of Bun does so in a .bunx file beside the .exe.
@@ -104,7 +105,7 @@ export const powershell = String.raw`Register-ArgumentCompleter -Native -Command
       foreach ($item in $found) {
         $value, $about = $item -split '\t', 2
         $text = $value
-        if ($value -notmatch '^(?![0-9]+(?:e[0-9]+)?d?$)(?:--)?[a-z0-9][a-z0-9-]*$') {
+        if ($value -notmatch '^(?:--)?[a-z][a-z0-9-]*$') {
           $text = "'" + [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($value) + "'"
         }
         $list = $value
