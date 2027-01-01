@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Changed: `pi-hand --self-test` now shows a list with a line for each check, and goes on after a failure. A failed check says what is wrong and, where possible, what you can do. New checks cover the Pi version, Bash, the WebAssembly modules, your own settings file (read only, values are never shown), context editing, and the first screen of both clients. The exit code is 1 if a check failed; warnings leave it at 0. Scripts that looked for its last line should use the exit code. [Details](CLIENT.md#check-the-installation)
+
 ## 0.7.1
 
 - New: `wasm = true` under `[client]` in your personal settings file (`~/.config/pi-hand/config.toml`, on Windows `%APPDATA%\pi-hand\config.toml`) makes the preview of the next client your default, and `--no-wasm` starts today’s client for one launch. The command printed on exit opens the same client again. A project’s settings file cannot choose the client. [Details](CLIENT.md#choose-the-client) [#102](https://github.com/kriswill/pi-hand/pull/102)

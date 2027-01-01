@@ -187,6 +187,33 @@ export async function prepare(
   }
   return settle(rest, config, { platform: process.platform, ...given });
 }
+async function usable(files: Files, where: Places) {
+  const found = await resolvePin(files, access(where));
+  if (found.problem) {
+    throw Error(`${found.problem} Nothing was started.`);
+  }
+  return found;
+}
+/** For `--self-test`: the user's own settings as a launch reads them, without a
+ * project's. Fails where a launch would stop because of them. */
+export async function ownSettings(
+  given: Start,
+): Promise<{ off?: string; path?: string; ignored?: string | undefined }> {
+  const start = { platform: process.platform, ...given };
+  const skip = skipped([], start);
+  if (skip?.inherited) {
+    throw Error(skip.reason);
+  }
+  if (skip) {
+    return { off: skip.reason };
+  }
+  const files = choose(undefined, start);
+  const { rows } = await usable(
+    "explicit" in files ? files : { personal: files.personal },
+    places(),
+  );
+  return rows.find(({ state }) => state === "used") ?? {};
+}
 async function settle(
   rest: Array<string>,
   config: string | undefined,
@@ -211,10 +238,7 @@ async function settle(
     process.exitCode = ok ? 0 : 1;
     return undefined;
   }
-  const { problem, layers } = await resolvePin(files, access(where));
-  if (problem) {
-    throw Error(`${problem} Nothing was started.`);
-  }
+  const { layers } = await usable(files, where);
   const pin: Pin = {
     ...("explicit" in files
       ? files

@@ -6,7 +6,7 @@ Run these commands from the root of a trusted pi-hand checkout. Use [Bun 1.5.0](
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun start --self-test         # optional offline RPC check
+bun start --self-test         # optional offline check of Pi, settings and both clients
 bun start                     # live TypeScript, pinned local Pi
 ```
 

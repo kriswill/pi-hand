@@ -20,7 +20,7 @@ import pkg from "../package.json" with { type: "json" };
 
 const windows = process.platform === "win32";
 const entry = "bin/pi-hand.mjs";
-const runtime = process.versions.bun
+export const runtime = process.versions.bun
   ? `Bun ${process.versions.bun}`
   : `Node ${process.versions.node}`;
 const display = (path: string) =>
@@ -296,11 +296,13 @@ function addSource(item: unknown, dir: string, sources: Set<string>) {
     );
   }
 }
-function tools(dirs: Array<string>, lines: Array<string>) {
-  const find = (cmd: string) =>
-    dirs.map((dir) => join(dir, windows ? cmd + ".exe" : cmd)).find(executable);
-  const bash =
-    find("bash") ??
+const pathDirs = () =>
+  (process.env.PATH ?? "").split(delimiter).filter(isAbsolute);
+const find = (cmd: string, dirs: Array<string>) =>
+  dirs.map((dir) => join(dir, windows ? cmd + ".exe" : cmd)).find(executable);
+export function findBash(dirs = pathDirs()) {
+  return (
+    find("bash", dirs) ??
     (windows
       ? [
           join(
@@ -309,7 +311,11 @@ function tools(dirs: Array<string>, lines: Array<string>) {
           ),
           join(homedir(), ".pi/agent/win-git-bash/bin/bash.exe"),
         ].find(executable)
-      : undefined);
+      : undefined)
+  );
+}
+function tools(dirs: Array<string>, lines: Array<string>) {
+  const bash = findBash(dirs);
   lines.push(
     bash
       ? `Bash found: ${display(bash)}`
@@ -318,7 +324,7 @@ function tools(dirs: Array<string>, lines: Array<string>) {
   if (devPi) {
     lines.push(`Checkout Pi (Bun): ${display(devPi)}`);
   } else if (import.meta.url.endsWith(".ts")) {
-    const pi = find("pi");
+    const pi = find("pi", dirs);
     lines.push(
       pi
         ? `Host Pi: ${display(pi)} (version not checked)`
@@ -328,36 +334,39 @@ function tools(dirs: Array<string>, lines: Array<string>) {
     peers(lines);
   }
 }
-function peers(lines: Array<string>) {
-  for (const name of [
-    "@earendil-works/pi-coding-agent",
-    "@earendil-works/pi-tui",
-  ] as const) {
-    const expected = pkg.devDependencies[name];
-    try {
-      const module = fileURLToPath(import.meta.resolve(name));
-      if (!existsSync(module)) {
-        throw Error();
-      }
-      const dist = dirname(module);
-      const info = metadata(dirname(dist));
-      if (
-        info?.name !== name ||
-        (name.endsWith("coding-agent") &&
-          !existsSync(
-            join(dist, process.versions.bun ? "bun/cli.js" : "bundle/cli.js"),
-          ))
-      ) {
-        throw Error();
-      }
-      lines.push(
-        `${name}: ${info.version} (${info.version === expected ? "matches pin" : `expected ${expected}`})`,
-      );
-    } catch {
-      lines.push(
-        `${name}: missing or incomplete (expected ${expected}). Reinstall pi-hand.`,
-      );
+const pi = "@earendil-works/pi-coding-agent";
+/** The library beside this pi-hand. Without a version it is missing or incomplete. */
+export function peer(name: typeof pi | "@earendil-works/pi-tui" = pi) {
+  const expected = pkg.devDependencies[name];
+  try {
+    const module = fileURLToPath(import.meta.resolve(name));
+    if (!existsSync(module)) {
+      throw Error();
     }
+    const dist = dirname(module);
+    const info = metadata(dirname(dist));
+    if (
+      info?.name !== name ||
+      (name === pi &&
+        !existsSync(
+          join(dist, process.versions.bun ? "bun/cli.js" : "bundle/cli.js"),
+        ))
+    ) {
+      throw Error();
+    }
+    return { version: info.version, expected };
+  } catch {
+    return { expected };
+  }
+}
+function peers(lines: Array<string>) {
+  for (const name of [pi, "@earendil-works/pi-tui"] as const) {
+    const { version, expected } = peer(name);
+    lines.push(
+      version
+        ? `${name}: ${version} (${version === expected ? "matches pin" : `expected ${expected}`})`
+        : `${name}: missing or incomplete (expected ${expected}). Reinstall pi-hand.`,
+    );
   }
 }
 function extraBins(bunPrefixes: Array<string>) {

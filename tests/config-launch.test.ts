@@ -1,7 +1,12 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { clientFlag, isolated, prepare } from "../src/config/launch.ts";
+import {
+  clientFlag,
+  isolated,
+  ownSettings,
+  prepare,
+} from "../src/config/launch.ts";
 import type { Start } from "../src/config/launch.ts";
 import { currentHost, stateHome } from "../src/config/source.ts";
 import { objectJSON } from "../src/values.ts";
@@ -260,4 +265,30 @@ test("bun start knows --no-wasm and does not follow the setting", () => {
   expect(start("--wasm", "--no-wasm")).toBe(
     "Use only one of --wasm and --no-wasm.\n",
   );
+});
+test("the self-test reads the user's choice as a launch does, never a project's file", async () => {
+  const folder = t.dir("self-test");
+  t.write("self-test/.pi-hand/config.toml", "not TOML");
+  const own = (isolated = true) => ownSettings({ launch: folder, isolated });
+  process.env.PI_HAND_CONFIG = "../chosen.toml";
+  await expect(own()).rejects.toThrow(/file not found\. Nothing was started/u);
+  t.write("chosen.toml", "[client]\nwam = true\n");
+  expect(await own()).toMatchObject({
+    path: t.at("chosen.toml"),
+    ignored: "client.wam.",
+  });
+  await expect(own(false)).rejects.toThrow("settings are off");
+  const { XDG_CONFIG_HOME } = process.env;
+  try {
+    delete process.env.PI_HAND_CONFIG;
+    process.env.XDG_CONFIG_HOME = t.dir("no-settings");
+    expect(await own()).toEqual({});
+    expect((await own(false)).off).toContain("--no-env-file");
+  } finally {
+    if (XDG_CONFIG_HOME === undefined) {
+      delete process.env.XDG_CONFIG_HOME;
+    } else {
+      process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME;
+    }
+  }
 });

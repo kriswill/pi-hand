@@ -15,6 +15,19 @@ pi-hand --demo
 
 Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not require dependency install scripts. For a local install, omit only `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
+### Check the installation
+
+`pi-hand --self-test` shows a line for each check as soon as it ends:
+
+- **Installation:** the runtime, the version of Pi, Bash, and whether the WebAssembly modules load.
+- **Your settings:** whether your [personal settings file](#settings), or the one chosen with `PI_HAND_CONFIG`, would stop a launch. Names that pi-hand ignores are a warning. The file is only read, its values are never shown, and a project’s file is not looked at.
+- **Pi with a stand-in model:** Pi starts with pi-hand’s extension, runs a Bash command, keeps unusual file names intact, resumes a session without sending anything again, leaves an omitted result out of the next request, and offers no tools with `--no-tools`.
+- **Screen:** today’s client and the one behind `--wasm` each draw their first screen. This needs no terminal.
+
+`✓` passed, `!` is a warning, `✗` failed, and `–` was skipped because it needs a check that failed. The exit code is 1 if a check failed, otherwise 0. The self-test needs no account and no network, and works in a temporary folder that it removes.
+
+It does **not** check your sign-in, real models or providers, your Pi profile and other extensions, or how your terminal shows colors, keys and pictures.
+
 ### JavaScript and experimental releases
 
 `main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
