@@ -50,7 +50,7 @@ try {
     pi,
     type: "module",
     engines: { node: ">=22.19.0 <23 || >=24" },
-    bin: { "pi-hand": "bin/pi-hand.mjs" },
+    bin: { "pi-hand": "bin/pi-hand.mjs", ph: "bin/pi-hand.mjs" },
     dependencies,
     peerDependencies: Object.fromEntries(
       Object.keys(pkg.peerDependencies).map((key) => [

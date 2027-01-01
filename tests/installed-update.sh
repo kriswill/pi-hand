@@ -4,7 +4,7 @@ set -euo pipefail
 # Pi and pi-hand resolve paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; chmod -f u+w "$work/test prefix/"{bin,lib/node_modules,lib/node_modules/@kriswill/pi-hand} || :; rm -rf -- "$work"' EXIT
-archive=${1:-dist/npm/pi-hand.tgz}
+archive=$(realpath "${1:-dist/npm/pi-hand.tgz}")
 bash tests/bun-launcher.sh "$archive"
 prefix="$work/test prefix"
 modules="$prefix/lib/node_modules"
@@ -140,6 +140,14 @@ for failure in 'npm error code EACCES|EACCES' 'npm error other|exit code 7' 'npm
   [[ -f install && $screen == *'Update failed. Check pi-hand --version and use your original installer.'*"Reason: npm failed with ${failure#*|}."* && $screen != *SECRET* ]] || { echo "$screen"; exit 1; }
   rm install
 done
+tm respawn-pane -k "FAIL='npm error code EEXIST
+npm error path $prefix/bin/ph' $cmd"
+wait_for 'Type yes'
+tm send-keys yes Enter
+wait_for 'RESULT=1'
+screen=$(tm capture-pane -pJ)
+[[ -f install && $screen == *"Reason: npm failed with EEXIST. Something else already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed."* && $screen != *"$prefix/bin/ph"* ]] || { echo "$screen"; exit 1; }
+rm install
 echo 'Packed update: system-wide install explained, npm failure reduced to its code.'
 for stale in 1 ''; do
   tm respawn-pane -k "STALE=$stale $cmd"
@@ -179,6 +187,11 @@ fi
 [ "$*" = 'add --global --exact --ignore-scripts --registry=https://registry.npmjs.org/ @kriswill/pi-hand@99.0.0' ]
 [ "$(cd "$HOME" && pwd -P)" = "$(pwd -P)" ] && [ -z "${NODE_OPTIONS:-}${PREFIX:-}" ] || exit 1
 if [ -e "$BUN_INSTALL/fail" ]; then echo 'error: ENOSPC: npm_SECRET' >&2; exit 1; fi
+if [ -e "$BUN_INSTALL/half" ]; then
+  while IFS= read -r line; do printf '%s\n' "$line"; done <"$BUN_INSTALL/half" >"$BUN_INSTALL/install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs"
+  echo 'error: failed to link @kriswill/pi-hand: EEXIST' >&2
+  exit 1
+fi
 cd "$BUN_INSTALL/install/global"
 (set -C; echo called > called)
 echo '{"dependencies":{"@kriswill/pi-hand":"99.0.0"}}' >package.json
@@ -265,6 +278,16 @@ tm send-keys yes Enter
 wait_for 'RESULT=1'
 [[ $screen == *'Update failed.'*'Reason: bun failed with ENOSPC.'* && $screen != *SECRET* && ! -e $global/called ]]
 rm "$bun_prefix/fail"
+# Bun replaced the package, then could not link ph. pi-hand must still start without Node.
+tar -xzOf "$archive" package/bin/pi-hand.mjs >"$bun_prefix/half"
+[[ $(head -n 1 "$bun_prefix/half") == '#!/usr/bin/env node' ]]
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+tm send-keys yes Enter
+wait_for 'RESULT=1'
+[[ $screen == *'Update failed.'*'Reason: bun failed with '* && $screen != *'Installed pi-hand'* ]] || { echo "$screen"; exit 1; }
+[[ $(env -i HOME="$work/home" PATH="$bun_prefix/bin:$work/restricted" MOCK="$work/mock.mjs" pi-hand --version) == 'pi-hand '* ]] || { echo 'Needs Node after a failed update' >&2; exit 1; }
+rm "$bun_prefix/half"
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 mv "$bun_prefix/bin/pi-hand" "$bun_prefix/bin/other"

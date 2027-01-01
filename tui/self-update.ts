@@ -113,6 +113,9 @@ const npmCode = new RegExp(
   `^npm (?:error|ERR!) code (E[A-Z0-9_]{1,24}|${certificate})\\s*$`,
   "m",
 );
+// npm names the file that is in the way: one of our commands, not our package's folder.
+const takenCommand =
+  /^npm (?:error|ERR!) path .*(?<!@kriswill)[/\\](?:ph|pi-hand)(?:\.cmd|\.ps1)?\s*$/m;
 // The error repeats the installer's whole log, which can hold credentials.
 // Name only its code.
 export function failureReason(manager: string, error: unknown) {
@@ -132,7 +135,11 @@ export function failureReason(manager: string, error: unknown) {
       ? `exit code ${status}`
       : text("signal", /^SIG[A-Z0-9]{1,10}$/)) ||
     "an unknown error";
-  return `Reason: ${manager} failed with ${reason}.`;
+  const taken =
+    reason === "EEXIST" && takenCommand.test(log)
+      ? " Something else already has the command ph or pi-hand in npm's folder. Your pi-hand was not changed. Find out what it is, remove it if you do not need it, then run --update again."
+      : "";
+  return `Reason: ${manager} failed with ${reason}.${taken}`;
 }
 function installation(version: string) {
   if (!packaged || !existsSync(join(root, "bin/pi-hand.mjs"))) {
@@ -237,15 +244,8 @@ async function replaceInstall(
     throw Error("Installation changed. Run --update again.");
   }
   console.log(`Installing ${target}…`);
-  try {
-    if (manager === "bun") {
-      bunInstall(prefix, binary, target);
-    } else {
-      npmInstall(prefix, target);
-    }
-  } catch (error) {
-    throw new InstallFailure(failureReason(manager, error));
-  }
+  const entry = join(root, "bin/pi-hand.mjs");
+  install(selected, target, entry);
   if (
     !matches(version) ||
     installed().name !== name ||
@@ -253,7 +253,6 @@ async function replaceInstall(
   ) {
     throw Error("Could not verify the installed version.");
   }
-  const entry = join(root, "bin/pi-hand.mjs");
   if (manager === "bun" && !setup(entry)) {
     // The user may be in a project. bun run would start that project's code.
     return console.error(
@@ -261,6 +260,25 @@ async function replaceInstall(
     );
   }
   verifyLauncher(manager, version);
+}
+function install(
+  { manager, prefix, binary }: NonNullable<ReturnType<typeof installation>>,
+  target: string,
+  entry: string,
+) {
+  try {
+    if (manager === "bun") {
+      bunInstall(prefix, binary, target);
+    } else {
+      npmInstall(prefix, target);
+    }
+  } catch (error) {
+    // Bun can fail after it has replaced the package, which then needs Node.
+    if (manager === "bun" && existsSync(entry)) {
+      setup(entry);
+    }
+    throw new InstallFailure(failureReason(manager, error));
+  }
 }
 function npmInstall(prefix: string, target: string) {
   npm(

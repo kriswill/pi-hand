@@ -15,7 +15,14 @@ import {
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import {
+  basename,
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  resolve,
+} from "node:path";
 import pkg from "../package.json" with { type: "json" };
 
 const windows = process.platform === "win32";
@@ -159,6 +166,48 @@ function shortCommand(mode: string, active: string, cwd: string, path: string) {
   return undefined;
 }
 
+// The short name can belong to another program. Look at the first one, never run it.
+export function foreignShort(
+  active = root,
+  path = process.env.PATH ?? "",
+  win = windows,
+) {
+  const names = win ? ["ph.com", "ph.exe", "ph.bat", "ph.cmd"] : ["ph"];
+  const file = path
+    .split(delimiter)
+    .filter(isAbsolute)
+    .flatMap((dir) => names.map((name) => join(dir, name)))
+    .find(executable);
+  return !file || (win && twin(file, active)) || starts(file, active)
+    ? []
+    : [`The command ph does not start this pi-hand · ${display(file)}`];
+}
+// npm and Bun write the same Windows launcher for both names, and for every copy.
+function twin(file: string, active: string) {
+  try {
+    const dir = dirname(file);
+    const long = join(dir, basename(file).replace("ph", "pi-hand"));
+    return (
+      readFileSync(file).equals(readFileSync(long)) &&
+      ["..", "../install/global/node_modules"]
+        .map((modules) => join(dir, modules, pkg.name))
+        .some((home) => existsSync(home) && realpathSync(home) === active)
+    );
+  } catch {
+    return false;
+  }
+}
+function starts(file: string, active: string) {
+  try {
+    return (
+      realpathSync(file) === join(active, "pi-hand") || // checkout
+      launcher(file, false)?.canonical === active
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function updateWarnings() {
   const { rows, other } = inventory();
   return other
@@ -209,6 +258,7 @@ export function doctor() {
     );
   }
   lines.push(
+    ...foreignShort(),
     ...profileWarnings(
       process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"),
       join(process.cwd(), ".pi"),
