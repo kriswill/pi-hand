@@ -262,7 +262,7 @@ In `~/.bashrc`:
 eval "$(pi-hand completions bash)"
 ```
 
-In `~/.zshrc`, before or after `compinit`. Without `compinit` this line runs it:
+In `~/.zshrc`. Completion itself must be on in zsh, as for most tools: `autoload -Uz compinit && compinit`, before or after this line. Without it the line does nothing.
 
 ```zsh
 eval "$(pi-hand completions zsh)"
@@ -274,9 +274,9 @@ In `~/.config/fish/config.fish`:
 pi-hand completions fish | source
 ```
 
-After `resume`, Tab offers the 50 latest sessions, the latest first. zsh and fish show the title and age of each, bash only the IDs. In bash 3, which macOS brings, file paths after `--config` and `--session` are not completed.
+After `resume`, Tab offers up to 50 sessions, the latest first. zsh and fish show the title and age of each, bash only the IDs. In bash 3, which macOS brings, file paths after `--config` and `--session` are not completed. Inside double quotes, bash leaves out file names with `$`, `` ` `` or `!`, which would mean something else there.
 
-At Tab the shell asks the pi-hand that you typed, so there is nothing to renew after an update. That only reads the saved sessions: no network, no settings, nothing written. It works for a name on PATH or an absolute path, not for `./pi-hand`, which could belong to the project that you are in. If `ph` is another program when the shell starts, only `pi-hand` gets completion.
+At Tab the shell asks the pi-hand that you typed, so there is nothing to renew after an update. That only reads the saved sessions: no network, no settings, nothing written. It works for a name on PATH or an absolute path, not for `./pi-hand`, which could belong to the project that you are in. If `ph` is another program when the shell starts, or an alias, a function or a completion of your own, only `pi-hand` gets completion.
 
 ## Start and stop
 

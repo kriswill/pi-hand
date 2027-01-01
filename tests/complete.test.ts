@@ -97,6 +97,9 @@ const table: Record<string, string> = {
   "--hand-settings ": "",
   "config -": "--config",
   "config --config a -": "",
+  "config --config=a -": "",
+  "--completions -": "",
+  "--completions=zsh -": "",
   "--help ": "",
   "--self-test ": "",
   "--self-test -": "",
@@ -121,6 +124,21 @@ test("a command that opens a list goes with a new session", () => {
   for (const line of ["login", "wasm login", "login --model m"]) {
     expect([line, choices(`${line} -`)]).toEqual([line, ["--no-session"]]);
   }
+});
+test("a file name switches nothing off, and --config=FILE counts as --config", () => {
+  const after = offered("--config a.toml -");
+  expect(after).toContain("--model");
+  expect(after).not.toMatch(/--config|--no-session/u);
+  for (const line of [
+    "--config completions.toml -",
+    "--config=completions.toml -",
+    "--config=a.toml -",
+  ]) {
+    expect([line, offered(line)]).toEqual([line, after]);
+  }
+  expect(offered("--session completions.jsonl -")).toBe(
+    offered("--session a.jsonl -"),
+  );
 });
 test("a short form from the table works, and only full words are offered", () => {
   const forms = commands.flatMap(({ name, short, letter }) =>
@@ -479,7 +497,11 @@ test.skipIf(process.platform === "win32")(
         ["none", "pi-hand ph"],
       ] as const) {
         const script = completions("--completions=bash", "pi-hand", t.at(dir));
-        expect(script).toEndWith(`_pi_hand ${names}`);
+        expect(/^ *complete .* ph$/mu.test(script)).toBe(names.includes(" "));
+        const guide = completions("--completions", "pi-hand", t.at(dir));
+        expect(guide).toContain("\nIt works for pi-hand");
+        expect(/ for ph\b/u.test(guide)).toBe(names.includes(" "));
+        expect(guide).toContain("autoload -Uz compinit && compinit");
       }
     } finally {
       t.remove();
