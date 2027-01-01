@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { readChanged } from "../src/config/flags.ts";
 import { repeated } from "../src/config/trusted.ts";
 import { agentFolder } from "./wasm-asks.ts";
 import { cleanEnv, given, piCommand } from "./wasm-env.ts";
@@ -93,6 +94,8 @@ function offerResume(
   if (!given("COMMAND") || !id || !existsSync(path) || !statSync(path).size) {
     return;
   }
+  // As resumeFlags in launch.ts.
+  const { added, typed } = readChanged(given("SETTINGS"));
   const command = again(
     folder,
     sessions,
@@ -101,11 +104,11 @@ function offerResume(
       command: given("COMMAND"),
       settings: given("SETTINGS"),
       windows: process.platform === "win32",
-      args,
+      args: args.filter((arg) => !added.includes(arg)),
     },
   );
   if (command) {
-    process.stdout.write(`${command}\n`);
+    process.stdout.write(`${[command, ...typed].join(" ")}\n`);
   }
 }
 /** What the next client starts with, or nothing if there is none. */

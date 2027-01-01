@@ -27,11 +27,16 @@ ${testsItself ? "  --self-test       Check this installation without an account 
   --no-mcp          --no-extensions
   --config PATH     Use exactly this settings file (or set PI_HAND_CONFIG)
   config show       Explain which settings files and values apply, then exit
+  config get NAME   Print the value that applies in this folder
+  config set NAME VALUE, config unset NAME
+                    Change your own settings file, or the one of --config. NAME
+                    is guide, introduction, wasm, telemetry, feedback or edits
   Trusted UI with default prompt: automatic context edits and separately
   confirmed recall.
   Evidence-first pictx and individual Bash results are on by default.
   --hand-read-only  Disable model context edits and selective recall
   --hand-confirm-edits  Ask before model context edits
+  --hand-auto-edits  Neither of these two, whatever your settings say
   --hand-recall     With --hand-pictx, preauthorize recall including on resume
   --hand-batch      With --hand-pictx and --hand-proposals, review 2-3
                     exclusions together
@@ -43,6 +48,7 @@ ${testsItself ? "  --self-test       Check this installation without an account 
   --no-hand-telemetry  Disable those counters for this launch and dev reloads
                     (default)
   --hand-feedback   Show estimated context use to the model after Bash
+  --no-hand-feedback  Do not, whatever your settings say (default)
   --hand-strategy NAME  With --hand-feedback and --hand-pictx. NAME is
                     ${strategies.slice(0, 3).join(", ")},
                     ${strategies.slice(3, -1).join(", ")} or ${strategies.at(-1)}

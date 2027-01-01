@@ -3,6 +3,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, resolve, win32 } from "node:path";
+import type { Changed } from "./flags.ts";
 import { field, objectJSON } from "../values.ts";
 
 export type Host = {
@@ -28,7 +29,7 @@ export type Files = Explicit | Layered;
 // these out again: Bun may have read a project's .env for the pi on PATH.
 export type Places = { state?: string; agent: string };
 // A later run rereads these files but never selects others.
-export type Pin = (Files & Places) | Unread;
+export type Pin = ((Files & Places) | Unread) & Changed;
 
 // Drive-absolute or a real UNC share. Rooted (\x), drive-relative (C:x) and
 // device paths depend on process state, so they cannot identify a user folder.
@@ -117,7 +118,8 @@ const isPath = (value: unknown): value is string =>
 export function readPin(text: string): Pin {
   const value = objectJSON(text);
   const unread = field(value, "unread");
-  if (typeof unread === "string" && Object.keys(value).length === 1) {
+  const { typed: _, ...others } = { typed: undefined, ...value };
+  if (typeof unread === "string" && Object.keys(others).length === 1) {
     return { unread };
   }
   const state = field(value, "state"),

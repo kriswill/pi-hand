@@ -36,7 +36,7 @@ function need(ok: boolean, message: string) {
 }
 export const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
-function within(parent: string, path: string) {
+export function within(parent: string, path: string) {
   const name = relative(parent, path);
   return name !== ".." && !name.startsWith(".." + sep) && !isAbsolute(name);
 }
@@ -125,7 +125,7 @@ function open(path: string) {
   }
 }
 // Resolve links above the user's root once, e.g. a relocated home directory.
-function canonical(path: string, kind: Kind) {
+export function canonical(path: string, kind: Kind) {
   if (kind !== "personal") {
     return path;
   }
@@ -133,7 +133,15 @@ function canonical(path: string, kind: Kind) {
   const base = within(home, path) ? home : dirname(dirname(path));
   return join(real(base) ?? base, relative(base, path));
 }
-export function readConfig(
+export function readConfig(name: string, kind: Kind, platform?: string) {
+  const bytes = readBytes(name, kind, platform);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new ConfigProblem("is not UTF-8 text");
+  }
+}
+export function readBytes(
   name: string,
   kind: Kind,
   platform: string = process.platform,
@@ -157,13 +165,7 @@ export function readConfig(
       BigInt(n) === s.size && same(fstatSync(fd, { bigint: true })),
       changed,
     );
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(
-        buffer.subarray(0, n),
-      );
-    } catch {
-      throw new ConfigProblem("is not UTF-8 text");
-    }
+    return buffer.subarray(0, n);
   } finally {
     closeSync(fd);
   }

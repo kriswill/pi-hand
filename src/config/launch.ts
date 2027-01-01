@@ -4,8 +4,11 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { printable, resolvePin, savedTrust } from "./resolve.ts";
-import { wasmSetting } from "./schema.ts";
-import { report } from "./show.ts";
+import { clientSettings } from "./schema.ts";
+import { answer } from "./answer.ts";
+import { changed, choosesEdits, flagsFor, takeOut } from "./flags.ts";
+import { named, order } from "./names.ts";
+import type { Order } from "./names.ts";
 import {
   currentHost,
   explicitPin,
@@ -146,14 +149,21 @@ const local = (rest: ReadonlyArray<string>) =>
   rest.includes("--help") ||
   (rest.length === 1 && standalone.has(rest[0] ?? ""));
 
-function showing(rest: ReadonlyArray<string>) {
+function ordered(rest: ReadonlyArray<string>): Order | undefined {
   if (rest[0] !== "config") {
-    return false;
+    return undefined;
+  }
+  if (named(rest)) {
+    const found = order(rest, printable);
+    if (typeof found === "string") {
+      throw Error(found);
+    }
+    return found;
   }
   if (rest.length !== 2 || rest[1] !== "show") {
     throw Error("Usage: config show [--config PATH]");
   }
-  return true;
+  return { verb: "show" };
 }
 // The pin is ours. Accepting one from a user would skip every check below.
 const internal = (arg: string) =>
@@ -168,8 +178,7 @@ function skipped(rest: ReadonlyArray<string>, start: Start) {
     throw Error(why);
   }
   if (why) {
-    const pin = JSON.stringify({ unread: why });
-    return { reason: `pi-hand settings are off. ${why}`, inherited, pin };
+    return { reason: `pi-hand settings are off. ${why}`, inherited, why };
   }
   return rest.includes("--no-session")
     ? { reason: "A selected configuration needs a saved session.", inherited }
@@ -226,37 +235,77 @@ export async function ownSettings(
   const { rows } = await usable(files, places());
   return rows.find(({ state }) => state === "used") ?? {};
 }
+// The model can edit context in these sessions too. Then `edits` must hold, or the user
+// must hear that it does not.
+const unheard =
+  " The setting edits does not apply either: the model can edit context without asking, unless you start with --hand-confirm-edits or --hand-read-only.";
+function unread(why: string, argv: ReadonlyArray<string>) {
+  const pin: Pin = {
+    unread: why + (choosesEdits(argv) ? "" : unheard),
+    ...changed([], takeOut(argv).typed),
+  };
+  return JSON.stringify(pin);
+}
+async function unsaved(argv: ReadonlyArray<string>) {
+  if (choosesEdits(argv)) {
+    return [];
+  }
+  try {
+    const own = { personal: personalFile(currentHost()) };
+    const { edits } = clientSettings((await usable(own, places())).layers);
+    return flagsFor({ edits }, argv);
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    throw Error(
+      `${why} Its edits setting also counts with --no-session. To start without it, add --hand-auto-edits, --hand-confirm-edits or --hand-read-only.`,
+      { cause: error },
+    );
+  }
+}
+async function say(command: Order, files: Files, where: Places) {
+  const { text, ok } = await answer(command, files, access(where));
+  process.stdout.write(text + "\n");
+  process.exitCode = ok ? 0 : 1;
+  return undefined;
+}
 async function settle(
-  rest: Array<string>,
+  given: Array<string>,
   config: string | undefined,
   start: Start,
 ): Promise<Settled | undefined> {
-  const show = showing(rest);
+  const { rest, typed } = takeOut(given);
+  const command = ordered(rest);
   const skip = skipped(rest, start);
+  if (skip && (command || config !== undefined || skip.inherited)) {
+    throw Error(skip.reason);
+  }
   if (skip) {
-    if (show || config !== undefined || skip.inherited) {
-      throw Error(skip.reason);
-    }
-    return { args: rest, pin: skip.pin };
+    return skip.why === undefined
+      ? { args: [...(await unsaved(given)), ...rest] }
+      : { args: rest, pin: unread(skip.why, given) };
   }
   const files = choose(config, start),
     where = places();
-  if (show) {
-    const { text, ok } = await report(
+  if (command) {
+    return say(
+      command,
       "explicit" in files ? files : { ...files, trust: start.trust?.show },
-      access(where),
+      where,
     );
-    process.stdout.write(text + "\n");
-    process.exitCode = ok ? 0 : 1;
-    return undefined;
   }
   const { layers } = await usable(files, where);
+  const client = clientSettings(layers);
+  const added = flagsFor(client, given);
   const pin: Pin = {
     ...("explicit" in files
       ? files
       : { ...files, trust: start.trust?.session }),
     ...where,
+    ...changed(added, typed),
   };
-  const { wasm } = wasmSetting(layers);
-  return { args: rest, pin: JSON.stringify(pin), wasm };
+  return {
+    args: [...added, ...rest],
+    pin: JSON.stringify(pin),
+    wasm: client.wasm.value,
+  };
 }

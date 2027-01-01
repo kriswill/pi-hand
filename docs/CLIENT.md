@@ -124,7 +124,7 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands this session offers. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it. It also makes the model responsible for setting aside output it no longer needs, and says that only Pi or you, with `/compact`, can compact the session. A launch with `--hand-telemetry` also explains the [context signals](M2.md#context-signals). `first-call` and `off` leave out these instructions, but not a counter line you asked for. `--hand-read-only` does not use these settings, so there `first-call` and `off` do not remove the compaction rule.
 
-To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
+To change it, use [`config set`](#change-a-setting), or create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
 
 ```toml
 [pictx]
@@ -139,11 +139,54 @@ introduction = "Retain the measurements you still need."
 ```
 
 - `inline` is the default. `first-call` asks the model to run `pictx` first instead; it is a request, not an enforced call. `off` keeps only the fixed protections, which appear in every mode.
-- Every key is optional. Settings change no tool, edit mode, recall or approval.
+- Every key is optional. These settings change no tool, edit mode, recall or approval. Those [for each launch](#set-once-what-would-need-an-option) can.
 - **Unknown tables and keys** are ignored, so a file for a later version works too. `pi-hand config show` names them at the file, and the session warns once, so look there for a typing mistake. For your personal or selected file it does so even where the model gets no guidance, for example in a folder without trust. They never reach the model. A known key with a wrong value is still an error, and so is anything but a percentage in `[pictx.reminders]`. pi-hand 0.7.0 and earlier refuse a file with an unknown key, `[client]` included, and do not start.
 - **Limits:** 8 KiB, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. It must be fully visible: control characters, characters that draw nothing and blanks other than an ordinary space are refused, and the error names the code point. Some emoji contain one, usually `U+FE0F`; use an emoji without it. Do not put secrets here: your wording is sent to the model.
 
 Run `pi-hand config show` to see which files are used or ignored and why, where each value comes from and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
+
+### Change a setting
+
+From the release after 0.7.1, a command reads or changes one setting:
+
+```sh
+pi-hand config get edits          # prints only the value that applies in this folder
+pi-hand config set edits confirm  # changes your own file
+pi-hand config unset edits        # takes the value out again
+```
+
+| Name | Values | Built in |
+| --- | --- | --- |
+| `guide` | `inline`, `first-call`, `off` | `inline` |
+| `introduction` | text in quotes | a short sentence |
+| `wasm` | `on`, `off` | `off` |
+| `telemetry` | `on`, `off` | `off` |
+| `feedback` | `on`, `off` | `off` |
+| `edits` | `auto`, `confirm`, `off` | `auto` |
+
+- `true` and `false` work for `on` and `off`. `config get` always prints `on` or `off`; the file and `config show` say `true` or `false`.
+- `config get reminders` prints one line for each level. To change reminders, edit the file.
+- `set` and `unset` change your personal file, or the one that `--config` or `PI_HAND_CONFIG` names. They say which file, and where a project’s value wins in this folder. They never change a project’s file. A change applies from the next start; `guide` and `introduction` also apply in open sessions that use the file, from your next message.
+- Only that one value changes. Comments, order, line ends and unknown keys stay. `unset` also keeps a comment that stands behind the value. A missing file is created with its folder, for you only.
+- A file that pi-hand [would not read](#which-file-applies), a read-only one, one with a second hard link or another owner, and one that something else changes at the same moment stay as they are. Then, and if pi-hand does not understand the file well enough, it prints the line to add by hand. That is the way with NixOS and Home Manager, where the file is a link.
+
+### Set once what would need an option
+
+From the release after 0.7.1, three settings under `[client]` stand for an option at every start, in both clients:
+
+```toml
+[client]
+telemetry = true   # as --hand-telemetry
+feedback = true    # as --hand-feedback
+edits = "confirm"  # as --hand-confirm-edits; "off" is --hand-read-only
+```
+
+- An option about the same subject wins for one launch: `--hand-telemetry` or `--no-hand-telemetry`, `--hand-feedback` or `--no-hand-feedback`, and `--hand-auto-edits`, `--hand-confirm-edits` or `--hand-read-only`.
+- The resume command printed on exit repeats the options that you typed, not those from your settings.
+- As with `wasm`, a project’s file cannot set them, and they do not change the identifier of `config show`.
+- The model can edit context without a saved session too. So `--no-session` reads `edits`, and nothing else, from your personal file. If that file is broken, it does not start, unless you add one of the three options for edits. In a launch [with settings off](#launchers-and-the-project-folder) no file is safe to read: `edits` does not apply, and the session says so at your first message. `--demo` ignores all three. It has a model of its own in a temporary folder, and asks before each edit.
+- They are for pi-hand’s own launcher. Pi with the extension does not read them.
+- pi-hand 0.7.0 and earlier refuse a file with these names and do not start. 0.7.1 ignores them and says so, so `edits` does not protect you there.
 
 ### Choose the client
 
@@ -156,7 +199,7 @@ wasm = true
 
 - `--wasm` or `--no-wasm` on the command line comes first, then the file, then today’s client. The two options exclude each other.
 - It counts in your personal file and in a file chosen with `--config` or `PI_HAND_CONFIG`. In a project’s file `[client]` is ignored, and pi-hand says so: a project does not choose your client.
-- `--no-session`, `--demo` and a launch with settings off read no settings, so they start today’s client unless you add `--wasm`. `bun start` in a checkout ignores the setting too.
+- `--no-session`, `--demo` and a launch with settings off do not read this setting, so they start today’s client unless you add `--wasm`. `bun start` in a checkout ignores the setting too.
 - With `wasm = true`, a session that you started with `--no-wasm` prints a resume command with `--no-wasm`.
 - It does not change the identifier, approvals or what the model sees.
 - pi-hand 0.7.0 and earlier refuse a file with `[client]` or any other unknown key and do not start. Remove them before you go back to one of those versions.
@@ -169,9 +212,9 @@ wasm = true
 | `PI_HAND_CONFIG=PATH pi-hand` | The same, when `--config` is absent |
 | `pi-hand` | Built in, then your personal file, then the project’s approved `.pi-hand/config.toml` |
 
-- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`), but not one with a selected file or `--no-session`. So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
+- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`), but not one with a selected file. With `--no-session` it does so unless an option [decides about edits](#set-once-what-would-need-an-option). So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
 - **Project file:** only in the folder where you start pi-hand. Parent folders are not searched. It applies only while the session works in that folder: a session resumed or switched to from another folder runs without it.
-- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. `--no-session` and the demo read no settings.
+- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. The demo reads no settings, and `--no-session` only `edits` from your personal file.
 - **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders. An empty table turns them off.
 - **Safe files only:** personal and selected files must be regular files, not links, that other users cannot change. For personal settings and private state, you must also own the directories from your home (or external configuration or state root) down, and other users must not be able to write to them. With umask 002, check both files and directories. Run `chmod go-w` on the affected file or named directory if it should be private; do not change shared directories. Home Manager makes links; use `--config` with the link’s target. [Windows](WINDOWS.md#settings) has different rules.
 
@@ -243,6 +286,7 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 | `completions`, `completions SHELL` | [Tab completion](#tab-completion) for bash, zsh, fish or PowerShell |
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
+| `config get NAME`, `config set NAME VALUE`, `config unset NAME` | [read or change one setting](#change-a-setting) |
 | `help`, `-h`, `--help` | the short page |
 | `help flags` | the options, as `--help` printed them before; without `--icon` and `--setup=herdr` |
 
@@ -320,7 +364,7 @@ At Tab the shell asks the pi-hand that you typed, so there is nothing to renew a
 - [Atomic housekeeping](M3.md#atomic-housekeeping-standalone-client) combines up to 12 exclusions and summaries into one reversible decision.
 - Errors wrap inside the transcript rail. Consecutive identical errors share one entry with a repeat count.
 - Model edits appear on the transcript rail with the estimated token change and the save notice, including `/hand context undo`.
-- [Grouped exclusions](M3.md#grouped-exclusions-standalone-client) are available by default. Use `--hand-confirm-edits` to preview edits instead of applying them automatically, or `--hand-read-only` to block model edits and recall. The standalone launcher preserves these choices through development reloads and printed resume commands. Printed resume commands also preserve explicit `--hand-pictx` mode and its experiment flags. For the explicit experiment use `--hand-pictx --hand-proposals --hand-batch`. The experiment requires typed approval. Operator restore works without the flags.
+- [Grouped exclusions](M3.md#grouped-exclusions-standalone-client) are available by default. Use `--hand-confirm-edits` to preview edits instead of applying them automatically, or `--hand-read-only` to block model edits and recall. The setting [`edits`](#set-once-what-would-need-an-option) does either at every start, and `--hand-auto-edits` undoes it for one. The standalone launcher preserves these choices through development reloads and printed resume commands. Printed resume commands also preserve explicit `--hand-pictx` mode and its experiment flags. For the explicit experiment use `--hand-pictx --hand-proposals --hand-batch`. The experiment requires typed approval. Operator restore works without the flags.
 - `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive|actionable` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
 - `pi-hand --hand-telemetry` and `bun start --hand-telemetry` send [per-call branch counters](M2.md#m2c--per-call-telemetry) to compatible models in trusted projects. They are off by default. Reloads keep an explicit `--hand-telemetry` or `--no-hand-telemetry`. `/hand telemetry` checks availability. `/hand telemetry on` and `/hand telemetry off` override the launch setting only until session replacement or reload. On a default launch, that means **on resets to off**.
 - `./pi-hand --hand-feedback` enables [Bash feedback](M2.md#m2b--optional-model-feedback). When per-call telemetry is active, the estimate appears only in telemetry; strategy guidance can still appear on Bash results. `--hand-feedback` without `--hand-telemetry` shows the Bash estimate alone. Neither flag changes `/status` or `/hand stats`.

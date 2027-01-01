@@ -26,10 +26,15 @@ src/bash.ts
 src/chrome.ts
 src/client-channel.ts
 src/colors.ts
+src/config/answer.ts
+src/config/change.ts
+src/config/edit.ts
 src/config/file.ts
+src/config/flags.ts
 src/config/guide.ts
 src/config/launch.ts
 src/config/milestones.ts
+src/config/names.ts
 src/config/resolve.ts
 src/config/schema.ts
 src/config/session.ts
@@ -161,6 +166,7 @@ tui/launch.ts
 tui/layout.ts
 tui/login.ts
 tui/main.ts
+tui/mistake.ts
 tui/model-controls.ts
 tui/model-preference.ts
 tui/options.ts
@@ -207,6 +213,7 @@ tui/syntax.ts
 tui/theme.ts
 tui/trust-dialog.ts
 tui/trust.ts
+tui/typed-name.ts
 tui/update-notes.ts
 tui/update.ts
 tui/view-images.ts
