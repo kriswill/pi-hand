@@ -555,3 +555,17 @@ test "Ctrl+Z stops the client, but not in the list, nor on Windows" {
     let _ = on_event(mut c, z, [])
     assert !c.stops
 }
+
+test "the list opens with a single prompt too, in every window" {
+    let a = running()?
+    queue_up(mut a, "only", LATER, "\"steering\":[],\"followUp\":[\"only\"]")?
+    type_in(mut a, "a draft")
+    let _ = update(mut a, .Counted)
+    asks_about(mut a, "q3", "waiting", "s")?
+    cleared(mut a)?
+    assert a.waiting.open && a.queue.here.rows().len() == 1
+    for h in 6..40u16 { for w in [20u16, 34, 36, 80] { let _ = seen_at(mut a, w, h) } }
+    assert seen_at(mut a, 80, 24).contains("only")
+    let _ = on_event(mut a, key(terminal.KEY_DELETE), [])
+    for h in 6..40u16 { let _ = seen_at(mut a, 80, h) }
+}

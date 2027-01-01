@@ -195,3 +195,22 @@ test "an Escape let go while the next page is on its way is heard" {
     let _ = on_event(mut a, .Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_RELEASE }, [])
     assert !a.waiting.escape_down
 }
+
+/// When herdr draws a terminal again, it gives empty cells the background of the one before.
+test "behind the colors of the hive and of buttons stands a blank that is written" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    let _ = frame(mut a, mut t)
+    a.unwritten = false
+    keys(mut a, "b")
+    let _ = frame(mut a, mut t)
+    let stops: u64 = 0
+    for i in 0..40u64 { if t.row(i).contains(STOP) { stops += 1 } }
+    assert t.contains("Working heat") && stops > 0
+    let b = ready()?
+    asks_sure(mut b)?
+    let said = seen_at(mut b, 60, 20)
+    assert said.contains("Yes") && said.contains(STOP)
+    let c = listed_two()?
+    assert seen_at(mut c, 80, 24).contains("Done $STOP")
+}

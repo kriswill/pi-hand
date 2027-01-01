@@ -132,3 +132,18 @@ test "what was copied is said in the status where its line has no room" {
         assert "$h ${seen_at(mut a, 80, h).contains("Copied")}" == "$h true"
     }
 }
+
+test "a picture that is attached while nothing goes on is placed without waiting for a key" {
+    let a = ready()?
+    with_company(mut a, 8)
+    pic(mut a, 80, 30)
+    // As face.blood does it: pictures first, then the frame, and once more if that asks for it.
+    place_pictures(mut a)
+    let t = tui.TestApp.new<Msg>(80, 30)
+    let _ = frame(mut a, mut t)
+    a.resized = false
+    assert frame_drawn(mut a)
+    let _ = update(mut a, .Alarm)
+    place_pictures(mut a)
+    assert spots(a).any({ x => x.0 == ABOVE }) && a.placed_again == false
+}

@@ -43,3 +43,11 @@ test "a formula in an item needs no indentation, and one before a list that has 
     // Code in an item, and a list of its own.
     assert without_displays("-     $$$$\nw\n$$$$\n").1.is_empty() && without_displays("- \\[\n- b\n\\]").1.len() < 2
 }
+
+test "formulas on the screen next to other signs" {
+    for (src, shown) in [("For i<n, \\(a_i\\) grows, and for i>n it falls.", "aᵢ"), ("\\[ x_1 \\]\n\\[\ny_1\n\\]\n---\nnext", "y₁"), ("> \\[\n> x_1\n> \\]\n> ---\n> more", "x₁"), ("- top\n  - **A**: $$$$\n    x_1\n    $$$$\n  - **B**: $$$$\n    y_1\n    $$$$", "B:")] {
+        let all = ""
+        for sheet in reply(src, 80, { _ => true }, false, src, false, false) { for r in sheet.rows { all.push("${r.text()}\n") } }
+        assert "$src ${all.contains(shown)}" == "$src true"
+    }
+}

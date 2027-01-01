@@ -71,6 +71,9 @@ fn is_underline(text: str) -> bool {
     label.trim_marks(t, "-").is_empty() || label.trim_marks(t, "=").is_empty()
 }
 
+/// Such a line, and not one across.
+fn makes_heading(text: str) -> bool { !label.is_blank(text) && is_underline(text) && !is_across(text) }
+
 fn is_heading(text: str) -> bool {
     let n: u64 = 0
     while n < text.len() && text.byte(n) == '#' { n += 1 }
@@ -113,8 +116,8 @@ fn after_block(line: str, holds: Vec<Holds>) -> Option<str> {
         return .Some("${before_text(holds)}${if starts || item.is_some() || is_underline(text) { literal(text) } else { text }}")
     }
     if starts || fence { return .Some(line.clone()) }
-    // It makes a heading of the formula.
-    if is_underline(text) { return .None }
+    // It made a heading of the formula, and is only a sign now.
+    if is_underline(text) && !left { return .Some("${before_text(holds)}${literal(text)}") }
     if item is .Some(x) { return .Some(if left || x.1 { line.clone() } else { "${line[..line.len() - text.len()]}${literal(text)}" }) }
     .Some(if left { "${before_text(holds)}$text" } else { line.clone() })
 }
@@ -132,15 +135,18 @@ fn formula_inside(lines: Vec<str>, i: u64, holds: Vec<Holds>, first: str) -> Opt
             line = r.text.clone()
             let text = label.trim_start(line)
             let empty = text.is_empty()
-            if opens_fence(text) || is_heading(text) || is_across(text) || (line.contains("|") && is_delimiter_row(line)) { return .None }
+            if opens_fence(label.trim_start(text.replace(">", ""))) || is_heading(text) || is_across(text) || (line.contains("|") && is_delimiter_row(line)) { return .None }
             // From the edge it goes on with a line, and with nothing else.
             if left && (empty || blank || text.starts_with(">") || r.item().is_some()) { return .None }
             if blank && r.lead() >= 4 { return .None }
-            // A blank line stands only next to its marks.
+            // A blank line stands only next to its marks. Two dollars end with their paragraph, since
+            // these can also be the end of another formula.
+            if empty && close == "$$$$" { return .None }
             if blank && !empty && !label.is_blank(body) && !text.starts_with(close) { return .None }
             blank = empty
             body.push("\n")
         }
+        if close == "$$$$" && is_prose(line) { return .None }
         if closing(line, close, 0) is .Some(end) {
             body.push(line[..end])
             let tex = label.trim(body).clone()
@@ -155,6 +161,19 @@ fn formula_inside(lines: Vec<str>, i: u64, holds: Vec<Holds>, first: str) -> Opt
         body.push(line)
     }
     .None
+}
+
+/// Three words in a row, as no formula has them outside of a command.
+fn is_prose(s: str) -> bool {
+    if s.contains("\\") { return false }
+    let run: u64 = 0
+    for w in s.split(" ") {
+        let word = w.clone()
+        for sign in ["(", ")", ",", ".", ":", ";", "?", "!", "*"] { word = word.replace(sign, "") }
+        run = if (word.len() > 1 || word == "a") && !label.any(word, { c => c > 127 || !std.text.is_ascii_alpha(c.to_u8()) }) { run + 1 } else { 0 }
+        if run == 3 { return true }
+    }
+    false
 }
 
 /// More lines than that no formula has.

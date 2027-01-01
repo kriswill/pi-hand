@@ -286,10 +286,12 @@ fn buttons(all: Vec<(str, u64, Press)>, width: u64) -> Vec<Piece> {
     let at: u64 = 0
     for (name, x, press) in all {
         if x < at || x + name.len() + 2 > width { continue }
-        out.push(piece(std.text.repeat(" ", x - at), .Muted))
+        let gap = std.text.repeat(" ", x - at)
+        out.push(piece(if at > 0 && gap.len() >= SKIPPED { "$STOP${gap[1..]}" } else { gap }, .Muted))
         out.push(Piece { text: " $name ", style: ink.button(false), press: .Some(press) })
         at = x + name.len() + 2
     }
+    if at > 0 && at < width { out.push(piece(STOP, .Muted)) }
     out
 }
 
@@ -397,7 +399,7 @@ fn caption(a: App, items: Vec<queue.Item>, target: Option<u64>, late: u64, place
 
 /// The keys of a line of hints in the theme's colour, and what they do in grey.
 fn keys_of(line: str, keys: bool) -> Vec<Piece> {
-    if !keys { return [piece(line, .Muted)] }
+    if !keys || line.is_empty() { return [piece(line, .Muted)] }
     let out: Vec<Piece> = []
     let first = true
     for part in line.split(" · ") {

@@ -306,7 +306,7 @@ fn draw_badge(a: App, mut v: tui.View<Msg>) {
                 v.rich(.{}) { mut v =>
                     v.span(" ", tui.Style {})
                     if end > 0 { v.span(" ${text[1..end - 1]} ", styled(a, ink.button(false))) }
-                    v.span(text[end..].clone(), styled(a, ink.plain(.Accent)))
+                    v.span(if end > 0 && end == text.len() { STOP } else { text[end..].clone() }, styled(a, ink.plain(.Accent)))
                 }
                 v.on_click(.Counted)
             }

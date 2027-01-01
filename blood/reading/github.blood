@@ -49,12 +49,6 @@ fn lines_for_github(s: str, row: bool) -> str {
             at = end
             continue
         }
-        // `x<y` is no tag.
-        if c == '<' && !is_markup(s, at) {
-            out.push("<")
-            at += 1
-            continue
-        }
         let to = if c == '\\' || c == '`' || c == '<' || c == 'h' || c == 'w' || c == ']' { solid_end(s, at) } else { at + std.text.decode_char(s, at).len }
         out.push(s[at..to])
         at = to
@@ -67,7 +61,7 @@ fn is_markup(s: str, at: u64) -> bool {
     let quote: u8 = 0
     for i in at + 1..s.len() {
         let c = s.byte(i)
-        if quote != 0 { if c == quote { quote = 0 } } else if c == '>' { return true } else if c == '\\' || c == '<' || c == 36 { return false } else if c == '"' || c == '\'' { quote = c }
+        if quote != 0 { if c == quote { quote = 0 } } else if c == '>' { return true } else if c == '\\' || c == '<' || c == 36 { return false } else if (c == '"' || c == '\'') && s.byte(i - 1) == '=' { quote = c }
     }
     false
 }
@@ -155,6 +149,23 @@ fn Copy.enter(mut c: Copy, given: Rest, from: u64) -> (Rest, u64) {
     }
 }
 
+/// What comes after a block, where it stays what it was.
+fn Copy.go_on(c: Copy, mut lines: Vec<str>, i: u64, next: str, holds: Vec<Holds>) {
+    // Behind a heading no paragraph is open.
+    let (after, left) = inside_all(lines[i], holds)
+    if !left && after.lead() < 4 && makes_heading(label.trim_start(after.text)) { let _ = try lines.insert(i + 1, label.trim(before_text(holds)).clone()) }
+    lines[i] = next.clone()
+}
+
+/// `lead`: what stands before it. `first`: with the marks of an item that starts there.
+fn Copy.block(mut c: Copy, lead: str, tex: str, first: bool) {
+    let marks = if tex.contains("```") { ("$$$$", "$$$$") } else { ("```math", "```") }
+    let after = hanging(lead)
+    c.out.push("${if first { lead } else { after }}${marks.0}")
+    for l in tex.split("\n") { c.out.push("$after$l") }
+    c.out.push("$after${marks.1}")
+}
+
 /// The formula by itself that starts there. Answers how many lines it takes, or 0 if there is
 /// none. One that cannot be a block stays as it was, up to its own end.
 fn Copy.display(mut c: Copy, mut lines: Vec<str>, i: u64, r: Rest, at: u64) -> u64 {
@@ -171,14 +182,40 @@ fn Copy.display(mut c: Copy, mut lines: Vec<str>, i: u64, r: Rest, at: u64) -> u
         return n
     }
     let tex = found ?? ""
-    if i + n < lines.len() { lines[i + n] = next ?? "" }
+    if i + n < lines.len() { c.go_on(mut lines, i + n, next ?? "", holds) }
     let lead = if going_on { before_text(holds) } else { lines[i][..lines[i].len() - text.len()].clone() }
     if going_on { c.flush() } else { c.leave(at) }
-    let marks = if tex.contains("```") { ("$$$$", "$$$$") } else { ("```math", "```") }
-    c.out.push("$lead${marks.0}")
-    for l in tex.split("\n") { c.out.push("${hanging(lead)}$l") }
-    c.out.push("${hanging(lead)}${marks.1}")
+    c.block(lead, tex, true)
     n
+}
+
+/// A line of a paragraph, where a formula by itself can start at the end. Answers how many more
+/// lines that takes.
+fn Copy.sentence(mut c: Copy, mut lines: Vec<str>, i: u64, text: str, at: u64) -> u64 {
+    let line = std.text.trim_end(lines[i])
+    let mark = if line.ends_with("\\[") { "\\[" } else if line.ends_with("$$$$") { "$$$$" } else { "" }
+    let before = std.text.trim_end(line[..line.len() - mark.len()])
+    // One that ends there has begun in the line, and in code it is none.
+    let opens = !mark.is_empty() && text.len() > mark.len() && before.split("$$$$").len() % 2 == 1 && before.split("`").len() % 2 == 1 && !before.ends_with("\\")
+    if !opens {
+        c.going.push(lines[i].clone())
+        return 0
+    }
+    let holds = if at < c.holds.len() { c.holds.clone() } else { c.holds[..at].to_vec() }
+    let .Some((n, found)) = formula_inside(lines, i, c.holds[..at].to_vec(), mark) else {
+        c.going.push(lines[i].clone())
+        return 0
+    }
+    let next: Option<str> = if i + n < lines.len() { after_block(lines[i + n], holds) } else { .Some("") }
+    if !(found is .Some(_) && next.is_some()) || n == 1 {
+        for k in i..i + n { c.going.push(lines[k].clone()) }
+        return n - 1
+    }
+    c.going.push(before.clone())
+    c.flush()
+    if i + n < lines.len() { c.go_on(mut lines, i + n, next ?? "", holds) }
+    c.block(before_text(holds), found ?? "", false)
+    n - 1
 }
 
 fn display_at_hand(mut c: Copy, mut lines: Vec<str>, from: u64, r: Rest, at: u64, mut i: u64) -> bool {
@@ -236,7 +273,7 @@ pub fn github(src: str) -> str {
         } else {
             // A line can go on with the paragraph of a quote or an item without their marks.
             if c.going.is_empty() { c.leave(at) }
-            c.going.push(line)
+            i += c.sentence(mut lines, i - 1, text, at)
         }
     }
     c.flush()

@@ -49,6 +49,7 @@ fn draw_rows(mut v: tui.View<Msg>, text: str, rows: Vec<field.Row>, top: u64, he
                 for (piece, style) in [(text[r.start..a].clone(), plain), (text[a..b].clone(), mark), ((if over { " " } else { "" }).clone(), mark), (text[b..r.end].clone(), plain)] {
                     if !piece.is_empty() { v.span(terminal.sanitize(as_planned(piece.replace("\t", " "), v.width_method)), style) }
                 }
+                if to > from && to >= r.end && from <= r.end && label.width(text[r.start..r.end]) + 6 < v.width().to_u64() { v.span(STOP, plain) }
             }
         }
     }

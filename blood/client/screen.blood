@@ -35,9 +35,26 @@ fn wordmark(a: App, mut v: tui.View<Msg>) {
     }
 }
 
+/// A blank that is written. The encoder skips cells that stay empty, and when herdr draws a
+/// terminal again it gives those the background of the cell before. So one of these has to stand
+/// between a colored cell and the empty rest of its row.
+const STOP: str = "\u{a0}"
+
+/// So many empty cells are skipped, not written.
+const SKIPPED: u64 = 3
+
+fn has_ground(s: ink.Style) -> bool { s.button != .None || s.tile >= 8 }
+
 fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
     let method = v.width_method
-    row.links { s, style, url => v.link_span(as_planned(terminal.sanitize(s), method), if url.starts_with("\u{1}") { "" } else { url }, styled(a, style)) }
+    let colored = false
+    row.links { s, style, url =>
+        let text = as_planned(terminal.sanitize(s), method)
+        if colored && !has_ground(style) && text.starts_with(std.text.repeat(" ", SKIPPED)) { text = "$STOP${text[1..]}" }
+        colored = has_ground(style)
+        v.link_span(text, if url.starts_with("\u{1}") { "" } else { url }, styled(a, style))
+    }
+    if colored { v.span(STOP, tui.Style {}) }
 }
 
 /// One row of a unit, with its copy buttons on the right.
@@ -88,6 +105,7 @@ fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64, alone: boo
     v.rich(.{ width: .Fill }) { mut v =>
         v.span(if alone { "    " } else if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
         picture_cells(a, mut v, picture, line)
+        if !a.pictures[picture].cells.is_empty() { v.span(STOP, tui.Style {}) }
     }
 }
 

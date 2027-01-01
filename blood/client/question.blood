@@ -166,7 +166,10 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
             if typing {
                 draw_field(mut a, mut v, q, body, field)
             } else if q.sure {
-                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(a, mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) } }
+                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => 
+                    for i in 0..q.options.len() { option(a, mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) }
+                    v.text(STOP)
+                }
             } else {
                 for i in 0..q.options.len() {
                     if spaced && i > 0 { v.text(" ") }

@@ -49,6 +49,11 @@ const bits = [
   "$$\np_1\n$$,\n",
   "1. ok\n\n   $$\n   p_1\n   $$\n",
   "$$ is money\n",
+  "So: $$\np_1\n$$\n",
+  "- **A**: $$\np_1\n$$\n",
+  "Thus: \\[\np_1\n\\]\n",
+  "> ```sh\n> echo $$\n> ```\n",
+  "$$ (the PID) is a shell variable.\n",
   "if x<y and\n",
   "-\tone\n",
   "-\té→ \\(p_1\\)\n",
@@ -62,13 +67,8 @@ const codes = (text: string) =>
   )
     .filter((code) => !/^[p-z]_1,?$/u.test(code))
     .join("\n");
-/** Not those above a line that is only a dash: that makes a heading of them. */
 const count = (text: string) =>
-  Array.from(
-    text
-      .replaceAll(/\\\[[\s>]*p_1[\s>]*\\\]\n[\s>]*-(?=\n)/gu, "")
-      .matchAll(/\\[([][\s>]*p_1/gu),
-  ).length;
+  Array.from(text.matchAll(/\\[([][\s>]*p_1/gu)).length;
 
 /** The copies that are not as they should be. */
 export function codeCopies(many: number, seed = 5) {
