@@ -163,7 +163,7 @@ Publishing to `latest` leaves `next` unchanged. After publication, verify both w
 
 ## Create the GitHub Release
 
-The workflow does not publish a GitHub Release. After npm verification and explicit approval, use the **existing signed tag**. In a clean checkout at that tag, set `tag`, `sha` and `version` as above, `run` to the original **main CI** run ID from the validation summary, and `notes` to a reviewed Markdown file. Include user-visible changes and defaults, opt-outs, pinned npm and Bun commands with `--ignore-scripts`, `pi-hand --self-test`, and versioned guide and comparison links.
+The workflow does not publish a GitHub Release. After npm verification and explicit approval, use the **existing signed tag**. In a clean checkout at that tag, set `tag`, `sha` and `version` as above, `run` to the original **main CI** run ID from the validation summary, and `notes` to a reviewed Markdown file. Include user-visible changes and defaults, opt-outs, how to upgrade (`pi-hand --update`, then `pi-hand --self-test`), and versioned guide and comparison links. Add another upgrade command only if the release needs one, with `--ignore-scripts`.
 
 ```bash
 set -euo pipefail

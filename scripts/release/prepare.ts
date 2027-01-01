@@ -98,7 +98,12 @@ export function prepare(e: Evidence, input: string, apply: boolean) {
     next: "Review the diff, sign the commit and request independent review.",
   };
 }
-export function notes(version: string, previous: string, entry: string) {
+export function notes(
+  version: string,
+  previous: string,
+  entry: string,
+  channel = "latest",
+) {
   versionOf(version);
   versionOf(previous);
   requireThat(
@@ -110,5 +115,9 @@ export function notes(version: string, previous: string, entry: string) {
     ?.split("\n## ")[0]
     ?.trim();
   requireThat(section, "Missing release changelog section");
-  return `${section}\n\n### Installation\n\n\`\`\`sh\nnpm install --global --ignore-scripts @kriswill/pi-hand@${version}\n# Or with Bun:\nbun add --global --ignore-scripts @kriswill/pi-hand@${version} && bun run pi-hand --setup\npi-hand --self-test\n\`\`\`\n\n[Guide](${url}/blob/v${version}/README.md) · [Full comparison](${url}/compare/v${previous}...v${version})\n`;
+  // Who reads a release page has pi-hand already.
+  const update =
+    (channel === "next" ? "PI_HAND_UPDATE_CHANNEL=next " : "") +
+    "pi-hand --update";
+  return `${section}\n\n### Upgrade\n\nClose all sessions, then:\n\n\`\`\`sh\n${update}\npi-hand --self-test\n\`\`\`\n\n[Other ways to upgrade](${url}/blob/v${version}/docs/CLIENT.md#updates) · [Guide](${url}/blob/v${version}/README.md) · [Full comparison](${url}/compare/v${previous}...v${version})\n`;
 }

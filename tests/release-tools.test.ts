@@ -1,7 +1,7 @@
 import manifest from "../package.json" with { type: "json" };
 import { expect, test } from "bun:test";
 import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { options } from "../scripts/release/cli.ts";
 import { decide, names, guidance } from "../scripts/release/state.ts";
@@ -9,6 +9,7 @@ import type { Evidence } from "../scripts/release/state.ts";
 import {
   requireChannel,
   checkDraft,
+  pageText,
   pin,
   pushTag,
   visibleDraft,
@@ -241,9 +242,42 @@ test("release edits pin the catalog image without bumping unrelated dependency v
   expect(body).toContain("Fresh info");
   expect(body).not.toContain("Old info");
   expect(body).toContain("compare/v1.2.2...v1.2.3");
-  expect(body.match(/--ignore-scripts/gu)).toHaveLength(2);
-  expect(body).toContain("pi-hand@1.2.3 && bun run pi-hand --setup\n");
+  expect(body).toContain("\npi-hand --update\npi-hand --self-test\n");
+  expect(body).not.toMatch(/npm install|bun add/u);
+  const entry = "\n## 1.2.3-rc.1\n\n- Try it";
+  expect(notes("1.2.3-rc.1", "1.2.2", entry, "next")).toContain(
+    "\nPI_HAND_UPDATE_CHANNEL=next pi-hand --update\n",
+  );
+  expect(notes("1.2.3-rc.1", "1.2.2", entry, "latest")).not.toContain(
+    "CHANNEL",
+  );
   expect(() => changes(fixture, "1.2.1", "- bad")).toThrow();
+});
+test("a release page names its version and the self-test, and installs without scripts", () => {
+  const good = notes("1.2.3", "1.2.2", "\n## 1.2.3\n\n- Fresh info");
+  const bun = "bun add -g --ignore-scripts @kriswill/pi-hand";
+  const extra = `${good}\nAfter \`npm install\`: \`${bun}\``;
+  temp((dir) => {
+    const file = join(dir, "notes.md");
+    const read = (body: string) => () => {
+      writeFileSync(file, body);
+      return pageText("1.2.3", file);
+    };
+    expect(read(good)()).toBe(good.trim());
+    expect(read(extra)()).toBe(extra);
+    expect(read(good.replaceAll("v1.2.3", "v1.2.2"))).toThrow("/v1.2.3/");
+    expect(read(good.replace("--self-test", ""))).toThrow("--self-test");
+    const npm = "npm.cmd install -g @kriswill/pi-hand@1.2.3";
+    expect(read(`${good}\n${npm} --ignore-scripts`)()).toContain(npm);
+    for (const bad of [
+      bun.replace(" --ignore-scripts", ""),
+      npm,
+      `${npm} --ignore-scripts=false`,
+      `${npm} --ignore-scripts && bun add -g @kriswill/pi-hand`,
+    ]) {
+      expect(read(`${good}\n${bad}`)).toThrow("lack --ignore-scripts in");
+    }
+  });
 });
 test("package and provenance must identify the workflow, commit, version and bytes", () => {
   const pkg = {

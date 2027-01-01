@@ -121,14 +121,16 @@ cd "$work"
 printf 'echo login\n' > tests/installed-login.sh
 printf 'echo update\n' > tests/installed-update.sh
 printf '#!/bin/sh\nexit 85\n' > bin/npm
-printf '#!/bin/sh\necho "bun $*"\n' > bin/bun
+# The count tells two arguments from one with a space.
+printf '#!/bin/sh\necho "$# $*" >> "$BUN_CALLS"\n' > bin/bun
 chmod +x bin/*
 original_path=$PATH
 (
   unset PI_HAND_TEST_BIN
-  export PATH="$work/bin:$PATH"
+  export PATH="$work/bin:$PATH" BUN_CALLS="$work/bun-calls"
   result=$(bash scripts/ci.sh installed)
-  [[ $result == $'==> login\nlogin\n==> update\nupdate\n==> settings\nbun tests/packaged-settings.ts\nbun tests/packaged-wasm.ts\nbun tests/packaged-wasm.ts zip' ]]
+  [[ $result == $'==> login\nlogin\n==> update\nupdate\n==> settings' ]]
+  [[ $(<"$BUN_CALLS") == $'1 tests/packaged-settings.ts\n1 tests/packaged-wasm.ts\n2 tests/packaged-wasm.ts zip' ]]
   status=0
   bash scripts/ci.sh packages || status=$?
   [[ $status == 85 ]]

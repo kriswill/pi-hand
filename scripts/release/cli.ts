@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { present } from "../../src/values.ts";
 import {
   cleanup,
+  pageText,
   pin,
   releasePage,
   validateOrTag,
@@ -156,6 +157,7 @@ function inspectOnly(e: Evidence, o: Options) {
         e.version,
         present(o.previous),
         git("show", `${sha(present(e.target))}:docs/CHANGELOG.md`),
+        e.channel,
       );
     case "inspect":
       return temp((d) => inspect(e, d));
@@ -189,6 +191,9 @@ function mutate(e: Evidence, o: Options) {
   if (cmd !== "pr") {
     pin(e, cmd, expected);
   }
+  const page = ["draft", "repair", "publish-page"].includes(cmd)
+    ? pageText(e.version, present(o.file))
+    : "";
   if (!o.apply) {
     return {
       preview: cmd,
@@ -211,7 +216,7 @@ function mutate(e: Evidence, o: Options) {
       case "cleanup":
         return cleanup(e, expected);
       default:
-        return releasePage(e, cmd, expected, present(o.file));
+        return releasePage(e, cmd, expected, page);
     }
   });
 }

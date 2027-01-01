@@ -214,21 +214,31 @@ function verifyPage(e: Evidence, body: string) {
     checkDraft(page, e, body);
   }
 }
+/** The reviewed text of a release page. Read before the fence, so a refusal leaves none. */
+export function pageText(version: string, file: string) {
+  const body = readFileSync(file, "utf8").trim();
+  for (const part of [`/v${version}/`, "pi-hand --self-test"]) {
+    requireThat(body.includes(part), `Release notes lack ${part}`);
+  }
+  // Each command by itself: one line can have two.
+  for (const command of body.split(/&&|[;|`\n]/u)) {
+    const installs =
+      /\b(?:npm|bun)\b.*\b(?:i|install|add)\b/u.test(command) &&
+      command.includes("@kriswill/pi-hand");
+    requireThat(
+      !installs || /\s--ignore-scripts(?:\s|$)/u.test(command),
+      `Release notes lack --ignore-scripts in: ${command.trim()}`,
+    );
+  }
+  return body;
+}
 export function releasePage(
   e: Evidence,
   action: string,
   commit: string,
-  notes: string,
+  body: string,
 ) {
   pin(e, action, commit);
-  const body = readFileSync(notes, "utf8").trim();
-  requireThat(
-    body.length > 0 &&
-      body.includes(`/v${e.version}/`) &&
-      body.includes("--ignore-scripts") &&
-      body.includes("pi-hand --self-test"),
-    "Review the versioned release notes",
-  );
   return temp((dir) => {
     const result = stage(e, dir);
     const current = observe(e.version);
