@@ -10,6 +10,13 @@ import { join } from "node:path";
 import { omittedOutput } from "../src/context/projection.ts";
 import { branch } from "./branches.ts";
 import {
+  assistant,
+  result as toolResult,
+  stop,
+  user,
+} from "./context-fixture.ts";
+import { png } from "./context-rpc.ts";
+import {
   configure,
   fixture,
   messageText,
@@ -267,6 +274,45 @@ const scenes: Record<string, () => Promise<void>> = {
     assert.match(result(joined.calls[2] ?? joined.last, -1), /first line/u);
     assert.match(result(joined.calls[2] ?? joined.last, 0), /^ONE /u);
     assert.match(result(joined.last, -1), /call of their own/u);
+  },
+
+  /** Results that only a person's action leaves, in a session that goes on. */
+  async kept() {
+    const drop = "pictx drop\nprintf RAN";
+    const text = { type: "text" as const, text: "KEPT" };
+    const image = { type: "image" as const, mimeType: "image/png", data: png };
+    for (const [change, why] of [
+      [
+        { details: { piHandQuestion: 1 }, content: [text] },
+        /an answer to a question/u,
+      ],
+      [
+        { details: { piHandShow: 1 }, content: [text] },
+        /an image shown to you/u,
+      ],
+      [{ content: [text, image] }, /not plain text/u],
+    ] satisfies Array<[object, RegExp]>) {
+      const path = fresh();
+      await turn(path, ["printf FIRST"]);
+      const session = open(path);
+      session.appendMessage(user);
+      session.appendMessage(assistant);
+      session.appendMessage({ ...toolResult, ...change });
+      session.appendMessage(stop);
+      const { last } = await turn(path, [drop]);
+      assert.match(result(last, -1), /^RAN\n/u);
+      assert.match(result(last, -1), no(why));
+      // An older image goes along as a note, as always.
+      assert.match(result(last, 1), /^KEPT(?:\n\[Image evicted: [^\n]+\])?$/u);
+    }
+    // The person took the edit of the model back.
+    const path = fresh();
+    await turn(path, [large("ONE"), "pictx drop"]);
+    await operator(path, "undo");
+    const { last } = await turn(path, [drop]);
+    assert.match(result(last, -1), /^RAN\n/u);
+    assert.match(result(last, -1), no(/the person has changed that output/u));
+    assert.match(result(last, 0), /^ONE /u);
   },
 
   async undone() {
