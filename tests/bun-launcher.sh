@@ -16,12 +16,17 @@ mkdir -p "$prefix/bin" "$pkg" "$home/project dir" "$work"/{tools,bun,node}
 tar -xzf "$archive" -C "$pkg" --strip-components=1
 chmod +x "$entry"
 touch "$prefix/install/global/bun.lock"
-ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$prefix/bin/pi-hand"
+for name in pi-hand ph; do
+  ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$prefix/bin/$name"
+done
 # --self-test runs cat. The launcher itself needs only sh.
 for tool in bash cat env sh; do ln -s "$(command -v "$tool")" "$work/tools/$tool"; done
 ln -s "$(command -v bun)" "$work/bun/bun"
 ln -s "$(node -p process.execPath)" "$work/node/node"
 modules="$PWD/node_modules"
+bins='JSON.stringify(require(process.argv[1]).bin)'
+[[ $(node -p "$bins" "$pkg/package.json") == '{"pi-hand":"bin/pi-hand.mjs","ph":"bin/pi-hand.mjs"}' ]] || { echo 'Packed names' >&2; exit 1; }
+[[ $(node -p "$bins" "$PWD/package.json") == '{"pi-hand":"./pi-hand","ph":"./pi-hand"}' ]] || { echo 'Checkout names' >&2; exit 1; }
 npm_cli=$(node -p 'require("node:fs").realpathSync(process.argv[1])' "$(command -v npm)")
 shim="$(dirname "$npm_cli")/../node_modules/cmd-shim"
 
@@ -68,6 +73,20 @@ use_shell "$entry"
 ln -s "$modules" "$pkg/node_modules"
 
 [[ $(start "$only_bun" pi-hand --version) == "pi-hand $version" ]]
+# The short name: one setup served both, and both say the same.
+for path in "$only_bun" "$only_node"; do
+  for option in --version --help --doctor --setup; do
+    [[ $(start "$path" ph "$option") == "$(start "$path" pi-hand "$option")" ]] || fail "ph $option"
+  done
+  start "$path" ph --self-test
+done
+# The doctor names another program's ph, only if that comes first, and never runs it.
+mkdir "$work/foreign"
+printf '#!/bin/sh\necho ran >"%s/ran"\n' "$work" >"$work/foreign/ph"
+chmod +x "$work/foreign/ph"
+info=$(start '' PATH="$work/foreign:$prefix/bin:$work/tools$only_bun" pi-hand --doctor)
+[[ $(grep -cF "The command ph does not start this pi-hand · \"$work/foreign/ph\"" <<<"$info") == 1 && ! -e $work/ran ]] || fail "$info"
+[[ $(start '' PATH="$prefix/bin:$work/foreign:$work/tools$only_bun" pi-hand --doctor) != *'The command ph'* ]] || fail 'A later ph'
 info=$(start "$only_bun" pi-hand --doctor)
 [[ $info == *' · Bun '*' · Bun global'*'active · Bun global'* && $(grep -c 'matches pin' <<<"$info") == 2 ]] || fail "$info"
 start "$only_bun" pi-hand --self-test
@@ -143,6 +162,10 @@ tar -xzf "$archive" -C "$npm/node_modules/@kriswill/pi-hand" --strip-components=
 node -e 'require(process.argv[1])(process.argv[2], process.argv[3])' "$shim" "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$npm/pi-hand"
 hash=$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$npm/pi-hand.cmd")
 grep -qF "\"$hash\"" "$pkg/tui/doctor.mjs" || fail "Unexpected npm shim: $hash"
+# The short name gets the same shim. Its sh twin runs here too.
+node -e 'require(process.argv[1])(process.argv[2], process.argv[3])' "$shim" "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$npm/ph"
+cmp "$npm/pi-hand.cmd" "$npm/ph.cmd"
+[[ $(start "$only_node" PATH="$work/tools:$work/node:$(dirname "$(command -v sed)")" "$npm/ph" --doctor) == *"Active: \"$npm/node_modules/@kriswill/pi-hand\""* ]] || fail 'npm shim for ph'
 # On Linux and macOS npm keeps global packages in lib.
 mkdir "$npm/lib"
 mv "$npm/node_modules" "$npm/lib/"
@@ -192,6 +215,7 @@ layout() {
   use_shell "$file"
   ln -s "$modules" "$(dirname "$file")/../node_modules"
   [[ $("${run[@]}" pi-hand --version) == "pi-hand $version" ]] || fail "$name: $said"
+  [[ $("${run[@]}" ph --version) == "pi-hand $version" ]] || fail "$name: ph"
 }
 layouts=(default linked-home linked-prefix folders lib config isolated dev optional peer binary)
 for name in "${layouts[@]}"; do layout "$name"; done

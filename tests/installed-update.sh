@@ -140,6 +140,13 @@ for failure in 'npm error code EACCES|EACCES' 'npm error other|exit code 7' 'npm
   [[ -f install && $screen == *'Update failed. Check pi-hand --version and use your original installer.'*"Reason: npm failed with ${failure#*|}."* && $screen != *SECRET* ]] || { echo "$screen"; exit 1; }
   rm install
 done
+tm respawn-pane -k "FAIL='npm error code EEXIST' $cmd"
+wait_for 'Type yes'
+tm send-keys yes Enter
+wait_for 'RESULT=1'
+screen=$(tm capture-pane -pJ)
+[[ -f install && $screen == *"Reason: npm failed with EEXIST. Another program already has a command named ph or pi-hand in npm's folder."* && $screen != *--force* ]] || { echo "$screen"; exit 1; }
+rm install
 echo 'Packed update: system-wide install explained, npm failure reduced to its code.'
 for stale in 1 ''; do
   tm respawn-pane -k "STALE=$stale $cmd"

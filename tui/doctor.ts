@@ -159,6 +159,29 @@ function shortCommand(mode: string, active: string, cwd: string, path: string) {
   return undefined;
 }
 
+// The short name can belong to another program. Look at the first one, never run it.
+export function foreignShort(active = root, path = process.env.PATH ?? "") {
+  const names = windows ? ["ph.com", "ph.exe", "ph.bat", "ph.cmd"] : ["ph"];
+  const file = path
+    .split(delimiter)
+    .filter(isAbsolute)
+    .flatMap((dir) => names.map((name) => join(dir, name)))
+    .find(executable);
+  return !file || starts(file, active)
+    ? []
+    : [`The command ph does not start this pi-hand · ${display(file)}`];
+}
+function starts(file: string, active: string) {
+  try {
+    return (
+      realpathSync(file) === join(active, "pi-hand") || // checkout
+      launcher(file, false)?.canonical === active
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function updateWarnings() {
   const { rows, other } = inventory();
   return other
@@ -209,6 +232,7 @@ export function doctor() {
     );
   }
   lines.push(
+    ...foreignShort(),
     ...profileWarnings(
       process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"),
       join(process.cwd(), ".pi"),

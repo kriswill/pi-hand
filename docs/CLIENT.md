@@ -15,6 +15,14 @@ pi-hand --demo
 
 Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not require dependency install scripts. For a local install, omit only `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
+### The short name `ph`
+
+From the release after 0.7.1, npm and Bun installs also have the command `ph`. It is short for `pi-hand` and takes the same options.
+
+If another npm package already has a `ph` in the same folder, `npm install -g` and `pi-hand --update` stop with `EEXIST` and change nothing. A pi-hand that you already have keeps working. Remove the other program or move its command, then try again. Do not use `--force`: it replaces the other program’s command. Bun gives no such warning: `ph` then starts pi-hand until you remove pi-hand.
+
+If another `ph` comes first on your PATH, `pi-hand --doctor` shows its path. `pi-hand` always works.
+
 ### Check the installation
 
 `pi-hand --self-test` shows a line for each check as soon as it ends:
@@ -205,7 +213,7 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 
 - **Bun self-update** requires `~/.bun`, `~/.cache/.bun`, `$XDG_CACHE_HOME/.bun` or an absolute `BUN_INSTALL`. The updater looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` at the NixOS system path or in `/usr/bin`, not on PATH. Without a Bun there, upgrade manually. After any manual upgrade below, run `bun run pi-hand --setup`. For cache installs on 0.2.0 or 0.2.1, verify `bun pm bin -g` points to the intended directory and run `bun add -g --ignore-scripts @kriswill/pi-hand@latest`. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
 - **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest`.
-- **System-wide npm installs** on Linux and macOS (for example under `/usr`): if you cannot write there, `--update` asks nothing, changes nothing and prints the `sudo npm install` command if that can help. pi-hand never runs sudo itself. The command names the install’s prefix, because npm can use another one under sudo. On a read-only file system, or if the path cannot be shown safely, it names no command: use your original installer. If npm or Bun fails, you see a known error code or the exit code.
+- **System-wide npm installs** on Linux and macOS (for example under `/usr`): if you cannot write there, `--update` asks nothing, changes nothing and prints the `sudo npm install` command if that can help. pi-hand never runs sudo itself. The command names the install’s prefix, because npm can use another one under sudo. On a read-only file system, or if the path cannot be shown safely, it names no command: use your original installer. If npm or Bun fails, you see a known error code or the exit code. For `EEXIST`, see [the short name `ph`](#the-short-name-ph).
 - For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
 - Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.
 - Set `PI_HAND_NO_UPDATE_CHECK=1`, `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` to disable all checks, including `--update`.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New: `ph` is short for `pi-hand` after an install or update with npm or Bun. If another npm package already has a `ph` in the same folder, npm stops with `EEXIST` and changes nothing; `--update` now says what to do then. `--doctor` shows a `ph` that is not this pi-hand, and `--help` now lists `--self-test`. [Details](CLIENT.md#the-short-name-ph)
 - Changed: `pi-hand --self-test` now shows a list with a line for each check, and goes on after a failure. A failed check says what is wrong and, where possible, what you can do. New checks cover the Pi version, Bash, the WebAssembly modules, your own settings file (read only, values are never shown), context editing, and the first screen of both clients. The exit code is 1 if a check failed; warnings leave it at 0. Scripts that looked for its last line should use the exit code. [Details](CLIENT.md#check-the-installation)
 
 ## 0.7.1

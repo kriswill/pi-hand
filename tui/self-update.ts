@@ -132,7 +132,11 @@ export function failureReason(manager: string, error: unknown) {
       ? `exit code ${status}`
       : text("signal", /^SIG[A-Z0-9]{1,10}$/)) ||
     "an unknown error";
-  return `Reason: ${manager} failed with ${reason}.`;
+  const taken =
+    manager === "npm" && reason === "EEXIST"
+      ? " Another program already has a command named ph or pi-hand in npm's folder. Nothing was changed. Remove that program or move its command, then run --update again."
+      : "";
+  return `Reason: ${manager} failed with ${reason}.${taken}`;
 }
 function installation(version: string) {
   if (!packaged || !existsSync(join(root, "bin/pi-hand.mjs"))) {

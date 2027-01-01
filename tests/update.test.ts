@@ -353,3 +353,15 @@ test("a failed installer is reduced to one code, never its log", () => {
     "Reason: bun failed with an unknown error.",
   );
 });
+
+test("npm's EEXIST names the taken command and never suggests --force", () => {
+  const said = failed("npm error code EEXIST\nnpm error path /opt/n/bin/ph\n");
+  expect(said).toBe(
+    "Reason: npm failed with EEXIST. Another program already has a command named ph or pi-hand in npm's folder. Nothing was changed. Remove that program or move its command, then run --update again.",
+  );
+  expect(said).not.toContain("--force");
+  // Bun takes the name over without an error.
+  expect(failureReason("bun", { code: "EEXIST" })).toBe(
+    "Reason: bun failed with EEXIST.",
+  );
+});

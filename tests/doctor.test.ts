@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
-import { inventory, profileWarnings } from "../tui/doctor.ts";
+import { foreignShort, inventory, profileWarnings } from "../tui/doctor.ts";
 
 test.skipIf(process.platform === "win32")(
   "absolute PATH order is independent of active copy; aliases collapse and candidates never execute",
@@ -66,6 +66,54 @@ test.skipIf(process.platform === "win32")(
       expect(unknown.rows[0]).toContain("unverified launcher");
       expect(unknown.rows[0]).not.toMatch(/[\p{Cc}\p{Cf}]/u);
       expect(unknown.other).toBe(false);
+      expect(existsSync(join(base, "executed"))).toBe(false);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  },
+);
+
+const line = (active: string, ...dirs: Array<string>) =>
+  foreignShort(active, dirs.join(delimiter));
+test.skipIf(process.platform === "win32")(
+  "doctor names a ph that is not this pi-hand, says nothing otherwise and never runs it",
+  () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "pi hand ph ")));
+    try {
+      const mine = copyProvider(base, "npm", "lib", "1.0.0");
+      const second = copyProvider(base, ".bun", "install/global", "1.0.0");
+      const checkout = join(base, "checkout");
+      const linked = join(base, "linked");
+      const other = join(base, "other\u001b[2J\n\u202e");
+      for (const dir of [checkout, linked, other]) {
+        mkdirSync(dir);
+      }
+      const script = `#!/bin/sh\ntouch '${base}/executed'`;
+      writeFileSync(join(checkout, "pi-hand"), script, { mode: 0o755 });
+      symlinkSync(join(checkout, "pi-hand"), join(linked, "ph"));
+      const foreign = join(other, "ph");
+      writeFileSync(foreign, script, { mode: 0o755 });
+
+      // None, as after an update from a release without it.
+      expect(line(mine.home, mine.bin)).toEqual([]);
+      for (const { file, bin } of [mine, second]) {
+        symlinkSync(file, join(bin, "ph"));
+      }
+      expect(line(mine.home, mine.bin, other, second.bin)).toEqual([]);
+      expect(line(checkout, linked, other)).toEqual([]);
+
+      const [said = "", ...more] = line(mine.home, other, mine.bin);
+      expect(more).toEqual([]);
+      expect(said).toStartWith("The command ph does not start this pi-hand · ");
+      expect(said).toContain(`${base}/other`);
+      expect(said).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+      // Another copy of pi-hand is not this one either.
+      expect(line(mine.home, second.bin, mine.bin)).toEqual([
+        `The command ph does not start this pi-hand · ${JSON.stringify(join(second.bin, "ph"))}`,
+      ]);
+      // A shell passes over a file that it cannot run.
+      chmodSync(foreign, 0o644);
+      expect(line(mine.home, other, mine.bin)).toEqual([]);
       expect(existsSync(join(base, "executed"))).toBe(false);
     } finally {
       rmSync(base, { recursive: true, force: true });
