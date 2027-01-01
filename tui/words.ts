@@ -401,13 +401,9 @@ function preview({ rest, called }: Ask) {
 /** `completions`, and the shell for it. */
 function script(command: Command, { rest, called }: Ask) {
   const at = rest.findIndex((arg) => shells.includes(arg));
-  const shell = bare(rest)?.[0];
-  return shell === undefined || shell !== rest[at]
-    ? simple(command, { rest, called })
-    : simple(
-        { ...command, to: [`--completions=${shell}`] },
-        { rest: rest.toSpliced(at, 1), called },
-      );
+  const to = at < 0 ? command.to : [`--completions=${rest[at]}`];
+  const more = rest.filter((_, i) => i !== at);
+  return simple({ ...command, to }, { rest: more, called });
 }
 /** `config show` and `help flags`, which have always been more than a word. */
 function longer({ name, to }: Command, { rest, called }: Ask) {

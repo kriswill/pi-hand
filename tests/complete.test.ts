@@ -19,7 +19,7 @@ import { completions } from "../tui/completions.ts";
 import { parseLaunch } from "../tui/launch.ts";
 import { usage } from "../tui/options.ts";
 import { resolveShortSession } from "../tui/resume.ts";
-import { commands, known, words } from "../tui/words.ts";
+import { alone, commands, known, words } from "../tui/words.ts";
 import { tree } from "./config-fixture.ts";
 
 /** The last word is the one at the cursor. */
@@ -140,6 +140,14 @@ test("a file name switches nothing off, and --config=FILE counts as --config", (
     offered("--session a.jsonl -"),
   );
 });
+test("what stands alone is not offered after a settings file", () => {
+  for (const file of ["--config a.toml", "--config=a.toml"]) {
+    const after = offered(`${file} -`).split(" ");
+    expect(after).toContain("--model");
+    expect(after.filter((option) => alone.has(option))).toEqual([]);
+  }
+  expect(offered("-").split(" ")).toContain("--version");
+});
 test("a short form from the table works, and only full words are offered", () => {
   const forms = commands.flatMap(({ name, short, letter }) =>
     [short ?? [], letter ?? []].flat().map((form) => ({ name, form })),
@@ -169,18 +177,21 @@ test("every option is offered where it starts, and no internal one", () => {
 async function launches(argv: Array<string>) {
   const rest = argv.filter((arg) => !/^--(?:no-)?wasm$/u.test(arg));
   expect(argv.length - rest.length).toBeLessThan(2);
-  const at = rest.indexOf("--config");
+  const at = rest.findIndex((arg) => /^--config(?:=|$)/u.test(arg));
   expect(at >= 0 && rest.includes("--no-session")).toBe(false);
-  const plain = at < 0 ? rest : rest.toSpliced(at, 2);
-  if (plain.length === 1 && !plain[0]?.startsWith("--open")) {
-    const { args } =
-      (await prepare(plain, { launch: "/", isolated: true }).catch(
-        () => undefined,
-      )) ?? {};
-    if (args) {
-      expect(args).toEqual(plain);
-      return;
-    }
+  const plain =
+    at < 0 ? rest : rest.toSpliced(at, rest[at] === "--config" ? 2 : 1);
+  const [first = ""] = plain;
+  if (first === "--self-test") {
+    // It starts before anything looks at the settings.
+    expect(argv).toEqual([first]);
+    return;
+  }
+  if (alone.has(first) || first === "--help") {
+    // With the settings file, which these refuse.
+    const settled = await prepare(rest, { launch: "/", isolated: true });
+    expect(settled?.args).toEqual(plain);
+    return;
   }
   if (plain[0] === "config") {
     expect(plain).toEqual(["config", "show"]);
@@ -212,6 +223,8 @@ test("nothing is offered that a launch would refuse", async () => {
     "--no-session",
     "--session a.jsonl",
     "--config a.toml",
+    "--config=a.toml",
+    "--no-wasm --config a.toml",
     "--thinking low --model m",
   ]) {
     const before = line.split(" ").filter(Boolean);
@@ -480,31 +493,4 @@ test.skipIf(process.platform === "win32")(
     }
   },
   30_000,
-);
-test.skipIf(process.platform === "win32")(
-  "another program with the name ph is left alone",
-  () => {
-    const t = tree();
-    try {
-      t.write("foreign/ph", "#!/bin/sh\n", 0o755);
-      t.write("mine/pi-hand", "#!/bin/sh\n", 0o755);
-      t.write("shim/ph", '#!/bin/sh\nexec node x/pi-hand.mjs "$@"\n', 0o755);
-      symlinkSync(t.at("mine/pi-hand"), t.at("mine/ph"));
-      for (const [dir, names] of [
-        ["foreign", "pi-hand"],
-        ["mine", "pi-hand ph"],
-        ["shim", "pi-hand ph"],
-        ["none", "pi-hand ph"],
-      ] as const) {
-        const script = completions("--completions=bash", "pi-hand", t.at(dir));
-        expect(/^ *complete .* ph$/mu.test(script)).toBe(names.includes(" "));
-        const guide = completions("--completions", "pi-hand", t.at(dir));
-        expect(guide).toContain("\nIt works for pi-hand");
-        expect(/ for ph\b/u.test(guide)).toBe(names.includes(" "));
-        expect(guide).toContain("autoload -Uz compinit && compinit");
-      }
-    } finally {
-      t.remove();
-    }
-  },
 );

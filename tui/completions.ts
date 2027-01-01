@@ -111,6 +111,9 @@ complete -c pi-hand -f -k -a '(__pi_hand_complete)'${
     ? `
 function __pi_hand_start --on-event fish_prompt
     functions -e __pi_hand_start
+    for dir in $fish_complete_path
+        test -e $dir/ph.fish; and return
+    end
     functions -q ph; or complete -c ph | string length -q
     or complete -c ph -f -k -a '(__pi_hand_complete)'
 end`

@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { completions } from "../tui/completions.ts";
 import { tree } from "./config-fixture.ts";
 import type { terminalDriver } from "./terminal-driver.ts";
 
@@ -222,6 +223,9 @@ inShell(
     expect(await line("ph res", want)).toBe(`${want}END`);
   },
 );
+/** One that fish loads at the first Tab. */
+const fishFile = (dir: string) =>
+  `mkdir -p ${dir}; echo complete -c ph -f -a resmine >${dir}/ph.fish`;
 /** The user's own ph, as an alias, a function and a completion. */
 const own = {
   bash: {
@@ -243,6 +247,8 @@ const own = {
       "alias ph=true",
       "function ph; end",
       "complete -c ph -f -a resmine",
+      fishFile("~/.config/fish/completions"),
+      `${fishFile("~/more")}; set -a fish_complete_path ~/more`,
     ],
   },
 };
@@ -264,3 +270,30 @@ for (const [shell, { make, forms }] of Object.entries(own)) {
     }
   }
 }
+test.skipIf(process.platform === "win32")(
+  "another program with the name ph is left alone",
+  () => {
+    const t = tree();
+    try {
+      t.write("foreign/ph", "#!/bin/sh\n", 0o755);
+      t.write("mine/pi-hand", "#!/bin/sh\n", 0o755);
+      t.write("shim/ph", '#!/bin/sh\nexec node x/pi-hand.mjs "$@"\n', 0o755);
+      symlinkSync(t.at("mine/pi-hand"), t.at("mine/ph"));
+      for (const [dir, names] of [
+        ["foreign", "pi-hand"],
+        ["mine", "pi-hand ph"],
+        ["shim", "pi-hand ph"],
+        ["none", "pi-hand ph"],
+      ] as const) {
+        const script = completions("--completions=bash", "pi-hand", t.at(dir));
+        expect(/^ *complete .* ph$/mu.test(script)).toBe(names.includes(" "));
+        const guide = completions("--completions", "pi-hand", t.at(dir));
+        expect(guide).toContain("\nIt works for pi-hand");
+        expect(/ for ph\b/u.test(guide)).toBe(names.includes(" "));
+        expect(guide).toContain("autoload -Uz compinit && compinit");
+      }
+    } finally {
+      t.remove();
+    }
+  },
+);

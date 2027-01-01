@@ -40,6 +40,7 @@ const rivals = [
   ["--continue", "--resume", "--session", "--no-session", "--open=resume"],
   ["--continue", "--resume", "--session", "--open=login"],
   ["--no-session", "--config"],
+  ["--config", ...alone],
   ["--wasm", "--no-wasm"],
   ["--hand-telemetry", "--no-hand-telemetry"],
 ];
