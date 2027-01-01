@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- New: `pi-hand --wasm` starts a preview of the next standalone client. It is made to look and work the same, and uses less memory in long sessions. It combines with the other options, and the command printed on exit keeps it. Formulas there have color: each symbol keeps one through all formulas and the sentences that explain them, in shades that go with the highlight that you chose in `/theme`. Without the option nothing changes.
+- New: `pi-hand --wasm` starts a preview of the next standalone client. It is made to look and work the same, and uses less memory in long sessions. It combines with the other options, and the command printed on exit keeps it. Formulas there have color: each symbol keeps one through all formulas and the sentences that explain them, in shades that go with the highlight that you chose in `/theme`. Without the option, today’s client starts as before.
+- Changed: the model’s default instructions in the standalone terminal now say that replies show LaTeX formulas, so you may see more of them. With `--wasm`, they ask it instead to give each symbol a color of its own. So after you change between the two clients in one session, the provider may reuse less of its prompt cache for the next request.
 - Picture previews in the standalone terminal are faster, and the PNG copies sent to Kitty-compatible terminals are smaller. A bundled WebAssembly module draws them, along with the header and activity animation. It has no access to files, the network or the terminal.
 - Fixed: in herdr, text from a copy button now also reaches the clipboard of the computer that you look from. Before, only the computer that runs pi-hand had it.
 - The result of a `!` or `!!` command now has a rail of its own, and a long output is folded until you click it. The `!` is green after exit 0 and red otherwise. The reminder below each result about who sees it is gone: the footer says so while you type.

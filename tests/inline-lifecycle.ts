@@ -151,7 +151,7 @@ async function midRun(send: ReturnType<typeof promptFor>) {
       notes: notes.length,
     },
     {
-      first: reading("0.9%"),
+      first: reading("1.1%"),
       second: reading("0.7%"),
       preview: true,
       notes: 0,
@@ -202,7 +202,7 @@ async function usage() {
   });
   const rows = requests.slice(start).map(inspect);
   check("CROSSINGS", rows, [
-    reading("0.9%"),
+    reading("1.1%"),
     reading("0.1%"),
     reading("25.0%", "[pi-hand: estimated context 25.0%] Twenty cue."),
     reading("65.0%", "[pi-hand: estimated context 65.0%] Sixty cue."),
@@ -240,7 +240,7 @@ async function usage() {
     [asked],
   );
   check("NO_TARGET", requests.slice(empty).map(inspect), [
-    reading("0.9%"),
+    reading("1.1%"),
     reading(
       "25.0%",
       "[pi-hand: estimated context 25.0%] Keep future reads narrow. Preserve needed evidence.",

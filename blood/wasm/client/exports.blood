@@ -98,7 +98,8 @@ struct Options {
 pub fn client_options(config: [u8], mut output: [u8]) -> u32 {
     let said = match try std.json.decode_bytes<Config>(config) {
         .Ok(c) => match try launch.parse(c.args) {
-            .Ok(l) => Options { why: if l.workspace && c.windows { "--workspace is not supported on Windows." } else { "" }, short: l.short ?? "", folder: folder(c) }
+            // An empty ID must not look like none: that would start a new session.
+            .Ok(l) => Options { why: if l.workspace && c.windows { "--workspace is not supported on Windows." } else if l.short == .Some("") { sessions.NO_ID } else { "" }, short: l.short ?? "", folder: folder(c) }
             .Err(e) => Options { why: label.one_line(e.why), short: "", folder: "" }
         }
         .Err(_) => Options { why: "The launcher and the client do not belong together.", short: "", folder: "" }

@@ -51,7 +51,7 @@ pub fn short(keys: Vec<str>, id: str) -> str {
 pub fn matching(files: Vec<str>, wanted: str) -> str fails { NoMatch } {
     let key = if is_uuid(wanted) { key_of(wanted) } else { wanted.lower() }
     if key.len() < 8 || key.len() > 32 || label.any(key, { c => c > 127 || !std.text.is_ascii_hexdigit(c.to_u8()) }) {
-        fail NoMatch { why: "Expected 8–32 hex digits or a full session UUID after --resume." }
+        fail NoMatch { why: NO_ID }
     }
     let found = files.filter { f => match named(f) { .Some(id) => key_of(id).ends_with(key), .None => false } }
     if found.len() > 1 { fail NoMatch { why: "Ambiguous session ID. Use a longer suffix or --session PATH." } }
@@ -59,6 +59,7 @@ pub fn matching(files: Vec<str>, wanted: str) -> str fails { NoMatch } {
     found[0].clone()
 }
 
+pub const NO_ID: str = "Expected 8–32 hex digits or a full session UUID after --resume."
 pub const NOT_HERE: str = "No matching saved session in this project. Check the directory or use --session PATH."
 
 @derive(std.Show)

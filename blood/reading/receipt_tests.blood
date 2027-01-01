@@ -23,6 +23,15 @@ test "a command of the user's starts a rail with one row, and a click shows a lo
     assert texts(ran(some_run("true", "", 0), 60, false)) == ["", " ╭─ ! true", " ╰─ exit 0"]
 }
 
+test "a truncated output says so, folded or open" {
+    let r = some_run("seq 3000", long_output(), 0)
+    r.truncated = true
+    r.whole = "/tmp/all.log"
+    assert texts(ran(r, 60, false)) == ["", " ╭─ ! seq 3000", " │  … 20 lines · click to show", " │  Output truncated · /tmp/all.log", " ╰─ exit 0"]
+    let open = texts(ran(r, 60, true))
+    assert open.len() == 24 && open[22] == " │  Output truncated · /tmp/all.log"
+}
+
 test "a failed command shows its end and says so, and only a good one has a green mark" {
     let bad = ran(some_run("make", long_output(), 2), 60, false)
     let rows = texts(bad)
