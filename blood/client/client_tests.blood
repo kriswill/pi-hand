@@ -226,6 +226,28 @@ test "/resume takes the keys at once and opens only a session that is unchanged"
     assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("/bb.jsonl") && !a.chat.ready
 }
 
+test "the list or the sign-in opens by itself once, after a question" {
+    for what in ["resume", "login"] {
+        let a = App.new("/work", "/home", false, "")
+        a.opens = what.clone()
+        a.chat.start()
+        assert open_first(mut a, .None) == .None && a.asks.is_empty()
+        reply(mut a, "hand-1", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"model\":{\"id\":\"m\",\"provider\":\"p\"}}")?
+        reply(mut a, "hand-2", "get_messages", "{\"messages\":[]}")?
+        reply(mut a, "hand-3", "get_commands", "{\"commands\":[]}")?
+        feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"confirm\",\"title\":\"Sure?\",\"message\":\"\"}")?
+        assert open_first(mut a, .None) == .None && a.asks.is_empty()
+        a.chat.asked = .None
+        a.chat.outbox.clear()
+        assert open_first(mut a, .None) == .Redraw && a.asks.len() == 1 && a.menu.choosing()
+        assert if what == "resume" { a.asks[0] is .ListSessions { .. } } else { a.asks[0] is .ListProviders }
+        let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+        assert open_first(mut a, .None) == .None && a.asks.len() == 1 && !a.menu.active()
+        // Nothing of it went to Pi.
+        assert a.chat.outbox.is_empty() && a.editor.is_empty()
+    }
+}
+
 test "a list that was closed does not come back when it has loaded" {
     let a = ready()?
     keys(mut a, "/resume")

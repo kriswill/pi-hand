@@ -234,12 +234,16 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 | --- | --- |
 | `continue`, `-c` | `--continue`: go on with the latest session |
 | `resume ID`, `-r ID` | `--resume ID`: open a saved session |
-| `wasm` | `--wasm`: the next client. `continue`, `resume`, `demo` or options can follow: `wasm resume ID` |
+| `resume`, `-r` | a new session that opens the list of `/resume` |
+| `login` | a new session that opens `/login` |
+| `wasm` | `--wasm`: the next client. `continue`, `resume`, `login`, `demo` or options can follow: `wasm resume ID` |
 | `demo`, `doctor`, `self-test`, `update`, `setup` | the option with that name |
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
 | `help`, `-h`, `--help` | the short page |
 | `help flags` | the list of all options, which `--help` printed before |
+
+`resume` without an ID and `login` open their list once, as soon as the client takes commands. A question that comes first, such as whether to trust the folder, waits for your answer. Esc closes the list and leaves you in the new, empty session.
 
 Options change one launch. They follow the command: `pi-hand resume ID --model X`, `pi-hand config --config PATH`. All options of earlier releases work as before, alone and together. `bun start` and the `pi-hand` script of a checkout take the same commands.
 

@@ -1,4 +1,4 @@
-import { interruption } from "./interruption.ts";
+import { exclusive, interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
 import { discoverProviders } from "./login.ts";
 import type { Provider } from "./login.ts";
@@ -16,10 +16,27 @@ export class SessionActions {
     private readonly exit: () => void,
   ) {
     this.forks = new Forks(client, drafts, sync);
+    client.session.settled = () => this.openFirst();
   }
   readonly forks: Forks;
   login?: Provider;
 
+  /** For `pi-hand resume` and `pi-hand login`: does the same as /resume or /login, once,
+   * as soon as the keyboard could. A question comes first. */
+  openFirst() {
+    const { config, dialog } = this.client;
+    const { open } = config;
+    if (!open || dialog.active || exclusive(this.client)) {
+      return;
+    }
+    // Not again after signing in or in another session.
+    config.open = undefined;
+    if (open === "resume") {
+      void this.browse();
+    } else {
+      this.signIn("/login");
+    }
+  }
   signIn(input: string) {
     const { scripted, ui, chat } = this.client;
     ui.scrollToBottom();

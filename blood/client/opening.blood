@@ -32,6 +32,7 @@ pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
     app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
     app.studio.zones = s.zones.clone()
     app.workspace = l.workspace
+    app.opens = l.open.clone()
     // A console that knows no such commands would print them.
     app.tells = !app.mono && (std.sys.Env.var("TERM") ?? "") != "linux" && (std.sys.Env.var("PI_PROGRAM_STATUS") ?? "") != "0"
     if (std.sys.Env.var("PI_HAND_CHECK_UPDATES") ?? "") == "1" { app.asks.push(.CheckUpdates { asked: false }) }
@@ -120,6 +121,14 @@ pub fn frame_drawn(mut a: App) -> bool {
         wakes = true
     }
     wakes
+}
+
+/// After every change, for `pi-hand resume` and `pi-hand login`: does the same as /resume or
+/// /login, once, as soon as the keyboard could. A question comes first.
+pub fn open_first(mut a: App, next: tui.Action) -> tui.Action {
+    if next == .Quit || a.opens.is_empty() || !a.greeted || a.ended.is_some() || a.moving || a.chat.asked.is_some() || !a.chat.unsettled().is_empty() { return next }
+    if std.mem.take(mut a.opens) == "login" { sign_in(mut a) } else if can_leave(mut a) { browse(mut a) }
+    .Redraw
 }
 
 /// The session can be opened again: it is known, and has something in it.

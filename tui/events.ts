@@ -80,6 +80,7 @@ export class Events {
       e.type === "agent_settled" ? e.aborted : undefined,
     );
     clock(run.working && !dialog.active && !session.closing);
+    session.settled?.();
     redraw();
   }
 

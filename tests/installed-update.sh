@@ -66,7 +66,7 @@ wait_for() {
   done
   echo "$screen"; exit 1
 }
-cmd='"$PREFIX/bin/node" --import "$MOCK" "$PREFIX/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+cmd='"$PREFIX/bin/node" --import "$MOCK" "$PREFIX/bin/pi-hand" update; echo RESULT=$?; exec bash --norc'
 tm new-session -d -x 120 -y 28 '"$PREFIX/bin/node" --import "$MOCK" "$PREFIX/bin/pi-hand" --no-extensions --no-mcp --no-session; echo RESULT=$?; exec bash --norc'
 wait_for '↑ pi-hand 99.0.0 available · /update'
 tm send-keys '/update' Enter
@@ -264,7 +264,7 @@ tm send-keys yes Enter
 wait_for 'RESULT=0'
 [[ -f $cache/install/global/called && ! -e $global/called && $screen == *'Installed pi-hand 99.0.0'* ]]
 echo 'Bun cache: explicit override respected and only the active installation updated.'
-cmd='"$PREFIX/bin/node" "$HOME/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+cmd='"$PREFIX/bin/node" "$HOME/.bun/bin/pi-hand" update; echo RESULT=$?; exec bash --norc'
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 [[ $screen == *'global bun install'* && $screen == *'Multiple pi-hand installations'* && $screen == *'active · Bun global'* ]]

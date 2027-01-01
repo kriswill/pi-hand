@@ -119,7 +119,9 @@ async function next(round: Round, bye: Goodbye): Promise<Round | undefined> {
     trust: latest && why !== "conflict" ? repeated(latest) : latest,
   };
   if (why === "sign-in") {
-    return { ...kept, signedIn: signIn(bye) };
+    // `login` has done its work.
+    const argv = round.argv.filter((arg) => !arg.startsWith("--open="));
+    return { ...kept, argv, signedIn: signIn(bye) };
   }
   if (why === "conflict") {
     if (round.argv.includes("--no-extensions")) {

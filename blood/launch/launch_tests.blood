@@ -16,6 +16,12 @@ test "the launcher's own flag is refused when typed" {
     assert (try parse(["--resume", "12345678", "--continue"])).is_err()
 }
 
+test "what to open first is not repeated" {
+    let l = parse(["--open=resume", "--no-mcp"])?
+    assert l.open == "resume" && l.args == ["--no-mcp"] && repeated(l, "", false) == .Some(["--no-mcp"])
+    assert parse(["--open=login"])?.open == "login" && parse([])?.open.is_empty() && (try parse(["--open=x"])).is_err()
+}
+
 test "a path that a shell could misread gets no command" {
     assert again("pi-hand", "", "/a\n/b", false).is_none()
     assert again("pi-hand", "", "\\\\server\\x.jsonl", true).is_none()

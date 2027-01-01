@@ -43,7 +43,7 @@ Without --demo Pi uses your normal configuration. No prompt is sent at startup.`
 
 export function options(argv: Array<string>, pin?: string): Options {
   const more = `See ${typed} help flags.`;
-  const { args, workspace, telemetry, short } = parseLaunch(argv, more);
+  const { args, workspace, telemetry, short, open } = parseLaunch(argv, more);
   if (pin) {
     args.push(pinFlag, pin);
   }
@@ -65,6 +65,7 @@ export function options(argv: Array<string>, pin?: string): Options {
   }
   return {
     resumeId: target?.id,
+    open,
     workspace,
     telemetry,
     devReload: !!devPi && !args.includes("--no-session"),

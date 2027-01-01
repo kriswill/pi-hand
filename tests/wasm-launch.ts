@@ -192,11 +192,13 @@ export default (pi) => pi.registerCommand("hop", { handler: async (_, ctx) => {
   return { ran: () => took(here), hop };
 }
 
-async function chooseKey({ keys, waitFor }: Running) {
-  await waitFor("/login · Connect provider");
-  keys("/login");
-  await waitFor("/login ");
-  keys("Enter");
+async function chooseKey({ keys, waitFor }: Running, command = true) {
+  if (command) {
+    await waitFor("/login · Connect provider");
+    keys("/login");
+    await waitFor("/login ");
+    keys("Enter");
+  }
   await waitFor("Sign in with Pi");
   keys("anthropic api key");
   await waitFor("❯ Anthropic API key");
@@ -391,17 +393,76 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     }
   },
 
+  // `resume` and `login` open their list by themselves, in both clients.
+  async opens(box) {
+    await configure(box.agent);
+    plant(box);
+    const clients =
+      process.platform === "win32" ? [box.start] : [box.start, box.startToday];
+    const ready = /\? (?:keys|for shortcuts)/u;
+    for (const start of clients) {
+      const answer = async (terminal: Running) => {
+        await tooEarly(terminal);
+        assert.doesNotMatch(terminal.screen(), /type to filter/u);
+        terminal.keys("2");
+        await terminal.waitFor("❯ 2. ");
+        await terminal.press("Enter", "Do you trust this folder?", true);
+      };
+      await during(await start(model), async (terminal) => {
+        await answer(terminal);
+        await terminal.waitFor(ready);
+        fixture.reply = "KEPT REPLY";
+        terminal.keys("Keep this.", "Enter");
+        await terminal.waitFor("KEPT REPLY");
+        await terminal.waitFor(ready);
+        await quit(terminal);
+      });
+      const sent = requests.length;
+      for (const [command, title] of [
+        ["resume", "Resume · type to filter"],
+        ["login", "Sign in with Pi · type to filter"],
+      ] as const) {
+        await during(await start([command, ...model]), async (terminal) => {
+          const { keys, waitFor } = terminal;
+          await answer(terminal);
+          await waitFor(title);
+          keys("Escape");
+          await waitFor(title, true);
+          // A new session is not a new start.
+          keys("/new");
+          await waitFor("/new");
+          keys("Enter");
+          await Bun.sleep(700);
+          await waitFor(ready);
+          assert.ok(!terminal.screen().includes(title), "It opened again");
+          if (command === "resume") {
+            keys("/resume");
+            await waitFor("/resume");
+            keys("Enter");
+            await waitFor(title);
+            keys("Enter");
+            await waitFor("KEPT REPLY");
+            await waitFor(ready);
+          }
+          await quit(terminal);
+        });
+      }
+      assert.equal(requests.length, sent, "Something went to the model");
+    }
+  },
+
   async login(box) {
     const auth = join(box.agent, "auth.json");
-    await during(await box.start(["--no-mcp"]), async (terminal) => {
+    await during(await box.start(["login", "--no-mcp"]), async (terminal) => {
       const { keys, waitFor } = terminal;
-      await chooseKey(terminal);
+      await chooseKey(terminal, false);
       // For Pi alone, also on Windows: no client has the terminal now.
       keys("C-c");
       await waitFor("Sign-in cancelled or incomplete.");
       assert.ok(
         !existsSync(auth) || !readFileSync(auth, "utf8").includes("SYNTHETIC"),
       );
+      // The list does not open by itself again: this types the command.
       await chooseKey(terminal);
       keys("SYNTHETIC-NOT-A-KEY", "Enter");
       await waitFor(/Pi setup finished\. Using claude-/u);

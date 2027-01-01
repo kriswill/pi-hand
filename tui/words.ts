@@ -34,9 +34,9 @@ export const commands: ReadonlyArray<Command> = [
   {
     name: "resume",
     short: "-r",
-    takes: "ID",
-    about: "Open a saved session",
-    to: ["--resume"],
+    takes: "[ID]",
+    about: "Open a saved session; without an ID, pick from a list",
+    to: ["--open=resume"],
     options: true,
     wasm: true,
   },
@@ -47,6 +47,13 @@ export const commands: ReadonlyArray<Command> = [
     example: "wasm resume ID",
     to: ["--wasm"],
     options: true,
+  },
+  {
+    name: "login",
+    about: "Connect a provider",
+    to: ["--open=login"],
+    options: true,
+    wasm: true,
   },
   {
     name: "demo",
@@ -141,6 +148,9 @@ export const known = new Map<string, boolean>([
     "--hand-proposals",
     "--hand-telemetry",
     "--no-hand-telemetry",
+    // What to open as soon as the client is there.
+    "--open=resume",
+    "--open=login",
     "--demo",
     "--doctor",
     "--self-test",
@@ -314,7 +324,7 @@ function expand(command: Command, ask: Ask): Array<string> {
     return preview(ask);
   }
   if (name === "resume" && next !== undefined && isWord(next)) {
-    return [...to, next, ...options(more, place)];
+    return ["--resume", next, ...options(more, place)];
   }
   if (next !== undefined && next === second.get(name)) {
     return longer(command, ask);
