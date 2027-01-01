@@ -19,16 +19,16 @@ test "a question starts at No, takes the keys, and leaves the draft alone" {
     let _ = a.editor.insert("draft")
     confirm(mut a, "Read this.", 0)?
     let seen = seen_at(mut a, 60, 20)
-    assert seen.contains("Use them?") && seen.contains("Read this.") && seen.contains("[ No ]")
+    assert seen.contains("Use them?") && seen.contains("Read this.") && seen.contains("   No   ") && a.picked == .Some(0)
     let _ = tap(mut a, 'x')
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":false}"]
     assert a.editor.text() == "draft"
     a.chat.outbox.clear()
     confirm(mut a, "Read this.", 0)?
-    assert seen_at(mut a, 60, 20).contains("[ No ]")
+    assert seen_at(mut a, 60, 20).contains("   No   ") && a.picked == .Some(0)
     let _ = tap(mut a, terminal.KEY_RIGHT)
-    assert seen_at(mut a, 60, 20).contains("[ Yes ]")
+    assert seen_at(mut a, 60, 20).contains("   Yes   ") && a.picked == .Some(1)
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":true}"]
 }
@@ -55,7 +55,7 @@ test "nobody can agree to what does not fit, but anybody can leave it" {
     let _ = tap(mut a, terminal.KEY_ENTER)
     let _ = update(mut a, .Answered { option: 1 })
     assert a.chat.outbox.is_empty()
-    assert seen_at(mut a, 60, 50).contains("[ No ]")
+    assert seen_at(mut a, 60, 50).contains("   No   ")
     let _ = tap(mut a, terminal.KEY_ESCAPE)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"cancelled\":true}"]
 }
@@ -66,7 +66,7 @@ test "the last row of a question that just fits is there" {
         let a = ready()?
         confirm(mut a, "one\ntwo\nthree", 0)?
         let seen = seen_at(mut a, 60, h)
-        assert seen.contains("[ No ]") == (h >= 5) && seen.contains("Use them?") == (h >= 5) && seen.contains("three") == (h >= 5)
+        assert seen.contains("   No   ") == (h >= 5) && seen.contains("Use them?") == (h >= 5) && seen.contains("three") == (h >= 5)
         assert seen.contains("Enter select · Esc cancel") == (h >= 6) && seen.contains("╭") == (h >= 10)
         let _ = tap(mut a, terminal.KEY_TAB)
         let _ = tap(mut a, terminal.KEY_ENTER)
@@ -429,4 +429,27 @@ test "once a paste has ended, the keys answer again, and Escape always cancels" 
     let b = recovered("confirm")?
     part_in(mut b, "\x1b[27u")
     assert b.chat.asked.is_none()
+}
+
+test "after a paste that never ended, the question about trust says what to do" {
+    let a = App.new("/work", "/home", false, "")
+    a.ask_trust(TRUST)
+    let _ = seen_at(mut a, 80, 24)
+    seen_by_user(mut a)
+    a.now = 1
+    part_in(mut a, "x")
+    a.now += STALLED
+    assert seen_at(mut a, 80, 24).contains("Ctrl+C ends it")
+    part_in(mut a, "\x03")
+    for piece in ["2", "\r"] { part_in(mut a, piece) }
+    assert a.trust.is_empty() && !a.trusting.is_empty()
+    let seen = seen_at(mut a, 80, 24)
+    assert seen.contains("Paste anything to go on · Ctrl+C quits") && !seen.contains("Enter select")
+    paste_in(mut a, b"")
+    assert seen_at(mut a, 80, 24).contains("Enter select · Esc quit")
+    let _ = tap(mut a, '2')
+    let _ = seen_at(mut a, 80, 24)
+    seen_by_user(mut a)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.trust.contains("\"trusted\":true,\"remember\":false")
 }
