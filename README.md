@@ -5,7 +5,9 @@
 [![CI](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
-pi-hand is a terminal for the [Pi](https://pi.dev/) coding agent. **Keep old build logs in your history without sending them to the model on every turn.**
+**Keeps your agent’s head clear without making it forget.**
+
+pi-hand is a terminal for the [Pi](https://pi.dev/) coding agent. It lets the model set old build logs and test output aside, so they stop going along with every message. They stay in your history, and you can bring them back.
 
 [Install](#install) · [Try it offline](#start) · [Features](#features) · [Website](https://pi-hand.dev/)
 
