@@ -1,112 +1,82 @@
-// `pictx drop` and `pictx keep`, about the Bash output just before: alone, or at the start of
-// an ordinary command. Under `keep` the facts can have several lines. They end at a line that
-// is only `--`, and only what is below it is a command. So no fact ever reaches a shell.
+// `pictx drop` and `pictx keep`, about the last Bash output: alone, or at the start of an
+// ordinary command. Under `keep` everything is facts up to the one line that is exactly
+// `pictx run`, and only what is below that line is a command. Quotes and here-documents have
+// no say in where it is. So what is above the line never runs.
 
-const start = /^\s*pictx[ \t]+(drop|keep)(?![\w-])/u;
+const start = /^\s*pictx[ \t]+(drop|keep|run)(?![\w-])/u;
+/** Spaces and tabs may stand around it, and a CR before the line break. Nothing else. */
+const marker = /^[ \t]*pictx run[ \t]*\r?$/u;
 export type FirstLine = {
   action: "drop" | "keep";
-  /** The facts in one line, as they are saved. */
-  text: string;
+  /** The facts in one line, as they are saved. None if they have a control character. */
+  text: string | undefined;
   /** The command, as it was written. */
   rest: string;
 };
-export const meansPrevious = (command: string) => start.test(command);
-export function firstLine(command: string): FirstLine | undefined {
-  const [whole = "", action] = start.exec(command) ?? [];
-  const body = command.slice(whole.length);
-  return action === "keep" ? kept(body) : action ? dropped(body) : undefined;
-}
-const something = (rest: string) => (rest.trim() ? rest : "");
-// It has no text, so the line between is not needed.
-function dropped(body: string): FirstLine | undefined {
-  const below = /^[ \t]*(?:\r?\n([^]*))?$/u.exec(body);
-  if (!below) {
-    return undefined;
-  }
-  const rest = (below[1] ?? "").replace(/^\s*--[ \t]*(?:\r?\n|$)/u, "");
-  return { action: "drop", text: "", rest: something(rest) };
-}
-function kept(body: string): FirstLine {
-  const lines = body.split("\n");
-  const end = separator(lines);
-  return {
-    action: "keep",
-    text: oneLine(lines.slice(0, end).join("\n")),
-    rest: something(lines.slice(end + 1).join("\n")),
-  };
-}
-/** The line that ends the facts, or the end of them all. */
-function separator(lines: Array<string>) {
-  const found = lines.flatMap((line, i) =>
-    i && line.trim() === "--" ? [i] : [],
-  );
-  const closed = (end: number) => !open(lines.slice(0, end).join("\n"));
-  // One inside quotes or a here-document belongs to the facts. What never ends is neither.
-  return (
-    found.find(closed) ??
-    (closed(lines.length) ? undefined : found[0]) ??
-    lines.length
-  );
-}
+const nothing = "No command ran and nothing was edited.";
+const use = `${nothing} \`pictx run\` ends the facts of \`pictx keep\`: put it on a line between them and the command.`;
+const own = `${nothing} \`pictx drop\` is a line of its own. The command starts on the line below, or below one line \`pictx run\`.`;
+const unclear = `${nothing} More than one line is exactly \`pictx run\`, so it is unclear where the facts end. The form is:\npictx keep FACTS\npictx run\nCOMMAND`;
 
-const header =
-  /^("?)(\$\()?(?:cat[ \t]*)?<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*$/u;
-/** A text that starts as a here-document: its lines, and what has to stand after it. */
-function hereDocument(text: string) {
-  const [first = "", ...lines] = text.trim().split(/\r?\n/u);
-  const [, quote = "", substitution, , tag] = header.exec(first) ?? [];
-  const end = lines.findIndex((line) => line.trim() === tag);
-  return tag
-    ? { lines, end, closing: (substitution ? ")" : "") + quote }
-    : undefined;
-}
-/** Whether it starts with a quote or a here-document that does not end in it. */
-function open(text: string) {
-  const document = hereDocument(text);
-  if (document) {
-    return document.end < 0;
+export const meansPrevious = (command: string) => start.test(command);
+/** What it asks for, or why nothing runs. */
+export function firstLine(command: string): FirstLine | string {
+  const [whole = "", action] = start.exec(command) ?? [];
+  if (action !== "drop" && action !== "keep") {
+    return use;
   }
-  const quote = text.trimStart()[0];
-  return (
-    (quote === '"' || quote === "'") &&
-    withoutEscapes(text, quote).split(quote).length % 2 === 0
-  );
+  // The first line has the action, so it is never the marker.
+  const lines = command.slice(whole.length).split("\n");
+  const found = lines.flatMap((line, i) => (i && marker.test(line) ? [i] : []));
+  return action === "drop" ? dropped(lines, found) : kept(lines, found);
 }
-const withoutEscapes = (text: string, quote: string) =>
-  quote === '"'
-    ? text.replaceAll(/\\[^]/gu, "")
-    : text.replaceAll(String.raw`'\''`, "");
-function oneLine(text: string) {
-  const whole = text.trim();
-  return (insideDocument(whole) ?? insideQuotes(whole) ?? whole)
-    .split(/\r?\n/u)
-    .map((line) => line.replaceAll("\t", " ").trim())
-    .filter(Boolean)
-    .join("; ");
+/** The ordinary command in it, if there is one. */
+export function commandBelow(command: string) {
+  const line = firstLine(command);
+  return typeof line === "string" ? "" : line.rest;
 }
-function insideDocument(text: string) {
-  const found = hereDocument(text);
-  if (!found || found.end < 0) {
-    return undefined;
-  }
-  const { lines, end, closing } = found;
-  const after = lines
-    .slice(end + 1)
-    .join("")
-    .replaceAll(/\s/gu, "");
-  return after === closing ? lines.slice(0, end).join("\n") : undefined;
+function below(lines: Array<string>, line: number) {
+  const rest = lines.slice(line + 1).join("\n");
+  return rest.trim() ? rest : "";
 }
-// Only quotes around all of it: `"a" and "b"` has others.
-function insideQuotes(text: string) {
-  const quote = text[0];
-  if (
-    (quote !== '"' && quote !== "'") ||
-    !/^(?:"(?:[^"\\]|\\[^])*"|'(?:[^']|'\\'')*')$/u.test(text)
-  ) {
-    return undefined;
-  }
-  const inner = text.slice(1, -1);
-  return quote === '"'
-    ? inner.replaceAll(/\\(["\\$`])/gu, "$1")
-    : inner.replaceAll(String.raw`'\''`, "'");
+// It has no facts, so the line between is not needed, and nothing else can stand there.
+function dropped(
+  lines: Array<string>,
+  [end = 0, ...more]: Array<number>,
+): FirstLine | string {
+  return more.length || lines.slice(0, end || 1).some((line) => line.trim())
+    ? own
+    : { action: "drop", text: "", rest: below(lines, end) };
+}
+function kept(
+  lines: Array<string>,
+  [end = lines.length, ...more]: Array<number>,
+): FirstLine | string {
+  return more.length
+    ? unclear
+    : {
+        action: "keep",
+        text: oneLine(lines.slice(0, end).join("\n")),
+        rest: below(lines, end),
+      };
+}
+// All that is invisible or moves the cursor. Only line breaks and tabs are usual in a text.
+const control = /(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u;
+function oneLine(raw: string) {
+  const text = raw.replaceAll(/\r(?=\n|$)/gu, "");
+  return control.test(text)
+    ? undefined
+    : unframed(text.trim())
+        .split("\n")
+        .map((line) => line.replaceAll("\t", " ").replaceAll(/^ +| +$/gu, ""))
+        .filter(Boolean)
+        .join("; ");
+}
+// A pair of quotes or a plain here-document around exactly all of it. In doubt it stays.
+function unframed(text: string) {
+  const [, , quoted] = /^(["'])((?:(?!\1)[^\\])*)\1$/u.exec(text) ?? [];
+  const [, , tag, lines] =
+    /^<<(["']?)(\w[\w-]*)\1\n([^]*)\n\2$/u.exec(text) ?? [];
+  const document = lines?.split("\n").includes(tag ?? "") ? undefined : lines;
+  return quoted ?? document ?? text;
 }

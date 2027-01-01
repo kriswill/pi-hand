@@ -3,7 +3,7 @@
 // really sent. Real Pi RPC, each turn in a process of its own, so every turn is a resume.
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { omittedOutput } from "../src/context/projection.ts";
 import { branch } from "./branches.ts";
@@ -17,6 +17,7 @@ import { png } from "./context-rpc.ts";
 import { fixture, pi, requests } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
+import { factsScene } from "./selective-facts.ts";
 import { required } from "./required.ts";
 import {
   call,
@@ -127,7 +128,7 @@ const scenes: Record<string, () => Promise<void>> = {
       large("ONE"),
       "pictx drop\nprintf 'NARROW\\n'; printf PART",
       large("TWO"),
-      "pictx keep The port is 8080\n--\nprintf SECOND",
+      "pictx keep The port is 8080\npictx run\nprintf SECOND",
       large("THREE"),
       "pictx drop",
       large("FOUR"),
@@ -187,12 +188,12 @@ const scenes: Record<string, () => Promise<void>> = {
     const nothing = await turn(fresh(), [drop]);
     assert.match(result(nothing.last, 0), no(/no earlier output/u));
     await check(
-      [large("ONE"), `pictx keep ${"x".repeat(501)}\n--\nprintf RAN`],
+      [large("ONE"), `pictx keep ${"x".repeat(501)}\npictx run\nprintf RAN`],
       /501 characters, at most 500 fit/u,
       /^ONE /u,
     );
     await check(
-      [large("ONE"), "pictx keep\n--\nprintf RAN"],
+      [large("ONE"), "pictx keep\npictx run\nprintf RAN"],
       /need some text/u,
       /^ONE /u,
     );
@@ -226,55 +227,60 @@ const scenes: Record<string, () => Promise<void>> = {
     assert.match(result(joined.last, -1), /call of their own/u);
   },
 
-  /** What is below `pictx keep` never reaches the shell by accident. */
-  async facts() {
-    const file = join(cwd, "login.ts");
-    const ran = join(cwd, "ran");
-    const routes = "Routes:\n/login => login.ts\ntouch ran";
-    const line = "Routes:; /login => login.ts; touch ran";
-    for (const [body, text, command] of [
-      [routes, line, false],
-      [`"${routes}"`, line, false],
-      [`<<'EOF'\n${routes}\nEOF`, line, false],
-      [`"$(cat <<'EOF'\n${routes}\nEOF\n)"`, line, false],
-      ["port 8080 && touch ran", "port 8080 && touch ran", false],
-      [`"${routes}\n--\ntouch ran"`, `${line}; --; touch ran`, false],
-      [`${routes}\n--\nprintf RAN`, line, true],
-      [`"${routes}"\n--\nprintf RAN`, line, true],
-      [`<<EOF\n${routes}\nEOF\n--\nprintf RAN`, line, true],
-    ] as const) {
-      await writeFile(file, "WHOLE");
-      const { last } = await turn(fresh(), [
-        large("ONE"),
-        `pictx keep ${body}`,
-      ]);
-      assert.equal(await readFile(file, "utf8"), "WHOLE", body);
-      assert.ok(!(await Bun.file(ran).exists()), body);
-      assert.equal(result(last, 0), `[Model summary of Bash output] ${text}`);
-      if (command) {
-        assert.match(result(last, 1), /^RAN\n\n"Look" · Exit code: 0/u);
-      } else {
-        assert.match(
-          result(last, 1),
-          /^Kept only .*\nNo command ran\. .*`--`/u,
-        );
-      }
+  facts: factsScene,
+
+  /** The page says what the two act on, and whether they can now: as the edit itself. */
+  async page() {
+    const drop = "pictx drop\nprintf RAN";
+    const look = async (commands: Array<string>, now: RegExp, sent: RegExp) => {
+      const { calls, last } = await turn(fresh(), [...commands, "pictx", drop]);
+      const text = result(required(calls.at(-2)), -1);
+      assert.match(text, now);
+      assert.equal(text.split(/\bdrop\b/u).length, 2, text);
+      assert.match(
+        text,
+        /last Bash output, if it is eligible, whatever its size/u,
+      );
+      assert.match(result(last, commands.length - 1), sent);
+      assert.match(result(last, -1), /^RAN\n/u);
+      return result(last, -1);
+    };
+    await look(
+      [large("ONE")],
+      /Now: yes, 6\.\d KiB/u,
+      /^\[Bash output omitted\]$/u,
+    );
+    // The small one came last.
+    await look(
+      [large("ONE"), "printf SMALL"],
+      /Now: yes, \d\d B/u,
+      /^\[Bash output omitted\]$/u,
+    );
+    const failed = await look(
+      [`${large("ONE")}; exit 3`],
+      /Now: no, the command failed/u,
+      /^ONE /u,
+    );
+    assert.match(failed, no(/the command failed/u));
+    const edited = await look(
+      [large("ONE"), "pictx keep FACT"],
+      /Now: no, that output was edited already/u,
+      /^Kept /u,
+    );
+    assert.match(edited, no(/edited already/u));
+    const first = await turn(fresh(), ["pictx"]);
+    assert.match(
+      result(first.last, -1),
+      /Now: no, there is no earlier output/u,
+    );
+    for (const commands of [[large("ONE"), "pictx"], ["pictx"]]) {
+      fixture.parallelCall = call(large("OTHER"));
+      requests.length = 0;
+      const { last } = await turn(fresh(), commands);
+      fixture.parallelCall = undefined;
+      const text = required(results(last).find((s) => s.includes("Now: ")));
+      assert.match(text, /Now: no, several calls in one reply/u);
     }
-    // Too long and without a command: nothing is edited, and nothing runs.
-    const { last } = await turn(fresh(), [
-      large("ONE"),
-      `pictx keep ${"x\n".repeat(200)}touch ran`,
-    ]);
-    assert.match(result(last, 0), /^ONE /u);
-    assert.match(result(last, 1), /at most 500 fit\nNo command ran\./u);
-    assert.ok(!(await Bun.file(ran).exists()));
-    // And drop, with the same line.
-    const drop = await turn(fresh(), [
-      large("ONE"),
-      "pictx drop\n--\nprintf RAN",
-    ]);
-    assert.equal(result(drop.last, 0), omittedOutput);
-    assert.match(result(drop.last, 1), /^RAN\n/u);
   },
 
   /** The tool names the two actions only where they apply. */
@@ -443,14 +449,19 @@ const scenes: Record<string, () => Promise<void>> = {
       /large successful output/u,
       // Older output, too.
       /When a piece of work is done, run pictx/u,
-      /drop and keep work now/u,
+      /that the work ahead does not need/u,
+      /exactly `pictx run`/u,
+      /last Bash output, if it is eligible, whatever its size/u,
       /Commands with an ID: [^"]*earlier completed turns/u,
     ]) {
       assert.match(system, part);
     }
     assert.doesNotMatch(system, /break-even|one group|Eligible: /u);
     const empty = await turn(fresh(), ["pictx"]);
-    assert.match(result(empty.last, -1), /ID yet[^"]*drop and keep work now/u);
+    assert.match(
+      result(empty.last, -1),
+      /^No results for commands with an ID/mu,
+    );
     assert.doesNotMatch(result(empty.last, -1), /^No eligible results/mu);
     const page = await turn(path, ["pictx"]);
     assert.match(result(page.last, -1), /frees ~\d+ tokens/u);
@@ -482,7 +493,7 @@ const scenes: Record<string, () => Promise<void>> = {
     const after = await turn(fresh(), [
       one,
       `pictx drop\n${two}`,
-      `pictx keep It is in src/a.ts\n--\n${three}`,
+      `pictx keep It is in src/a.ts\npictx run\n${three}`,
       `pictx drop\n${end[0]}`,
       required(end[1]),
     ]);

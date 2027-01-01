@@ -76,7 +76,7 @@ const interruptedHint = required(
 );
 assert.equal(
   interruptedHint,
-  `'${client}' --session '${home}/first.jsonl' --no-mcp`,
+  `'${client}' --session '${home}/first.jsonl' --hand-feedback --no-mcp`,
 );
 assert.equal(requests.length, 1);
 restart(interruptedHint);

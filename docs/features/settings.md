@@ -21,7 +21,7 @@ To block model context edits, set `edits` to `off`. To remove your preference, r
 
 ## Choose how the model treats large outputs
 
-From the release after 0.7.1, run `pi-hand strategy selective` to let the model shorten or drop a [large output](context.md#large-outputs) as soon as it arrives. `pi-hand strategy` shows which strategy is in use. To go back to the built-in one, run `pi-hand strategy passive`.
+From the release after 0.7.1, run `pi-hand strategy selective` to let the model shorten or drop a [large output](context.md#large-outputs) as soon as it arrives. The model shortens or drops outputs by itself only while `edits` is `auto`, the built-in value. `pi-hand strategy` shows which strategy is in use. To go back to the built-in one, run `pi-hand strategy passive`.
 
 ## Other startup options
 

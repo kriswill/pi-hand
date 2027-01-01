@@ -1,7 +1,7 @@
 import { questionResult } from "../question.ts";
 import { field, present } from "../values.ts";
 import { purpose } from "../intent.ts";
-import { firstLine } from "./first-line.ts";
+import { commandBelow } from "./first-line.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -22,7 +22,7 @@ export function ordinaryBash(message: Row["message"]) {
   if (typeof cmd !== "string") {
     return false;
   }
-  const own = reserved(cmd) ? (firstLine(cmd)?.rest ?? "") : cmd;
+  const own = reserved(cmd) ? commandBelow(cmd) : cmd;
   return !!own.trim() && !reserved(own);
 }
 

@@ -11,7 +11,7 @@ In trusted projects with Bash and the default prompt, the model can edit its con
 
 ## Large outputs
 
-From the release after 0.7.1, the model can judge each large output as soon as it arrives. To turn this on, run `pi-hand strategy selective` in your shell. The model then sees how big the output is, and can shorten or drop it before its next step. The original stays in your session. [How it works](../CLIENT.md#large-outputs)
+From the release after 0.7.1, the model can judge each large output as soon as it arrives. To turn this on, run `pi-hand strategy selective` in your shell. The model then sees how big the output is, and can shorten or drop it before its next step. The original stays in your session. The model shortens or drops outputs by itself only while `edits` is `auto`, the built-in value. [How it works](../CLIENT.md#large-outputs)
 
 ## Try it
 

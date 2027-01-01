@@ -9,7 +9,7 @@ import { noteLine } from "../notes.ts";
 import { size } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { saveEdit } from "./edit-display.ts";
-import { firstLine, meansPrevious } from "./first-line.ts";
+import { commandBelow, firstLine, meansPrevious } from "./first-line.ts";
 import type { FirstLine } from "./first-line.ts";
 import { calls, reserved, usesCall } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
@@ -34,14 +34,12 @@ type Gates = {
   declined: () => boolean;
   changed: (ctx: ExtensionContext) => void;
 };
-const shape =
-  "No command ran and nothing was edited. `pictx drop` is a line of its own; the next command starts on the line below.";
 const alone =
   "No command ran and nothing was edited. Other pictx and pi-hand: commands need a call of their own.";
 // Without that line all of it was facts, perhaps against what the model meant.
 const factsOnly = ({ action }: FirstLine) =>
   action === "keep"
-    ? "\nNo command ran. To run one, end the facts with a line that is only `--` and put the command below it."
+    ? "\nNo command ran. To run one, put a line that is exactly `pictx run` below the facts, and the command below that line."
     : "";
 
 export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
@@ -50,8 +48,8 @@ export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
       return undefined;
     }
     const line = firstLine(command);
-    if (!line) {
-      return { text: shape, isError: true };
+    if (typeof line === "string") {
+      return { text: line, isError: true };
     }
     const { action, rest } = line;
     if (/^\s*(?:pictx(?![\w-])|pi-hand:)/u.test(rest)) {
@@ -73,6 +71,14 @@ export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
 }
 const outcome = ({ action }: FirstLine, { id, bytes }: Pair) =>
   `${action === "drop" ? "Dropped the output before" : "Kept only your text of the output before"} (${size(bytes)}). Back with: pictx restore ${id}`;
+function unfit(text: string | undefined) {
+  if (text === undefined) {
+    return "the facts contain a control character";
+  }
+  return text.length > 500
+    ? `the facts have ${text.length} characters, at most 500 fit`
+    : !validModelSummary(text) && "the facts need some text";
+}
 // The pair that changed, or why none did.
 function apply(
   pi: ExtensionAPI,
@@ -90,11 +96,9 @@ function apply(
   if (!canPropose(pi, ctx)) {
     return "no edits while a message of the person waits";
   }
-  if (action === "keep" && text.length > 500) {
-    return `the facts have ${text.length} characters, at most 500 fit`;
-  }
-  if (action === "keep" && !validModelSummary(text)) {
-    return "the facts need some text, without control characters";
+  const wrong = action === "keep" && unfit(text);
+  if (wrong) {
+    return wrong;
   }
   try {
     const view = readView(ctx.sessionManager);
@@ -113,7 +117,7 @@ function apply(
     const decision: Decision =
       action === "drop"
         ? { ...base, action: "exclude" }
-        : { ...base, action: "summary", text, author: "model" };
+        : { ...base, action: "summary", text: text ?? "", author: "model" };
     saveEdit(pi, ctx, decision, "model");
     changed(ctx);
     ctx.ui.notify(
@@ -125,16 +129,30 @@ function apply(
     return "the working context could not be read";
   }
 }
-// The last output before this reply, without the answers of pictx itself.
+/** The output that `pictx drop` or `pictx keep` in this call changes, or why it cannot. */
 function target(view: View, call: string): Pair | string {
-  const { rows } = view;
-  const own = rows.findLastIndex(({ message }) =>
+  const own = replyOf(view, call);
+  const reply = view.rows[own];
+  return reply && calls(reply.message)[0]?.id === call
+    ? lastOutput(view, own)
+    : "the command before it is in the same reply";
+}
+/** The same for the next reply, as the `pictx` page in this call says it. */
+export function nextTarget(view: View, call: string): Pair | string {
+  const own = replyOf(view, call);
+  const reply = view.rows[own];
+  return reply &&
+    calls(reply.message).every(({ id }) => answersPictx(reply, id))
+    ? lastOutput(view, own)
+    : "several calls in one reply";
+}
+const replyOf = ({ rows }: View, call: string) =>
+  rows.findLastIndex(({ message }) =>
     calls(message).some(({ id }) => id === call),
   );
-  const reply = rows[own];
-  if (!reply || calls(reply.message)[0]?.id !== call) {
-    return "the command before it is in the same reply";
-  }
+// The last output before a reply, without the answers of pictx itself.
+function lastOutput(view: View, own: number): Pair | string {
+  const { rows } = view;
   for (let i = own - 1; i >= 0; i--) {
     const message = rows[i]?.message;
     if (message?.role === "toolResult") {
@@ -158,9 +176,7 @@ function target(view: View, call: string): Pair | string {
 function answersPictx({ message }: Row, id: string) {
   const command = calls(message).find((c) => c.id === id)?.arguments?.command;
   return (
-    typeof command === "string" &&
-    reserved(command) &&
-    !firstLine(command)?.rest
+    typeof command === "string" && reserved(command) && !commandBelow(command)
   );
 }
 function editable(view: View, id: string): Pair | string {

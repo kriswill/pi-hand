@@ -24,6 +24,8 @@ export type Access = {
   attempts: number;
   /** The strategy `selective`. */
   selective?: boolean;
+  /** The call that asks for a page. */
+  call?: string;
 };
 /** Whether the model can edit the output before with the first line of a command. */
 export const acts = (access: Access) =>
@@ -136,16 +138,12 @@ export function reference(access: Access, archive = false, image = false) {
   }
   return [
     ...section("Discover", discover),
-    ...(edit ? manage(exports, access.pendingApply, acts(access)) : []),
+    ...(edit ? manage(exports, access.pendingApply) : []),
     "",
     ...rules(access),
-    ...(acts(access)
-      ? [
-          "drop and keep work now, also at the start of an ordinary command.",
-          "The facts of keep end at a line that is only `--`.",
-          "Commands with an ID: successful Bash steps from earlier completed turns.",
-        ]
-      : ["Eligible: successful Bash steps from earlier completed turns."]),
+    acts(access)
+      ? "Commands with an ID: successful Bash steps from earlier completed turns."
+      : "Eligible: successful Bash steps from earlier completed turns.",
     "The step must be the only call of its reply. Text or reasoning",
     "beside it always stays; exclude then hides only the output.",
   ];
@@ -159,21 +157,16 @@ function emptyGuide(view: View, access: Access, archive: boolean) {
       : "Browse earlier Bash results. Historical evidence is preserved.",
     ...reference(access, archive, access.images && hasImages(view)),
     acts(access)
-      ? "No results for commands with an ID yet: they open after a later user turn. drop and keep work now."
+      ? "No results for commands with an ID yet. They open after a later user turn."
       : "No eligible results yet. Return after a later user turn.",
   ];
 }
-function manage(exports?: boolean, pending?: boolean, previous = false) {
-  const before: Array<[string, string]> = [
-    ["drop", "Hide the Bash output just before"],
-    ["keep TEXT", "Replace it with the facts that matter"],
-  ];
+function manage(exports?: boolean, pending?: boolean) {
   const script: Array<[string, string]> = [
     ["export", "Export eligible results to JSON"],
     ["apply", "Submit the summaries you filled in"],
   ];
   return section("Manage", [
-    ...(previous ? before : []),
     ...(exports ? script : pending ? script.slice(1) : []),
     ["summarize ID TEXT", "Replace a result with a summary"],
     ["exclude ID", "Hide a result from working context"],

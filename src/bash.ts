@@ -159,7 +159,7 @@ function bashSchema(simple: boolean) {
 const withPrevious = (description: string) =>
   description.replace(
     /\.$/u,
-    ", except `pictx drop` and `pictx keep TEXT`: a command can start with them.",
+    ", except `pictx drop` and `pictx keep TEXT`: a command can start with them. Under keep the command is what stands below the line `pictx run`.",
   );
 /** What can change until the first request: a field for the title, and two actions named. */
 function configure(pi: BashHost, tool: Bash, schema: BashParameters) {

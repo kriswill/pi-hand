@@ -1,98 +1,86 @@
-// `pictx drop` and `pictx keep`: where the facts end, and where the next command starts.
+// `pictx drop` and `pictx keep`: the border and the text of the facts. What then runs and what
+// is saved is in tests/selective-facts.ts, through real Pi.
 import { expect, test } from "bun:test";
-import { firstLine, meansPrevious } from "../src/context/first-line.ts";
+import {
+  commandBelow,
+  firstLine,
+  meansPrevious,
+} from "../src/context/first-line.ts";
+import type { FirstLine } from "../src/context/first-line.ts";
 
-type Line = ReturnType<typeof firstLine>;
-const keep = (body: string) => firstLine(`pictx keep${body}`);
-const kept = (text: string, rest = ""): Line => ({
+const kept = (text: string | undefined, rest = ""): FirstLine => ({
   action: "keep",
   text,
   rest,
 });
-const drop = (rest: string): Line => ({ action: "drop", text: "", rest });
-const routes = "Routes:\n/login => login.ts";
-const line = "Routes:; /login => login.ts";
+const drop = (rest: string): FirstLine => ({ action: "drop", text: "", rest });
 
-test("without a line that is only -- everything is facts, and there is no command", () => {
-  for (const body of [` ${routes}`, `\n${routes}\n`, `  ${routes}\r\n`]) {
-    expect(keep(body)).toEqual(kept(line));
+test("the command below the marker stays as it was written", () => {
+  const command = "cat <<'X'\n  it's\n--\nX\n";
+  expect(firstLine(`pictx keep a\npictx run\n${command}`)).toEqual(
+    kept("a", command),
+  );
+  expect(commandBelow(`pictx keep a\npictx run\n${command}`)).toBe(command);
+  for (const end of ["", "\n", "\n \n", "\r\n"]) {
+    expect(firstLine(`pictx keep a\npictx run${end}`)).toEqual(kept("a"));
   }
-  expect(keep(" port 8080 && command")).toEqual(kept("port 8080 && command"));
-  expect(keep(" port 8080 -- command")).toEqual(kept("port 8080 -- command"));
-  expect(keep(" a\n--all\n ---")).toEqual(kept("a; --all; ---"));
-  expect(keep(" --\nls")).toEqual(kept("--; ls"));
-  expect(keep("")).toEqual(kept(""));
+  expect(firstLine("pictx keep\npictx run\nls")).toEqual(kept("", "ls"));
 });
-test("the command starts below the first line that is only --, as it was written", () => {
-  const command = "cat <<'X'\n  a\n--\nX\n";
-  for (const separator of ["--", "  -- ", "--\r"]) {
-    expect(keep(` ${routes}\n${separator}\n${command}`)).toEqual(
-      kept(line, command),
-    );
-  }
-  expect(keep(" a\n--")).toEqual(kept("a"));
-  expect(keep(" a\n--\n \n")).toEqual(kept("a"));
-  expect(keep("\n--\nls")).toEqual(kept("", "ls"));
-});
-test("quotes or a here-document around all of the facts are taken off", () => {
-  const frames = [
-    `'${routes}'`,
-    `"${routes}"`,
-    `<<'EOF'\n${routes}\nEOF`,
-    `<<EOF\n${routes}\nEOF`,
-    `<<-"END"\n${routes}\n\tEND`,
-    `"$(cat <<'EOF'\n${routes}\nEOF\n)"`,
-    `$(cat <<EOF\n${routes}\nEOF\n)`,
+test("only a frame around exactly all of the facts is taken off, never where the border is", () => {
+  const same = [
+    String.raw`"say \"hi\""`,
+    String.raw`'it'\''s'`,
+    '"a" and "b"',
+    '"a',
+    "<<-EOF",
+    "a <<EOF",
   ];
-  for (const frame of frames) {
-    for (const gap of [" ", "\n"]) {
-      expect(keep(gap + frame)).toEqual(kept(line));
-      expect(keep(`${gap}${frame}\n--\nls`)).toEqual(kept(line, "ls"));
+  for (const text of same) {
+    expect(firstLine(`pictx keep ${text}`)).toEqual(kept(text));
+  }
+  for (const [text, inner] of [
+    ["'it is \"8080\"'", 'it is "8080"'],
+    ['\n\n  "a\n\n\tb\tc"\n', "a; b c"],
+    ["<<EOF\na\nEOF", "a"],
+    ["<<EOF\na\nEOF\nb", "<<EOF; a; EOF; b"],
+    ["<<EOF\na\nEOF\nb\nEOF", "<<EOF; a; EOF; b; EOF"],
+    ["<<EOF\na\n EOF", "<<EOF; a; EOF"],
+    ["<<EOF && ls\na\nEOF", "<<EOF && ls; a; EOF"],
+  ] as const) {
+    expect(firstLine(`pictx keep ${text}`)).toEqual(kept(inner));
+  }
+});
+test("a control character anywhere in the facts is seen, and only line breaks and tabs are usual", () => {
+  for (const bad of [
+    "\v",
+    "\f",
+    "\u0085",
+    "\u2028",
+    "\uFEFF",
+    "\u200B",
+    "\0",
+  ]) {
+    for (const text of [`${bad}a`, `a${bad}`, `a\n${bad}\nb`]) {
+      expect(firstLine(`pictx keep ${text}`)).toEqual(kept(undefined));
     }
   }
-  expect(keep(String.raw` "say \"hi\""`)).toEqual(kept('say "hi"'));
-  expect(keep(String.raw` 'it'\''s'`)).toEqual(kept("it's"));
+  expect(firstLine("pictx keep a\rb")).toEqual(kept(undefined));
 });
-test("what does not enclose all of the facts stays as written", () => {
-  for (const text of [
-    '"a" and "b"',
-    "'a' or 'b'",
-    '"a" first',
-    "it's 8080",
-    '"',
-    String.raw`"a\"`,
-    "<<EOF; a",
-    "a <<EOF",
-  ]) {
-    expect(keep(` ${text}`)).toEqual(kept(text));
-  }
-  expect(keep(" <<EOF\na\nEOF\nb")).toEqual(kept("<<EOF; a; EOF; b"));
-  expect(keep(" <<EOF && ls\na\nEOF")).toEqual(kept("<<EOF && ls; a; EOF"));
-});
-test("a line -- inside the quotes or the here-document does not end the facts", () => {
-  expect(keep(' "a\n--\nrm b"')).toEqual(kept("a; --; rm b"));
-  expect(keep(" 'a\n--\nrm b'\n--\nls")).toEqual(kept("a; --; rm b", "ls"));
-  expect(keep(" <<EOF\na\n--\nrm b\nEOF")).toEqual(kept("a; --; rm b"));
-  expect(keep(" <<EOF\na\n--\nrm b\nEOF\n--\nls")).toEqual(
-    kept("a; --; rm b", "ls"),
-  );
-  // A quote that never ends is only a character.
-  expect(keep(" 'tis 8080\n--\nls")).toEqual(kept("'tis 8080", "ls"));
-});
-test("drop has no text, so the command follows with or without --", () => {
+test("drop has no facts, so the command follows with or without the marker", () => {
   for (const body of [
     "\nls\npwd",
-    "\n--\nls\npwd",
-    "  \r\n\n -- \r\nls\npwd",
+    "\npictx run\nls\npwd",
+    " \r\n\n pictx run\t\r\nls\npwd",
   ]) {
     expect(firstLine(`pictx drop${body}`)).toEqual(drop("ls\npwd"));
   }
-  for (const body of ["", "\n", "\n--", "\n--\n"]) {
+  expect(firstLine("pictx drop\n--\nls")).toEqual(drop("--\nls"));
+  for (const body of ["", "\n", "\npictx run", "\npictx run\n"]) {
     expect(firstLine(`pictx drop${body}`)).toEqual(drop(""));
   }
-  for (const body of [" a", " -- ls", " && ls", ";ls"]) {
-    expect(firstLine(`pictx drop${body}`)).toBeUndefined();
-    expect(meansPrevious(`pictx drop${body}`)).toBe(true);
+  for (const body of [" a", " && ls", ";ls", "\na\npictx run\nls"]) {
+    expect(firstLine(`pictx drop${body}`)).toBeString();
+    expect(commandBelow(`pictx drop${body}`)).toBe("");
   }
   for (const other of ["pictx keeper", "pictx drop-it", "pictx list", "ls"]) {
     expect(meansPrevious(other)).toBe(false);
