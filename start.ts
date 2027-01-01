@@ -24,8 +24,8 @@ Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
-  const wasm = took("--wasm");
   const chosen = await configured();
+  const wasm = chosen?.wasm;
   // Today's client plays its own demo below.
   const demo = wasm && chosen?.args.includes("--demo");
   if (chosen && wasm && (demo || !isLocal(chosen.args))) {
@@ -40,13 +40,6 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
       ? import("./scripts/dev-windows.ts")
       : import("./tui/main.ts"));
   }
-}
-/** Whether this option of ours was there. Nobody after us knows it. */
-function took(flag: string) {
-  const { argv } = process;
-  const found = argv.includes(flag);
-  argv.splice(0, argv.length, ...argv.filter((arg) => arg !== flag));
-  return found;
 }
 // These answer and end, without a client.
 function isLocal(args: Array<string>) {
@@ -82,13 +75,21 @@ async function reloading(args: Array<string>, pin?: string) {
   await develop(args, { pin, ask: trustQuestion(args) });
 }
 async function configured() {
-  const { prepare } = await import("./src/config/launch.ts");
+  const { clientFlag, isClientFlag, prepare } =
+    await import("./src/config/launch.ts");
+  const argv = process.argv.slice(2);
   try {
-    return await prepare(process.argv.slice(2), {
-      launch,
-      checkout: root,
-      reload: process.env.PI_HAND_RELOAD_ID !== undefined,
-    });
+    const wasm = clientFlag(argv);
+    const settled = await prepare(
+      argv.filter((arg) => !isClientFlag(arg)),
+      {
+        launch,
+        checkout: root,
+        reload: process.env.PI_HAND_RELOAD_ID !== undefined,
+      },
+    );
+    // Only the option counts here, because it also builds that client.
+    return settled && { ...settled, wasm };
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : "Configuration failed."}\n`,

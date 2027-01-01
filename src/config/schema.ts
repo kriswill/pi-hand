@@ -10,7 +10,13 @@ export type Guide = {
   introduction: string;
   reminders: Map<number, string>;
 };
-export type Settings = Partial<Guide>;
+// What the launcher reads from the user's own file. The model never sees it.
+type Client = { wasm?: boolean };
+export type Settings = Partial<Guide> & {
+  client?: Client;
+  /** Names that this version does not use. A later one may. */
+  ignored?: Array<string>;
+};
 export type Origin = "built in" | "selected" | "personal" | "project";
 
 const defaults: Guide = {
@@ -19,18 +25,16 @@ const defaults: Guide = {
     "Keep the evidence you need. Set aside output that no longer helps.",
   reminders: new Map(),
 };
-function table(value: unknown, name: string, allowed?: Array<string>) {
+function table(value: unknown, name: string) {
   if (!isRecord(value) || Object.getPrototypeOf(value) !== Object.prototype) {
     throw new ConfigProblem(`${name} must be a table`);
   }
-  const names = Object.keys(value);
-  if (allowed && !names.every((key) => allowed.includes(key))) {
-    throw new ConfigProblem(
-      `unknown key in ${name}; expected ${allowed.join(", ")}`,
-    );
-  }
-  return names;
+  return Object.keys(value);
 }
+const unknown = (names: Array<string>, known: Array<string>, prefix = "") =>
+  names.flatMap((name) =>
+    known.includes(name) ? [] : [prefix + (name || '""')],
+  );
 function get(value: unknown, key: string) {
   const item = field(value, key);
   if (item === undefined && isRecord(value) && Object.hasOwn(value, key)) {
@@ -69,10 +73,27 @@ function line(value: unknown, name: string) {
   }
   return value.trim();
 }
-async function toml(text: string, parser?: Parser) {
+async function toml(text: string, parser?: Parser, origin?: Origin) {
   const root = await readToml(text, parser);
-  table(root, "the file", ["pictx"]);
-  return get(root, "pictx") ?? {};
+  const names = table(root, "the file");
+  // A project never chooses the client, so there the table is like an unknown one.
+  const own = origin !== "project";
+  const pictx = get(root, "pictx") ?? {};
+  const client = own ? get(root, "client") : undefined;
+  const keys = ["guide", "introduction", "reminders"];
+  const ignored = unknown(table(pictx, "[pictx]"), keys, "pictx.");
+  if (client !== undefined) {
+    ignored.push(...unknown(table(client, "[client]"), ["wasm"], "client."));
+  }
+  ignored.push(...unknown(names, own ? ["pictx", "client"] : ["pictx"]));
+  return { pictx, client, ignored };
+}
+function clientTable(value: unknown): Client {
+  const wasm = get(value, "wasm");
+  if (wasm !== undefined && typeof wasm !== "boolean") {
+    throw new ConfigProblem("wasm must be true or false");
+  }
+  return { wasm };
 }
 function reminders(value: unknown) {
   const names = table(value, "[pictx.reminders]");
@@ -93,10 +114,16 @@ function reminders(value: unknown) {
 export async function parseSettings(
   text: string,
   parser?: Parser,
+  origin?: Origin,
 ): Promise<Settings> {
-  const pictx = await toml(text, parser);
-  table(pictx, "[pictx]", ["guide", "introduction", "reminders"]);
+  const { pictx, client, ignored } = await toml(text, parser, origin);
   const settings: Settings = {};
+  if (ignored.length) {
+    settings.ignored = ignored;
+  }
+  if (client !== undefined) {
+    settings.client = clientTable(client);
+  }
   const guide = get(pictx, "guide"),
     introduction = get(pictx, "introduction"),
     levels = get(pictx, "reminders");
@@ -139,6 +166,17 @@ export function merge(
     }
   }
   return { config, origins, revision: revision(config) };
+}
+/** Whether the user's file chooses the WebAssembly client. Not part of the identifier. */
+export function wasmSetting(
+  layers: ReadonlyArray<{ origin: Origin; settings: Settings }>,
+): { wasm: boolean; origin: Origin } {
+  for (const { origin, settings } of layers) {
+    if (settings.client?.wasm !== undefined) {
+      return { wasm: settings.client.wasm, origin };
+    }
+  }
+  return { wasm: false, origin: "built in" };
 }
 // Same effective settings, same identifier, whichever files supplied them.
 function revision({ guide, introduction, reminders: levels }: Guide) {

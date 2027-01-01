@@ -1,6 +1,6 @@
 // Per-session state: last valid settings, project approval and local notices.
 import { ConfigProblem } from "./file.ts";
-import { allowed, printable, resolvePin } from "./resolve.ts";
+import { allowed, ignoredIn, printable, resolvePin } from "./resolve.ts";
 import type { Access, Layer, Resolution } from "./resolve.ts";
 import type { Files } from "./source.ts";
 import { merge } from "./schema.ts";
@@ -65,6 +65,7 @@ export class ConfigSession {
   stale = false;
   private declined?: string;
   private told?: string;
+  private readonly warned = new Set<string>();
   private queue: Promise<unknown> = Promise.resolve();
   constructor(
     private readonly pin: Files,
@@ -143,7 +144,25 @@ export class ConfigSession {
     // Read again. An edit made during the dialog was not what they approved.
     return honored(pending, await resolvePin(this.pin, this.store));
   }
-  private explain({ rows }: Resolution, operator: Operator) {
+  /** For a session that uses no guidance. The launcher read the user's own file all the
+   * same, for the client. Without its path, a project's file is never opened. */
+  async warnIgnored(operator: Operator) {
+    const { pin } = this;
+    const own = "explicit" in pin ? pin : { personal: pin.personal };
+    this.nameIgnored((await resolvePin(own, this.store)).layers, operator);
+  }
+  private nameIgnored(layers: Array<Layer>, operator: Operator) {
+    for (const layer of layers) {
+      const ignored = ignoredIn(layer);
+      const text = `Ignored in ${printable(layer.path)}: ${ignored}`;
+      if (ignored && !this.warned.has(text)) {
+        this.warned.add(text);
+        operator.note(text, "warning");
+      }
+    }
+  }
+  private explain({ rows, layers }: Resolution, operator: Operator) {
+    this.nameIgnored(layers, operator);
     const row = rows.find((r) => r.state === "blocked");
     const text = row && `Project pi-hand settings not used: ${row.note}.`;
     if (text && text !== this.told) {

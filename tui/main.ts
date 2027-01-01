@@ -30,8 +30,9 @@ import { questionFor } from "../src/config/trust.ts";
 import { repeatAnswer } from "../src/config/trusted.ts";
 import { askTrust } from "./trust-dialog.ts";
 import { readBoot } from "./restart.ts";
-import { prepare } from "../src/config/launch.ts";
-import { launchWasm, wasmFlag } from "./wasm-launch.ts";
+import { clientFlag, isClientFlag, prepare } from "../src/config/launch.ts";
+import type { Settled } from "../src/config/launch.ts";
+import { launchWasm } from "./wasm-launch.ts";
 
 const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
 // A profile chosen for this launch may be missing from the next one.
@@ -80,7 +81,9 @@ function resume(file: string, config: Options, id: string) {
   }
   const flags = resumeFlags(config);
   if (flags) {
-    console.log([hint, ...flags].join(" "));
+    console.log(
+      [hint, ...(keepToday ? ["--no-wasm"] : []), ...flags].join(" "),
+    );
   }
 }
 
@@ -235,8 +238,9 @@ const lostDraft =
   "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
 const boot = readBoot();
 const given = process.argv.slice(2);
-const wasm = given.includes(wasmFlag);
-const args = given.filter((arg) => arg !== wasmFlag);
+const args = given.filter((arg) => !isClientFlag(arg));
+// Without --no-wasm, the settings could open this session in the other client.
+let keepToday = false;
 if (args.length === 1 && args[0] === "--version") {
   console.log(`pi-hand ${pkg.version}`);
 } else if (args.length === 1 && args[0] === "--doctor") {
@@ -262,7 +266,7 @@ if (args.length === 1 && args[0] === "--version") {
 } else {
   const chosen = await settle();
   if (chosen && process.stdin.isTTY && process.stdout.isTTY) {
-    await (wasm ? preview(chosen.pin) : interactive(chosen.pin));
+    await (chosen.wasm ? preview(chosen.pin) : interactive(chosen.pin));
   } else if (chosen) {
     console.error("pi-hand requires an interactive terminal.");
     process.exitCode = 1;
@@ -271,13 +275,16 @@ if (args.length === 1 && args[0] === "--version") {
 // start.ts has already done this for bun start, from the user's own folder.
 async function settle() {
   try {
-    const chosen = checkoutLauncher
-      ? { args: [...args], pin: undefined }
+    const flag = clientFlag(given);
+    const chosen: Settled | undefined = checkoutLauncher
+      ? { args: [...args] }
       : await prepare(args, { launch: process.cwd(), trust: ownTrust() });
-    if (chosen) {
-      args.splice(0, args.length, ...chosen.args);
+    if (!chosen) {
+      return undefined;
     }
-    return chosen;
+    args.splice(0, args.length, ...chosen.args);
+    keepToday = flag === false && chosen.wasm !== false;
+    return { pin: chosen.pin, wasm: flag ?? chosen.wasm };
   } catch (error) {
     console.error(
       clean(error instanceof Error ? error.message : String(error)),

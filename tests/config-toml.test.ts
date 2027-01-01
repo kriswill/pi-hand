@@ -15,7 +15,7 @@ async function outcome(text: string, parser: Parser) {
   try {
     const settings = await parseSettings(text, parser);
     const { config, revision } = merge([{ origin: "personal", settings }]);
-    return { config, revision };
+    return { config, revision, ignored: settings.ignored };
   } catch (error) {
     return error instanceof Error ? error.message : "";
   }
@@ -35,6 +35,9 @@ const valid = [
   '[pictx]\nreminders.20 = "A"\nreminders."40" = "B"',
   "[pictx.reminders]",
   '\ufeff[pictx]\nguide = "off"',
+  "[client]",
+  "[client]\nwasm = true",
+  'client.wasm = false\n[pictx]\nguide = "off"',
 ];
 const malformed = [
   "broken =",
@@ -53,13 +56,20 @@ const malformed = [
   "[pictx]\nguide = 01",
   "[pictx]\nguide = 99999999999999999999",
 ];
+// A later version may know these. Each with the names that are ignored.
+const unknown: Array<[string, Array<string>]> = [
+  ["other = 1", ["other"]],
+  ["when = 07:32:00\n[pictx]\nother = {}", ["pictx.other", "when"]],
+  ["[client]\nother = true\nwasm = true\n[[b]]", ["client.other", "b"]],
+  ['__proto__ = "x"', ["__proto__"]],
+  ['[__proto__]\nguide = "off"', ["__proto__"]],
+  ['[pictx.__proto__]\nguide = "off"', ["pictx.__proto__"]],
+];
 const refused = [
-  "other = 1",
   "pictx = true",
   "pictx = []",
   "pictx = 1979-05-27",
   "[[pictx]]",
-  "[pictx]\nother = 1",
   "[pictx]\nguide = 0",
   '[pictx]\nguide = "on"',
   "[pictx]\nguide = 1979-05-27T07:32:00Z",
@@ -74,9 +84,13 @@ const refused = [
   "[pictx.reminders]\n20 = {}",
   '[pictx.reminders]\n0 = "x"',
   '[pictx.reminders]\n2.5 = "x"',
-  '__proto__ = "x"',
-  '[__proto__]\nguide = "off"',
-  '[pictx.__proto__]\nguide = "off"',
+  "client = true",
+  "[[client]]",
+  '[client]\nwasm = "true"',
+  "[client]\nwasm = 1",
+  "[client]\nwasm = 1979-05-27",
+  "other = 1\n[client]\nwasm = 1",
+  '[pictx]\nother = 1\nguide = "on"',
   '[pictx.reminders]\n__proto__ = "x"',
 ];
 test("both parsers give equal settings and identifiers", async () => {
@@ -84,6 +98,14 @@ test("both parsers give equal settings and identifiers", async () => {
     const result = await outcome(text, node);
     expect(result, text).toHaveProperty("revision");
     expect(result, text).toEqual(await outcome(text, bun));
+  }
+});
+test("unknown tables and keys are ignored and named, by both parsers alike", async () => {
+  const { config, revision } = merge([]);
+  for (const [text, ignored] of unknown) {
+    const result = await outcome(text, bun);
+    expect(result, text).toEqual({ config, revision, ignored });
+    expect(await outcome(text, node), text).toEqual(result);
   }
 });
 test("both parsers refuse malformed files and bad values by the same rule", async () => {

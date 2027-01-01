@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isolated, prepare } from "../src/config/launch.ts";
+import { clientFlag, isolated, prepare } from "../src/config/launch.ts";
 import type { Start } from "../src/config/launch.ts";
 import { currentHost, stateHome } from "../src/config/source.ts";
 import { objectJSON } from "../src/values.ts";
@@ -197,4 +197,67 @@ test("a resume command names the explicit file, quoted for its shell", () => {
   expect(hinted(file, true)).toEqual(["--config", String.raw`'C:\it''s.toml'`]);
   expect(hinted("C:\\it\u2019s.toml", true)).toBeUndefined();
   expect(hinted("/a\nb", false)).toBeUndefined();
+});
+test("the client comes from the personal file or a selected one, never from skipped settings", async () => {
+  const before = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = t.at("cfg");
+  const launch = t.dir("client");
+  const chosen = async (...args: Array<string>) =>
+    (await run(args, { launch }))?.wasm;
+  try {
+    expect(await chosen()).toBe(false);
+    t.write("cfg/pi-hand/config.toml", "[client]\nwasm = true");
+    expect(await chosen()).toBe(true);
+    const off = t.write("off.toml", "client.wasm = false");
+    expect(await chosen("--config", off)).toBe(false);
+    process.env.PI_HAND_CONFIG = t.write("empty.toml", "");
+    expect(await chosen()).toBe(false);
+    delete process.env.PI_HAND_CONFIG;
+    for (const arg of ["--no-session", "--demo", "--version"]) {
+      expect(await chosen(arg), arg).toBeUndefined();
+    }
+    const unread = await run([], { launch, isolated: false });
+    expect(unread?.wasm).toBeUndefined();
+  } finally {
+    if (before === undefined) {
+      delete process.env.XDG_CONFIG_HOME;
+    } else {
+      process.env.XDG_CONFIG_HOME = before;
+    }
+  }
+});
+test("--wasm and --no-wasm choose a client, and exclude each other", () => {
+  expect(clientFlag(["--no-mcp"])).toBeUndefined();
+  expect(clientFlag(["--wasm", "--no-mcp"])).toBe(true);
+  expect(clientFlag(["--no-mcp", "--no-wasm"])).toBe(false);
+  expect(() => clientFlag(["--no-wasm", "--wasm"])).toThrow(
+    "Use only one of --wasm and --no-wasm.",
+  );
+});
+test("bun start knows --no-wasm and does not follow the setting", () => {
+  t.write("start/pi-hand/config.toml", "[client]\nwasm = true");
+  const start = (...args: Array<string>) => {
+    const child = Bun.spawnSync(
+      [process.execPath, "--no-env-file", "start.ts", ...args],
+      {
+        cwd: resolve(import.meta.dir, ".."),
+        env: {
+          PATH: process.env.PATH,
+          HOME: t.at(),
+          XDG_CONFIG_HOME: t.at("start"),
+        },
+        stdin: "ignore",
+      },
+    );
+    return child.stdout.toString() + child.stderr.toString();
+  };
+  const shown = start("config", "show");
+  expect(shown).toMatch(/wasm +true +personal/);
+  // The other client would be built first, and say so.
+  for (const args of [[], ["--no-wasm"]]) {
+    expect(start(...args)).toBe("pi-hand requires an interactive terminal.\n");
+  }
+  expect(start("--wasm", "--no-wasm")).toBe(
+    "Use only one of --wasm and --no-wasm.\n",
+  );
 });

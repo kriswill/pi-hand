@@ -23,6 +23,8 @@ export type Row = {
   state: "used" | "none" | "ignored" | "blocked" | "invalid";
   path?: string;
   note?: string;
+  /** What `ignoredIn` says about the file. */
+  ignored?: string | undefined;
 };
 export type Access = {
   trusted: (dir: string) => boolean | null;
@@ -67,11 +69,31 @@ export function allowed(layer: Layer, access: Access) {
   );
 }
 
+// An ignored key may mean something in a later version. Cover the names too, so
+// that an approval given without them does not hold there.
+const digestOf = (text: string, ignored?: Array<string>) =>
+  sha256(ignored ? JSON.stringify([text, ignored.toSorted()]) : text);
+const short = (name: string) =>
+  printable(name).replace(/^(.{39}).{2,}$/su, "$1…");
+/** The names a file has for nothing. They are the file's own words. */
+export function ignoredIn({ origin, settings: { ignored } }: Layer) {
+  if (!ignored) {
+    return undefined;
+  }
+  const names = ignored.slice(0, 3).map(short).join(", ");
+  const more = ignored.length > 3 ? ` and ${ignored.length - 3} more` : "";
+  const why =
+    origin === "project" && ignored.includes("client")
+      ? ". A project file cannot choose the client"
+      : "";
+  return `${names}${more}${why}.`;
+}
 async function load(path: string, origin: Kind): Promise<Layer | Row> {
   try {
     const text = readConfig(path, origin);
-    const settings = await parseSettings(text);
-    return { origin, path, digest: sha256(text), settings };
+    const settings = await parseSettings(text, undefined, origin);
+    const digest = digestOf(text, settings.ignored);
+    return { origin, path, digest, settings };
   } catch (error) {
     if (!ConfigProblem.is(error)) {
       throw error;
@@ -125,7 +147,10 @@ async function project(
   const value = await load(path, "project");
   if (isLayer(value) && !allowed(value, access)) {
     return {
-      value: blocked("these contents are not approved"),
+      value: {
+        ...blocked("these contents are not approved"),
+        ignored: ignoredIn(value),
+      },
       pending: value,
     };
   }
@@ -160,8 +185,9 @@ export async function resolvePin(
     pending: local.pending,
   };
 }
-const used = ({ origin, path }: Layer): Row => ({
-  name: origin,
+const used = (layer: Layer): Row => ({
+  name: layer.origin,
   state: "used",
-  path,
+  path: layer.path,
+  ignored: ignoredIn(layer),
 });
