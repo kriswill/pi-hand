@@ -70,7 +70,7 @@ pi --no-extensions --no-mcp --tools bash -e . --hand
 
 Try `/hand` before sending a prompt. To compare, start a fresh `pi --no-extensions --no-mcp --tools bash` session. Use the same model and project.
 
-For a project-local install:
+For a project-local install (if you also installed pi-hand from npm, read the end of this section first):
 
 ```sh
 pi install -l .
@@ -80,3 +80,20 @@ pi remove -l . --approve         # only when you want to uninstall
 ```
 
 `--approve` trusts **all** project resources for that run; review them first. Without project trust Pi may skip `.pi/settings.json`. That file is machine-local and ignored. In a different trusted test checkout, use `pi install -l "$HOME/src/pi-hand"` there, or use `-e "$HOME/src/pi-hand"` for a one-off. Restart Pi after edits for a clean comparison. No global install or npm publication is needed.
+
+If you also installed pi-hand from npm in your Pi profile and Pi trusts this checkout, `pi --hand` stops here with `Flag "--hand" conflicts with …`, because Pi loads both copies. To use the checkout’s copy here and the installed one everywhere else, turn the npm copy off in the checkout’s `.pi/settings.json`. Keep `".."` and your other settings, and add the npm object to `packages`:
+
+```json
+{
+  "packages": [
+    "..",
+    {
+      "source": "npm:@kriswill/pi-hand",
+      "autoload": false,
+      "extensions": ["-src/index.ts"]
+    }
+  ]
+}
+```
+
+Without project trust Pi skips this file and uses the installed copy. If you later remove the checkout’s copy, remove the npm object too. Otherwise the next trusted `pi --hand` stops here with `Unknown option: --hand`.
